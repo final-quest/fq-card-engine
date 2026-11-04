@@ -16,6 +16,10 @@ function getHook(name) {
     return call ? call[1] : undefined;
 }
 
+function getHooks(name) {
+    return Hooks.on.mock.calls.filter(c => c[0] === name).map(c => c[1]);
+}
+
 afterEach(() => {
     vi.restoreAllMocks();
 });
@@ -110,14 +114,15 @@ describe("hook/integration/dnd5e — ouverture automatique du grimoire (LEVEL-04
 
 describe("hook/integration/dnd5e — verrous sur les PV de montée de niveau", () => {
 
-    it("verrouille le champ de saisie au rendu du flux d'avancement", () => {
-        expect(getHook("renderHitPointsFlow")).toBe(HitPointsGuard.lockRollInput);
+    it("retire le choix de la moyenne et verrouille la saisie au rendu du flux", () => {
+        expect(getHooks("renderHitPointsFlow"))
+            .toEqual([HitPointsGuard.hideAverageOption, HitPointsGuard.lockRollInput]);
     });
 
     // `preAdvancementManagerComplete` passe par `Hooks.call` : seul un handler
     // qui rend `false` annule l'avancement, d'où le branchement sur la méthode
     // de contrôle elle-même plutôt que sur une enveloppe qui en perdrait le retour.
-    it("contrôle la plage des PV avant l'écriture sur l'acteur", () => {
+    it("contrôle les valeurs de PV avant l'écriture sur l'acteur", () => {
         expect(getHook("dnd5e.preAdvancementManagerComplete")).toBe(HitPointsGuard.validateRolledHitPoints);
     });
 });

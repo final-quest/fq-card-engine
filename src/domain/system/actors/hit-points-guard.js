@@ -1,24 +1,27 @@
 /**
  * Garde-fou sur les points de vie gagnés à la montée de niveau.
  *
- * Le flux d'avancement de dnd5e (`HitPointsFlow`) présente un champ numérique
- * libre dès que le niveau n'est pris ni à la moyenne ni au maximum. Rien ne
- * borne ce champ : ni une permission du noyau Foundry — `CONST.USER_PERMISSIONS`
- * n'en expose aucune sur les champs d'un acteur — ni un réglage du système, et
- * `HitPointsFlow#_handleForm` n'exige qu'un entier. Un joueur y inscrit donc le
- * total qu'il veut.
+ * Le flux d'avancement de dnd5e (`HitPointsFlow`) laisse choisir entre la
+ * moyenne du dé de vie, un jet de dé, et — hors de ces deux cas — un champ
+ * numérique libre que rien ne borne : ni une permission du noyau Foundry,
+ * `CONST.USER_PERMISSIONS` n'en exposant aucune sur les champs d'un acteur, ni
+ * un réglage du système, et `HitPointsFlow#_handleForm` n'exige qu'un entier.
  *
- * Deux verrous, tous deux réservés aux non-MJ et conditionnés au réglage
- * « Limitation des droits du joueur » :
- *  - {@link HitPointsGuard.lockRollInput} passe le champ en lecture seule, ce
- *    qui ne laisse que le dé et la case « prendre la moyenne » ;
+ * La table prend la moyenne, et elle seule. Quatre verrous, tous réservés aux
+ * non-MJ et conditionnés au réglage « Limitation des droits du joueur » :
+ *  - {@link HitPointsGuard.forceAverage} pose la moyenne avant l'affichage du
+ *    flux, ce qui en retire du même coup le champ de saisie et le dé ;
+ *  - {@link HitPointsGuard.hideAverageOption} retire la case « prendre la
+ *    moyenne », seul moyen restant de rouvrir la saisie ;
+ *  - {@link HitPointsGuard.lockRollInput} passe en lecture seule un champ de
+ *    saisie qui apparaîtrait malgré tout ;
  *  - {@link HitPointsGuard.validateRolledHitPoints} annule l'avancement si une
- *    valeur nouvelle sort de la plage du dé de vie.
+ *    valeur nouvelle n'est pas une valeur du système.
  *
- * Le second est un filet pour un champ déverrouillé aux outils de développement,
- * pas pour un module désactivé : les deux tournent sur le client du joueur. La
- * trace reste le journal de chat, où `Actor5e#rollClassHitPoints` publie chaque
- * jet de dé de vie.
+ * Les deux derniers sont des filets pour un formulaire déverrouillé aux outils
+ * de développement, pas pour un module désactivé : tous tournent sur le client
+ * du joueur. La trace reste le journal de chat, où `Actor5e#rollClassHitPoints`
+ * publie chaque jet de dé de vie.
  *
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
@@ -27,8 +30,17 @@ export default class HitPointsGuard {
     /** Champ de saisie du jet, dans le gabarit `hit-points-flow.hbs` de dnd5e. */
     static ROLL_INPUT_SELECTOR = "input.roll-result";
 
+    /** Case « prendre la moyenne » du même gabarit. */
+    static AVERAGE_OPTION_SELECTOR = "[name=useAverage]";
+
     /** Type d'avancement dnd5e porteur des PV gagnés niveau par niveau. */
     static HIT_POINTS_TYPE = "HitPoints";
+
+    /**
+     * Valeurs que le système pose lui-même : la moyenne du dé de vie et son
+     * maximum, que dnd5e impose au premier niveau de la classe d'origine.
+     */
+    static SYSTEM_VALUES = Object.freeze(["avg", "max"]);
 
     /**
      * Vrai si les verrous s'appliquent à l'utilisateur courant : un MJ saisit
@@ -42,9 +54,62 @@ export default class HitPointsGuard {
     }
 
     /**
-     * Passe le champ de saisie du jet en lecture seule, ce qui ne laisse au
-     * joueur que le bouton de dé et la case « prendre la moyenne » — les deux
-     * seules valeurs que le système sait justifier.
+     * Pose la moyenne comme valeur de départ des PV du niveau.
+     *
+     * Enveloppe libWrapper de `HitPointsAdvancement#apply`, appelée avec `this`
+     * lié à l'avancement. `options.initial` marque la passe que
+     * l'`AdvancementManager` exécute avant d'afficher le flux, là où dnd5e pose
+     * sa propre valeur par défaut : « max » au premier niveau de la classe
+     * d'origine, la moyenne si le niveau précédent l'a prise. Pré-remplir `data`
+     * laisse donc la priorité au premier niveau — le système écrase derrière
+     * nous — et fixe la moyenne à tous les autres.
+     *
+     * Le flux se rend alors sans champ de saisie ni bouton de dé : son gabarit
+     * ne les présente que pour une valeur étrangère à
+     * {@link HitPointsGuard.SYSTEM_VALUES}.
+     *
+     * @param {Function} wrapped    L'implémentation enveloppée.
+     * @param {number}   level      Niveau de classe concerné.
+     * @param {object}   data       PV par niveau à appliquer, complété ici.
+     * @param {object}   [options]  Options de l'application.
+     * @returns {Promise<void>} La promesse de l'implémentation enveloppée.
+     */
+    static forceAverage(wrapped, level, data, options = {}) {
+        if (options?.initial && data && HitPointsGuard.applies()) data[level] = "avg";
+        return wrapped(level, data, options);
+    }
+
+    /**
+     * Retire la case « prendre la moyenne » du flux d'avancement : la moyenne
+     * est déjà posée (cf. {@link HitPointsGuard.forceAverage}) et la décocher
+     * rouvrirait la saisie libre.
+     *
+     * Le groupe entier part avec elle, légende « Options » comprise, sinon le
+     * flux afficherait un encadré vide.
+     *
+     * Le formulaire se retrouve ainsi sans aucun champ de PV, cas que
+     * `HitPointsFlow#_handleForm` traverse sans rien exiger ni rien écrire : la
+     * valeur posée à l'ouverture est celle qui part sur l'acteur.
+     *
+     * Branché sur `renderHitPointsFlow`.
+     *
+     * @param {Application} app     Le flux d'avancement rendu.
+     * @param {HTMLElement} element La racine du rendu.
+     */
+    static hideAverageOption(app, element) {
+        if (!HitPointsGuard.applies()) return;
+
+        const option = element?.querySelector?.(HitPointsGuard.AVERAGE_OPTION_SELECTOR);
+        if (!option) return;
+
+        (option.closest("fieldset") ?? option).remove();
+    }
+
+    /**
+     * Passe le champ de saisie du jet en lecture seule.
+     *
+     * La moyenne forcée le fait disparaître du rendu : ce verrou ne sert plus
+     * qu'au champ qui subsisterait malgré elle.
      *
      * Branché sur `renderHitPointsFlow`.
      *
@@ -63,12 +128,13 @@ export default class HitPointsGuard {
     }
 
     /**
-     * Contrôle les PV gagnés avant que l'acteur et ses items ne soient écrits.
+     * Contrôle les PV gagnés avant que l'acteur et ses items ne soient écrits :
+     * une valeur nouvelle doit être une valeur du système.
      *
      * Seules les valeurs NOUVELLES sont contrôlées, c'est-à-dire celles qui
-     * diffèrent de ce que l'acteur porte déjà : un historique hors plage (donnée
-     * ancienne, dé de vie changé après coup, valeur posée par le MJ) bloquerait
-     * sinon indéfiniment toutes les montées de niveau suivantes.
+     * diffèrent de ce que l'acteur porte déjà : un historique de jets (donnée
+     * ancienne, valeur posée par le MJ) bloquerait sinon indéfiniment toutes les
+     * montées de niveau suivantes.
      *
      * Branché sur `dnd5e.preAdvancementManagerComplete`.
      *
@@ -82,38 +148,21 @@ export default class HitPointsGuard {
         if (!HitPointsGuard.applies()) return;
 
         for (const itemData of [...toCreate, ...toUpdate]) {
-            const faces = HitPointsGuard.hitDieFaces(itemData);
-            if (!faces) continue;
-
             for (const advancement of Object.values(itemData.system?.advancement ?? {})) {
                 if (advancement?.type !== HitPointsGuard.HIT_POINTS_TYPE) continue;
 
                 const stored = HitPointsGuard.storedValues(manager?.actor, itemData._id, advancement._id);
                 for (const [level, value] of Object.entries(advancement.value ?? {})) {
-                    // « avg » et « max » sont des choix du système, pas une saisie.
-                    if (typeof value !== "number") continue;
                     if (value === stored[level]) continue;
-                    if (Number.isInteger(value) && (value >= 1) && (value <= faces)) continue;
+                    if (HitPointsGuard.SYSTEM_VALUES.includes(value)) continue;
 
-                    ui.notifications.error(game.i18n.format("FQCARDENGINE.HitPointsOutOfRange", {
-                        className: itemData.name, level, value, faces
+                    ui.notifications.error(game.i18n.format("FQCARDENGINE.HitPointsNotAverage", {
+                        className: itemData.name, level, value
                     }));
                     return false;
                 }
             }
         }
-    }
-
-    /**
-     * Nombre de faces du dé de vie d'un item de classe, lu sur sa dénomination
-     * (« d8 »).
-     *
-     * @param {object} itemData Données brutes de l'item.
-     * @returns {number|null}   Les faces du dé, ou null hors d'un item de classe.
-     */
-    static hitDieFaces(itemData) {
-        const faces = Number(String(itemData?.system?.hd?.denomination ?? "").replace(/^d/i, ""));
-        return (Number.isInteger(faces) && (faces > 0)) ? faces : null;
     }
 
     /**

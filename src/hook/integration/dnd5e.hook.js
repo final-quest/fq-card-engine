@@ -400,9 +400,10 @@ Hooks.on("fq-card-engine.deckRebuilt", (userId) => {
     }
 });
 
-// Points de vie de montée de niveau : le champ de saisie libre du flux
-// d'avancement de dnd5e n'est borné par rien, d'où ces deux verrous (cf.
-// HitPointsGuard). Le second doit rendre `false` pour annuler l'avancement :
+// Points de vie de montée de niveau : le joueur limité prend la moyenne et rien
+// d'autre (cf. HitPointsGuard, dont `forceAverage` s'enregistre dans
+// `setup.hook.js`). Le dernier doit rendre `false` pour annuler l'avancement :
 // `preAdvancementManagerComplete` passe par `Hooks.call`.
+Hooks.on("renderHitPointsFlow", HitPointsGuard.hideAverageOption);
 Hooks.on("renderHitPointsFlow", HitPointsGuard.lockRollInput);
 Hooks.on("dnd5e.preAdvancementManagerComplete", HitPointsGuard.validateRolledHitPoints);

@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import HitPointsGuard from "../../src/domain/system/actors/hit-points-guard.js";
 
 let previousPlayerLimitCardsRight;
@@ -77,6 +77,120 @@ describe("system/hit-points-guard — champ d'application des verrous", () => {
     });
 });
 
+describe("system/hit-points-guard — moyenne imposée à l'ouverture du flux", () => {
+
+    it("pose la moyenne sur la passe d'ouverture et transmet les arguments", async () => {
+        const wrapped = vi.fn(() => Promise.resolve("appliqué"));
+        const data = {};
+
+        const result = await HitPointsGuard.forceAverage(wrapped, 3, data, {initial: true});
+
+        expect(data).toEqual({3: "avg"});
+        expect(wrapped).toHaveBeenCalledWith(3, data, {initial: true});
+        expect(result).toBe("appliqué");
+    });
+
+    // Au premier niveau de la classe d'origine, dnd5e pose « max » APRÈS nous
+    // dans la même passe : sa valeur par défaut garde donc la priorité.
+    it("écrase la valeur que porte déjà la passe d'ouverture", () => {
+        const data = {4: 7};
+
+        HitPointsGuard.forceAverage(vi.fn(), 4, data, {initial: true});
+
+        expect(data).toEqual({4: "avg"});
+    });
+
+    it("ne touche pas aux applications hors passe d'ouverture", () => {
+        const data = {2: "avg"};
+
+        HitPointsGuard.forceAverage(vi.fn(), 2, data, {});
+        expect(data).toEqual({2: "avg"});
+
+        const retained = {2: 5};
+        HitPointsGuard.forceAverage(vi.fn(), 2, retained);
+        expect(retained).toEqual({2: 5});
+    });
+
+    it("laisse la passe d'ouverture intacte pour le MJ et hors limitation des droits", () => {
+        game.user.isGM = true;
+        const forGm = {2: 5};
+        HitPointsGuard.forceAverage(vi.fn(), 2, forGm, {initial: true});
+        expect(forGm).toEqual({2: 5});
+
+        game.user.isGM = false;
+        CONFIG.FqCardEngine.options.playerLimitCardsRight = false;
+        const unlimited = {2: 5};
+        HitPointsGuard.forceAverage(vi.fn(), 2, unlimited, {initial: true});
+        expect(unlimited).toEqual({2: 5});
+    });
+
+    it("appelle l'implémentation enveloppée sans données ni options", () => {
+        const wrapped = vi.fn();
+
+        expect(() => HitPointsGuard.forceAverage(wrapped, 2, undefined, undefined)).not.toThrow();
+        expect(wrapped).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("system/hit-points-guard — retrait de la case « prendre la moyenne »", () => {
+
+    /**
+     * Rendu du flux d'avancement contenant le groupe d'options de dnd5e.
+     *
+     * @param {boolean} [withOption] False pour un rendu sans la case (premier niveau).
+     * @returns {HTMLElement} La racine du rendu.
+     */
+    function flowElement(withOption = true) {
+        const root = document.createElement("div");
+        if (withOption) {
+            root.innerHTML = "<fieldset><legend>Options</legend><div class='form-group'>"
+                + "<dnd5e-checkbox name='useAverage' checked></dnd5e-checkbox></div></fieldset>";
+        }
+        return root;
+    }
+
+    it("retire le groupe d'options entier, légende comprise", () => {
+        const element = flowElement();
+
+        HitPointsGuard.hideAverageOption({}, element);
+
+        expect(element.querySelector("[name=useAverage]")).toBeNull();
+        expect(element.querySelector("fieldset")).toBeNull();
+    });
+
+    it("retire la seule case quand aucun groupe ne la porte", () => {
+        const element = document.createElement("div");
+        element.innerHTML = "<dnd5e-checkbox name='useAverage'></dnd5e-checkbox>";
+
+        HitPointsGuard.hideAverageOption({}, element);
+
+        expect(element.querySelector("[name=useAverage]")).toBeNull();
+    });
+
+    it("laisse le choix au MJ", () => {
+        game.user.isGM = true;
+        const element = flowElement();
+
+        HitPointsGuard.hideAverageOption({}, element);
+
+        expect(element.querySelector("[name=useAverage]")).not.toBeNull();
+    });
+
+    it("laisse le choix hors limitation des droits", () => {
+        CONFIG.FqCardEngine.options.playerLimitCardsRight = false;
+        const element = flowElement();
+
+        HitPointsGuard.hideAverageOption({}, element);
+
+        expect(element.querySelector("[name=useAverage]")).not.toBeNull();
+    });
+
+    it("ne plante ni sans case ni sans rendu", () => {
+        expect(() => HitPointsGuard.hideAverageOption({}, flowElement(false))).not.toThrow();
+        expect(() => HitPointsGuard.hideAverageOption({}, undefined)).not.toThrow();
+    });
+});
+
 describe("system/hit-points-guard — verrou du champ de saisie", () => {
 
     /**
@@ -125,43 +239,29 @@ describe("system/hit-points-guard — verrou du champ de saisie", () => {
     });
 });
 
-describe("system/hit-points-guard — contrôle de plage à la validation", () => {
+describe("system/hit-points-guard — contrôle des valeurs à la validation", () => {
 
-    it("laisse passer un jet dans la plage du dé de vie", () => {
-        const item = classItem({value: {1: "max", 2: 7}});
-
-        const refused = HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [item]);
-
-        expect(refused).toBeUndefined();
-        expect(ui.notifications.error).not.toHaveBeenCalled();
-    });
-
-    it("laisse passer la moyenne et le maximum, qui ne sont pas des saisies", () => {
+    it("laisse passer la moyenne et le maximum, les deux valeurs du système", () => {
         const item = classItem({value: {1: "max", 2: "avg", 3: "avg"}});
 
         expect(HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [item])).toBeUndefined();
+        expect(ui.notifications.error).not.toHaveBeenCalled();
     });
 
-    it("laisse passer la borne haute et la borne basse", () => {
-        const item = classItem({value: {2: 8, 3: 1}});
-
-        expect(HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [item])).toBeUndefined();
-    });
-
-    it("refuse une valeur au-dessus du dé de vie et le signale au joueur", () => {
-        const item = classItem({value: {1: "max", 2: 99}});
+    it("refuse un jet nouveau et le signale au joueur", () => {
+        const item = classItem({value: {1: "max", 2: 7}});
 
         const refused = HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [item]);
 
         expect(refused).toBe(false);
         expect(ui.notifications.error).toHaveBeenCalledTimes(1);
-        expect(game.i18n.format).toHaveBeenCalledWith("FQCARDENGINE.HitPointsOutOfRange", {
-            className: "Moine", level: "2", value: 99, faces: 8
+        expect(game.i18n.format).toHaveBeenCalledWith("FQCARDENGINE.HitPointsNotAverage", {
+            className: "Moine", level: "2", value: 7
         });
     });
 
-    it("refuse zéro, une valeur négative et une valeur fractionnaire", () => {
-        for (const value of [0, -3, 4.5]) {
+    it("refuse tout nombre, dans la plage du dé de vie comme au-delà", () => {
+        for (const value of [1, 8, 99, 0, -3, 4.5]) {
             ui.notifications.error.mockClear();
             const item = classItem({value: {2: value}});
 
@@ -170,47 +270,39 @@ describe("system/hit-points-guard — contrôle de plage à la validation", () =
         }
     });
 
+    it("refuse une valeur étrangère au système, nombre ou non", () => {
+        const item = classItem({value: {2: "8"}});
+
+        expect(HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [item])).toBe(false);
+    });
+
+    it("refuse aussi sans dé de vie connu : la moyenne reste la seule valeur", () => {
+        const item = classItem({denomination: "", value: {2: 5}});
+
+        expect(HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [item])).toBe(false);
+    });
+
     it("contrôle aussi un item créé par l'avancement, que l'acteur ne porte pas encore", () => {
         const item = classItem({value: {1: 42}});
 
         expect(HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [item], [])).toBe(false);
     });
 
-    it("contrôle chaque classe contre son propre dé de vie", () => {
-        const monk = classItem({id: "monk", name: "Moine", denomination: "d8", value: {1: 8}});
-        const witch = classItem({
-            id: "witch", name: "Sorcière", denomination: "d6", value: {1: 8}, advancementId: "adv-2"
-        });
-
-        expect(HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [monk])).toBeUndefined();
-
-        const refused = HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [witch]);
-        expect(refused).toBe(false);
-        expect(game.i18n.format).toHaveBeenCalledWith("FQCARDENGINE.HitPointsOutOfRange", {
-            className: "Sorcière", level: "1", value: 8, faces: 6
-        });
-    });
-
-    it("laisse passer un historique hors plage que l'acteur porte déjà", () => {
-        // Donnée héritée : dé de vie changé après coup, valeur posée par le MJ.
-        // La bloquer condamnerait toutes les montées de niveau suivantes.
-        const item = classItem({value: {1: 42, 2: 5}});
+    it("laisse passer un historique de jets que l'acteur porte déjà", () => {
+        // Donnée héritée : niveaux pris au dé avant la règle de la moyenne, ou
+        // valeur posée par le MJ. La bloquer condamnerait toutes les montées de
+        // niveau suivantes.
+        const item = classItem({value: {1: 42, 2: "avg"}});
         const manager = {actor: actorWith({"class-1": {1: 42}})};
 
         expect(HitPointsGuard.validateRolledHitPoints(manager, {}, [], [item])).toBeUndefined();
     });
 
-    it("refuse une valeur hors plage qui remplace un historique différent", () => {
+    it("refuse une valeur qui remplace un historique différent", () => {
         const item = classItem({value: {1: 42}});
         const manager = {actor: actorWith({"class-1": {1: 5}})};
 
         expect(HitPointsGuard.validateRolledHitPoints(manager, {}, [], [item])).toBe(false);
-    });
-
-    it("ignore un item sans dé de vie, dont la plage est inconnue", () => {
-        const item = classItem({denomination: "", value: {1: 42}});
-
-        expect(HitPointsGuard.validateRolledHitPoints({actor: actorWith({})}, {}, [], [item])).toBeUndefined();
     });
 
     it("ne contrôle rien hors limitation des droits, ni pour le MJ", () => {

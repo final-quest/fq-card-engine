@@ -10,6 +10,7 @@ import DisplayCard from "../domain/interface/card-svg/display-card.js";
 import ResultWindow from "../domain/interface/window/result-window.js";
 import {registerResultPresenter} from "../domain/engine/roll/result-presenter.js";
 import TokenHud from "../domain/interface/token-hud.js";
+import HitPointsGuard from "../domain/system/actors/hit-points-guard.js";
 
 Hooks.on("setup", function () {
     // La couche interface s’annonce au moteur : celui-ci attend la fin de
@@ -87,6 +88,11 @@ Hooks.on("setup", function () {
     // deux méthodes sans les redéfinir : envelopper la classe de base suffit.
     libWrapper.register(FqCardEngineModule.moduleName, "foundry.canvas.placeables.Token.prototype._canHUD", TokenHud.canOpenHudOnForeignToken, "MIXED");
     libWrapper.register(FqCardEngineModule.moduleName, "foundry.canvas.placeables.Token.prototype._onClickRight", TokenHud.openHudOnForeignToken, "MIXED");
+
+    // Sous « Limitation des droits du joueur », les PV d'une montée de niveau
+    // sont pris à la moyenne : l'enveloppe la pose dès la passe d'ouverture du
+    // flux d'avancement, qui se rend alors sans champ de saisie ni dé de vie.
+    libWrapper.register(FqCardEngineModule.moduleName, "dnd5e.documents.advancement.HitPointsAdvancement.prototype.apply", HitPointsGuard.forceAverage, "WRAPPER");
 
     if (game.settings.get(FqCardEngineModule.moduleName, "PlayerLimitCardsRight")) {
         CONFIG.FqCardEngine.options.playerLimitCardsRight = true;
