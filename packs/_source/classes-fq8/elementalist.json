@@ -13,11 +13,11 @@
     "compendiumSource": null,
     "duplicateSource": null,
     "exportSource": null,
-    "coreVersion": "14.368",
+    "coreVersion": "14.369",
     "systemId": "dnd5e",
-    "systemVersion": "6.0.3",
+    "systemVersion": "6.0.6",
     "createdTime": 1756554830727,
-    "modifiedTime": 1790018602271,
+    "modifiedTime": 1793778544599,
     "lastModifiedBy": "dnd5ebuilder0000"
   },
   "system": {
@@ -772,7 +772,7 @@
     },
     "wealth": "",
     "hd": {
-      "denomination": "d4",
+      "denomination": "d6",
       "spent": 0,
       "additional": ""
     },
