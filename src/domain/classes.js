@@ -33,6 +33,15 @@ export const NEUTRAL_CLASS = "neutral";
 export const MAX_CLASS_LEVEL = 12;
 
 /**
+ * Niveau de personnage à partir duquel une seconde classe peut être prise. En
+ * dessous, la progression reste dans la ou les classes déjà acquises ; le choix
+ * d'une première classe, lui, n'est jamais bloqué. Le plancher est appliqué par
+ * la macro « Level Up », qui le lit sur `FqCardEngineModule.minMulticlassLevel`.
+ * @type {number}
+ */
+export const MIN_MULTICLASS_LEVEL = 4;
+
+/**
  * Les classes fournies par le moteur : identifiant vers clé de localisation.
  * Table écrite EN TOUTES LETTRES, comme `ABILITY_CHOICE` (`abilities.js`) : une
  * clé construite par concaténation serait introuvable à la recherche dans le

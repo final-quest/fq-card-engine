@@ -12,7 +12,14 @@ import CardEncyclopediaWindow from "./domain/interface/window/card-encyclopedia-
 import SpellbookWindow from "./domain/interface/window/spellbook-window.js";
 import ZoneWall from "./domain/engine/shared/zone-wall.js";
 import {socket} from "./hook/integration/socketlib.hook.js";
-import {fqClassIds, hasFqClass, registerFqClass, unregisterFqClass} from "./domain/classes.js";
+import {
+    fqClassIds,
+    hasFqClass,
+    MAX_CLASS_LEVEL,
+    MIN_MULTICLASS_LEVEL,
+    registerFqClass,
+    unregisterFqClass
+} from "./domain/classes.js";
 
 CONFIG.FqCardEngine = {
     options: {
@@ -54,6 +61,16 @@ window.FqCardEngineModule = {
     unregisterClass: unregisterFqClass,
     hasClass: hasFqClass,
     classIds: fqClassIds,
+
+    /**
+     * Les deux bornes de progression des classes, pour les macros : une macro ne
+     * peut pas importer `domain/classes.js`, elle lirait donc des valeurs
+     * recopiées. `maxClassLevel` plafonne le niveau d'une classe,
+     * `minMulticlassLevel` est le niveau de personnage à partir duquel une
+     * seconde classe peut être prise.
+     */
+    maxClassLevel: MAX_CLASS_LEVEL,
+    minMulticlassLevel: MIN_MULTICLASS_LEVEL,
 
     moduleName: "fq-card-engine",
     eventName: "module.fq-card-engine",
