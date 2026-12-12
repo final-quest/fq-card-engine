@@ -115,9 +115,10 @@ export function mockSelectionVeil(chosenIds) {
 /**
  * Installe le stub du global Foundry `Macro`, jamais fourni par le smoke test
  * du socle (07-02) : `Fx.importMacroFromCompendium` (déclenché par tout effet
- * `macro.execute`, ex. PersistAura) appelle `Macro.create(...)` dès que le
- * compendium mocké (`game.packs.get(...).getDocuments()` -> `[]`) ne trouve pas
- * la macro. Sans ce stub, TOUT choix comportant un `macro.execute` lève
+ * `macro.execute`, ex. PersistAura) confie la création au MJ et n'atteint donc
+ * `Macro.create(...)` que sur un harnais sans socket mocké — mais là, et dès
+ * que le compendium mocké (`game.packs.get(...).getDocuments()` -> `[]`) ne
+ * trouve pas la macro, TOUT choix comportant un `macro.execute` lèverait
  * `ReferenceError: Macro is not defined` — un trou générique du bac à sable de
  * test (pas un bug métier), comblé ici une fois pour toutes les cartes,
  * exactement comme `globalThis.socketlib` (isolation par fichier Vitest : ne

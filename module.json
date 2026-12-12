@@ -64,7 +64,7 @@
   "download": "https://github.com/final-quest/fq-card-engine/releases/latest/download/fq-card-engine.zip",
   "compatibility": {
     "minimum": "14",
-    "verified": "14.369"
+    "verified": "14.371"
   },
   "relationships": {
     "systems": [
@@ -73,7 +73,7 @@
         "type": "system",
         "compatibility": {
           "minimum": "6.0.0",
-          "verified": "6.0.6",
+          "verified": "6.1.2",
           "maximum": "6.9.99"
         }
       }
@@ -101,7 +101,7 @@
         "reason": "The DAE module executes effect macros (macro.execute).",
         "compatibility": {
           "minimum": "14.0.0",
-          "verified": "14.0.19"
+          "verified": "14.0.23"
         }
       }
     ],
@@ -112,7 +112,7 @@
         "reason": "The Sequencer module provides beautiful visuals effects implemented with FQ cards",
         "compatibility": {
           "minimum": "4.0.0",
-          "verified": "4.3.0"
+          "verified": "4.3.2"
         }
       },
       {
@@ -121,7 +121,7 @@
         "reason": "Every card visual effect is read from the JB2A library. Without it the cards keep their sounds and their damage blink, but play no animation.",
         "compatibility": {
           "minimum": "0.9.0",
-          "verified": "0.9.4"
+          "verified": "0.9.5"
         }
       },
       {

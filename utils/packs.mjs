@@ -20,6 +20,24 @@ const PACK_DEST = "packs";
  */
 const PACK_SRC = "packs/_source";
 
+/**
+ * Droit par défaut posé sur les documents de chaque compendium à la compilation,
+ * les droits nommant un utilisateur ne valant que dans le monde qui les a posés.
+ *
+ * Une macro ne s'exécute qu'à partir du droit `LIMITED`, et son auteur n'en
+ * devient pas propriétaire : sans défaut ouvert, une macro destinée aux joueurs
+ * leur resterait inexécutable après import, et le MJ devrait ouvrir ses droits
+ * document par document. Les macros du MJ restent fermées — il est propriétaire
+ * de tout.
+ *
+ * @type {Object<string, number>}
+ */
+const PACK_OWNERSHIP = {
+    "macros-fq8": 2,
+    "macros-sequencer": 2,
+    "macros-gm-fq8": 0
+};
+
 
 yargs(hideBin(process.argv))
     .command(packageCommand())
@@ -190,8 +208,11 @@ async function compilePacks(packName) {
     for (const folder of folders) {
         const src = path.join(PACK_SRC, folder.name);
         const dest = path.join(PACK_DEST, folder.name);
+        const ownership = PACK_OWNERSHIP[folder.name] ?? 0;
         logger.info(`Compiling pack ${folder.name}`);
-        await compilePack(src, dest, {recursive: true, log: true, transformEntry: cleanPackEntry});
+        await compilePack(src, dest, {
+            recursive: true, log: true, transformEntry: entry => cleanPackEntry(entry, {ownership})
+        });
     }
 }
 
@@ -252,7 +273,7 @@ async function extractPacks(packName, entryName) {
         await extractPack(packInfo.path, dest, {
             log: true, transformEntry: entry => {
                 if (entryName && (entryName !== entry.name.toLowerCase())) return false;
-                cleanPackEntry(entry);
+                cleanPackEntry(entry, {ownership: PACK_OWNERSHIP[packInfo.name] ?? 0});
             }, transformName: entry => {
                 if (entry._id in folders) return path.join(folders[entry._id].path, "_folder.json");
                 if (entry._id in containers) return path.join(containers[entry._id].path, "_container.json");

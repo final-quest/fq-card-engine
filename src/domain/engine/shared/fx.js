@@ -75,18 +75,57 @@ export default class Fx {
      * Importe une macro depuis le compendium `macros-sequencer` si elle n'existe
      * pas déjà dans le monde. Le nom de la macro est le premier mot de la chaîne.
      *
+     * La création est confiée au MJ, jamais au joueur dont la carte pose
+     * l'effet, pour deux raisons qui se cumulent : l'exécution d'une macro
+     * demande le droit `LIMITED` sur le document, que son auteur n'obtient pas
+     * du seul fait de l'avoir écrite, et une macro de script écrite par un
+     * joueur attend l'accord du MJ avant qu'un autre utilisateur puisse
+     * l'exécuter. Or c'est le client du MJ actif — et lui seul — qui rejoue les
+     * `macro.execute` à chaque tour (le `macroRepeat` de DAE, dont vit le
+     * poison). Importée côté joueur, la macro ne serait donc jamais exécutée.
+     *
      * @param {string} executeMacro - La commande d'exécution dont le premier mot est le nom de la macro.
      *
      * @returns {Promise<void>}
      */
     static async importMacroFromCompendium(executeMacro) {
         const macroName = executeMacro.split(" ")[0];
-        let existing = game.macros.getName(macroName);
-        if (!existing) {
-            const compendium = await PackUtils.documentsFrom("macros-sequencer");
-            const persistAura = compendium.find(macro => macro.name === macroName);
-            await Macro.create(persistAura);
+        if (game.macros.getName(macroName)) {
+            return;
         }
+        if (game.user?.isGM || !socket) {
+            await Fx.createMacroFromCompendium(macroName);
+            return;
+        }
+        await socket.executeAsGM("createMacroFromCompendium", macroName);
+    }
+
+    /**
+     * Crée dans le monde la macro de compendium portant ce nom. Exécutée côté MJ
+     * via socket (cf. {@link Fx.importMacroFromCompendium}).
+     *
+     * Le test de présence est refait ici : la macro peut très bien avoir été
+     * importée entre le test du joueur et l'arrivée de sa demande, deux cartes
+     * posant le même effet dans le même tour suffisant à le provoquer.
+     * L'identifiant de la source est retiré, n'ayant aucun sens hors du
+     * compendium d'où il vient.
+     *
+     * @param {string} macroName - Le nom de la macro à importer.
+     *
+     * @returns {Promise<void>}
+     */
+    static async createMacroFromCompendium(macroName) {
+        if (game.macros.getName(macroName)) {
+            return;
+        }
+        const compendium = await PackUtils.documentsFrom("macros-sequencer");
+        const source = compendium.find(macro => macro.name === macroName);
+        if (!source) {
+            return;
+        }
+        const macroData = source.toObject();
+        delete macroData._id;
+        await Macro.create(macroData);
     }
 
     /**

@@ -40,6 +40,11 @@ Hooks.once("socketlib.ready", () => {
     socket.register("deckShuffledAlert", showDeckShuffledAlert);
     socket.register("passCards", TradingCards.passCards);
     socket.register("createZoneWalls", ZoneWall.createZoneWalls);
+    // L'exécution d'une macro demande un droit que son auteur n'a pas du seul
+    // fait de l'avoir écrite, et une macro de script d'un joueur attend l'accord
+    // du MJ : les macros d'effet sont donc importées par le MJ, qui est aussi
+    // le seul à les rejouer de tour en tour.
+    socket.register("createMacroFromCompendium", Fx.createMacroFromCompendium);
     // N'écrit rien : rejoue chez chaque client le signal de fin de
     // reconstruction des decks, que seul le client reconstructeur connaît.
     socket.register("deckRebuilt", userId => Hooks.callAll("fq-card-engine.deckRebuilt", userId));
