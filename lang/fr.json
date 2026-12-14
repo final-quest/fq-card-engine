@@ -52,6 +52,7 @@
   "FQCARDENGINE.DragDropPlayerRightsLimited": "Vos droits sur les cartes sont limités : vous ne pouvez pas déposer de carte dans votre main.",
   "FQCARDENGINE.DragDropCompendiumRefused": "Vos droits sont limités : impossible de déposer un élément venant d'un compendium.",
   "FQCARDENGINE.HitPointsRollLocked": "Vos droits sont limités : les points de vie d'une montée de niveau sont toujours pris à la moyenne.",
+  "FQCARDENGINE.CurrencyLocked": "Vos droits sont limités : vous ne pouvez pas modifier votre argent.",
   "FQCARDENGINE.HitPointsNotAverage": "Points de vie refusés pour {className} au niveau {level} : {value} n'est pas la moyenne du dé de vie. Vos droits sont limités : les points de vie d'une montée de niveau sont toujours pris à la moyenne.",
   "FQCARDENGINE.Draw": "Piocher",
   "FQCARDENGINE.Move": "déplacer",

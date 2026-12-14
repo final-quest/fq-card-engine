@@ -232,3 +232,11 @@
     opacity: 0.6;
     cursor: not-allowed;
 }
+
+/* Champs de monnaie verrouillés sous « Limitation des droits du joueur » (voir
+   currency-guard.js) : dnd5e les garde interactifs en mode jeu et ne distingue
+   pas visuellement un `readonly`. */
+.dnd5e2 .currency input[readonly] {
+    opacity: 0.6;
+    cursor: not-allowed;
+}

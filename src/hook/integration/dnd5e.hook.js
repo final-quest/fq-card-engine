@@ -14,6 +14,7 @@ import TradingCards, {DECK_TYPE, SPELLBOOK_TYPE} from "../../domain/trading/trad
 import SpellbookWindow from "../../domain/interface/window/spellbook-window.js";
 import {stripEditingContextOptions} from "../../domain/interface/sheet/sheet-play-mode.js";
 import HitPointsGuard from "../../domain/system/actors/hit-points-guard.js";
+import CurrencyGuard from "../../domain/system/actors/currency-guard.js";
 
 /**
  * Types d'activité qui INFLIGENT des dégâts, et dont la résolution passe donc
@@ -407,3 +408,15 @@ Hooks.on("fq-card-engine.deckRebuilt", (userId) => {
 Hooks.on("renderHitPointsFlow", HitPointsGuard.hideAverageOption);
 Hooks.on("renderHitPointsFlow", HitPointsGuard.lockRollInput);
 Hooks.on("dnd5e.preAdvancementManagerComplete", HitPointsGuard.validateRolledHitPoints);
+
+// Bourse : sous « Limitation des droits du joueur », un joueur ne touche plus à
+// son argent (cf. CurrencyGuard). Les champs de monnaie et le bouton du
+// gestionnaire de monnaie échappent au verrouillage du mode jeu de dnd5e, d'où
+// le verrou au rendu — sur les feuilles d'acteur ET d'objet, la bourse d'un
+// conteneur étant la même porte. Le refus d'écriture couvre tous les autres
+// chemins ; il ne vaut que pour les écritures parties de ce client, les hooks
+// `preUpdate*` ne se jouant pas ailleurs.
+Hooks.on("renderActorSheetV2", CurrencyGuard.lockFields);
+Hooks.on("renderItemSheetV2", CurrencyGuard.lockFields);
+Hooks.on("preUpdateActor", CurrencyGuard.blockUpdate);
+Hooks.on("preUpdateItem", CurrencyGuard.blockUpdate);
