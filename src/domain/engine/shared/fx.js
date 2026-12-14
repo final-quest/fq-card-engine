@@ -107,8 +107,10 @@ export default class Fx {
      * Le test de présence est refait ici : la macro peut très bien avoir été
      * importée entre le test du joueur et l'arrivée de sa demande, deux cartes
      * posant le même effet dans le même tour suffisant à le provoquer.
-     * L'identifiant de la source est retiré, n'ayant aucun sens hors du
-     * compendium d'où il vient.
+     * L'identifiant de la source est retiré explicitement plutôt que laissé à
+     * la création de l'écarter : réclamer celui du compendium (`keepId`) est
+     * refusé dès que le monde porte déjà ce document. La macro du monde est
+     * donc reliée à sa source par son NOM, seule clé que lit l'appelant.
      *
      * @param {string} macroName - Le nom de la macro à importer.
      *

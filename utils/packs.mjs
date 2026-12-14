@@ -179,7 +179,7 @@ async function cleanPacks(packName, entryName) {
                 console.warn(`Failed to clean \x1b[31m${src}\x1b[0m, must have _id and _key.`);
                 continue;
             }
-            cleanPackEntry(json);
+            cleanPackEntry(json, {ownership: PACK_OWNERSHIP[folder.name] ?? 0});
             fs.rmSync(src, {force: true});
             writeFile(src, `${JSON.stringify(json, null, 2)}\n`, {mode: 0o664});
         }
