@@ -13,9 +13,10 @@ import Constants from "../../constants.js";
  * joueur » :
  *  - {@link CurrencyGuard.lockFields} passe les champs en lecture seule et
  *    retire le bouton du gestionnaire de monnaie au rendu d'une feuille ;
- *  - {@link CurrencyGuard.blockUpdate} refuse toute écriture sur la bourse,
- *    d'où qu'elle vienne — champ déverrouillé aux outils de développement,
- *    gestionnaire de monnaie ouvert depuis une autre fenêtre, macro.
+ *  - {@link CurrencyGuard.blockUpdate} refuse toute écriture qui change un
+ *    montant, d'où qu'elle vienne — champ déverrouillé aux outils de
+ *    développement, gestionnaire de monnaie ouvert depuis une autre fenêtre,
+ *    macro.
  *
  * Le second est le verrou réel : il tourne sur le client du joueur, comme le
  * reste des limitations du module, et couvre les chemins que le premier ne voit
@@ -62,47 +63,89 @@ export default class CurrencyGuard {
     }
 
     /**
-     * Refuse une mise à jour qui touche la bourse.
+     * Refuse une mise à jour qui change un montant de la bourse.
      *
      * Branché sur `preUpdateActor` et `preUpdateItem`, qui ne se jouent que sur
      * le client à l'origine de l'écriture : un don du MJ ou le transfert décidé
      * par un autre joueur passent sans être inquiétés.
      *
-     * @param {Document} _document Le document mis à jour, non lu ici.
-     * @param {object}   changes   Les modifications demandées.
+     * @param {Document} document Le document mis à jour, porteur des montants actuels.
+     * @param {object}   changes  Les modifications demandées.
      *
      * @returns {boolean|undefined} False pour annuler la mise à jour, sinon rien.
      */
-    static blockUpdate(_document, changes) {
+    static blockUpdate(document, changes) {
         if (!Constants.isPlayerRightsLimited) return;
-        if (!CurrencyGuard.touchesCurrency(changes)) return;
+        if (!CurrencyGuard.changesCurrency(document, changes)) return;
 
         ui.notifications.warn(game.i18n.localize("FQCARDENGINE.CurrencyLocked"));
         return false;
     }
 
     /**
-     * Indique si une mise à jour touche la bourse.
+     * Indique si une mise à jour change RÉELLEMENT un montant de la bourse.
      *
-     * Les deux écritures de Foundry sont acceptées, et toutes deux circulent :
-     * la feuille soumet des clés aplaties (`"system.currency.gp"`), le
-     * gestionnaire de monnaie un objet imbriqué. La descente s'arrête dès qu'une
-     * branche ne peut plus mener à la bourse.
+     * La présence du chemin ne suffit pas : les pastilles de la feuille dnd5e
+     * (sauvegardes contre la mort, épuisement, emplacements de sorts) appellent
+     * `submit({updateData})`, qui renvoie TOUT le formulaire — champs de monnaie
+     * compris, un `readonly` étant soumis comme les autres. Refuser sur la seule
+     * présence du chemin barrait donc chacun de ces clics.
+     *
+     * @param {Document} document Le document mis à jour.
+     * @param {object}   changes  Les modifications demandées.
+     *
+     * @returns {boolean} True si au moins un montant change.
+     */
+    static changesCurrency(document, changes) {
+        const current = document?.system?.currency ?? {};
+        return Object.entries(CurrencyGuard.coinAmounts(changes))
+            .some(([coin, amount]) => CurrencyGuard.differs(amount, current[coin]));
+    }
+
+    /**
+     * Montants de monnaie portés par une mise à jour, indexés par devise.
+     *
+     * Les écritures de Foundry sont acceptées sous leurs trois formes, et toutes
+     * circulent : la feuille soumet des clés aplaties (`"system.currency.gp"`),
+     * le gestionnaire de monnaie un objet imbriqué, une macro l'un ou l'autre. La
+     * descente s'arrête dès qu'une branche ne peut plus mener à la bourse.
      *
      * @param {object} changes  Les modifications demandées.
      * @param {string} [prefix] Le chemin déjà parcouru, pour la récursion.
      *
-     * @returns {boolean} True si la bourse est touchée.
+     * @returns {object} Les montants soumis, par devise.
      */
-    static touchesCurrency(changes, prefix = "") {
-        if (!changes || (typeof changes !== "object")) return false;
+    static coinAmounts(changes, prefix = "") {
+        const amounts = {};
+        if (!changes || (typeof changes !== "object")) return amounts;
 
-        return Object.entries(changes).some(([key, value]) => {
+        for (const [key, value] of Object.entries(changes)) {
             const path = prefix ? `${prefix}.${key}` : key;
-            if ((path === CurrencyGuard.CURRENCY_PATH)
-                || path.startsWith(`${CurrencyGuard.CURRENCY_PATH}.`)) return true;
-            return CurrencyGuard.CURRENCY_PATH.startsWith(`${path}.`)
-                && CurrencyGuard.touchesCurrency(value, path);
-        });
+            if (path.startsWith(`${CurrencyGuard.CURRENCY_PATH}.`)) {
+                amounts[path.slice(CurrencyGuard.CURRENCY_PATH.length + 1)] = value;
+            } else if (path === CurrencyGuard.CURRENCY_PATH) {
+                Object.assign(amounts, value ?? {});
+            } else if (CurrencyGuard.CURRENCY_PATH.startsWith(`${path}.`)) {
+                Object.assign(amounts, CurrencyGuard.coinAmounts(value, path));
+            }
+        }
+        return amounts;
+    }
+
+    /**
+     * Indique si un montant soumis s'écarte de celui que porte le document.
+     *
+     * Une saisie relative (« +5 », « =5 ») ne se compare à rien : le champ de
+     * monnaie de dnd5e les accepte, et c'est toujours une intention de modifier.
+     *
+     * @param {number|string} amount        Le montant soumis.
+     * @param {number}        currentAmount Le montant actuel, absent pour une devise jamais posée.
+     *
+     * @returns {boolean} True si le montant change.
+     */
+    static differs(amount, currentAmount) {
+        const value = Number(amount);
+        if (!Number.isFinite(value)) return true;
+        return value !== Number(currentAmount ?? 0);
     }
 }

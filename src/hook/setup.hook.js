@@ -6,6 +6,7 @@ import FqItemSheet from "../domain/interface/sheet/items/fq-item-sheet.js";
 import FqCardsSheet from "../domain/interface/sheet/cards/fq-cards-sheet.js";
 import FqCardSheet from "../domain/interface/sheet/cards/fq-card-sheet.js";
 import {restrictCardsConfigDrop} from "../domain/interface/window/drag-drop.js";
+import {lockItemSheetPlayMode} from "../domain/interface/sheet/sheet-play-mode.js";
 import DisplayCard from "../domain/interface/card-svg/display-card.js";
 import ResultWindow from "../domain/interface/window/result-window.js";
 import {registerResultPresenter} from "../domain/engine/roll/result-presenter.js";
@@ -93,6 +94,13 @@ Hooks.on("setup", function () {
     // sont pris à la moyenne : l'enveloppe la pose dès la passe d'ouverture du
     // flux d'avancement, qui se rend alors sans champ de saisie ni dé de vie.
     libWrapper.register(FqCardEngineModule.moduleName, "dnd5e.documents.advancement.HitPointsAdvancement.prototype.apply", HitPointsGuard.forceAverage, "WRAPPER");
+
+    // Sous « Limitation des droits du joueur », le mode jeu est verrouillé sur
+    // TOUTES les feuilles d'objet, et pas seulement sur les cinq types que le
+    // module enregistre : l'espèce, l'historique, la classe ou un conteneur
+    // gardent la feuille de dnd5e, dont la bascule d'édition ne tient qu'au droit
+    // sur le document.
+    libWrapper.register(FqCardEngineModule.moduleName, "dnd5e.applications.item.ItemSheet5e.prototype._configureRenderOptions", lockItemSheetPlayMode, "WRAPPER");
 
     if (game.settings.get(FqCardEngineModule.moduleName, "PlayerLimitCardsRight")) {
         CONFIG.FqCardEngine.options.playerLimitCardsRight = true;

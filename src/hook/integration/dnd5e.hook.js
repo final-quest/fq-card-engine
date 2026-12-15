@@ -12,9 +12,10 @@ import TargetingPredicates from "../../domain/engine/shared/targeting-predicates
 import OpportunityAttack from "../../domain/engine/reaction/opportunity-attack.js";
 import TradingCards, {DECK_TYPE, SPELLBOOK_TYPE} from "../../domain/trading/trading-cards.js";
 import SpellbookWindow from "../../domain/interface/window/spellbook-window.js";
-import {stripEditingContextOptions} from "../../domain/interface/sheet/sheet-play-mode.js";
+import {removeModeToggle, stripEditingContextOptions} from "../../domain/interface/sheet/sheet-play-mode.js";
 import HitPointsGuard from "../../domain/system/actors/hit-points-guard.js";
 import CurrencyGuard from "../../domain/system/actors/currency-guard.js";
+import BuildItemsGuard from "../../domain/system/actors/build-items-guard.js";
 
 /**
  * Types d'activité qui INFLIGENT des dégâts, et dont la résolution passe donc
@@ -420,3 +421,15 @@ Hooks.on("renderActorSheetV2", CurrencyGuard.lockFields);
 Hooks.on("renderItemSheetV2", CurrencyGuard.lockFields);
 Hooks.on("preUpdateActor", CurrencyGuard.blockUpdate);
 Hooks.on("preUpdateItem", CurrencyGuard.blockUpdate);
+
+// Espèce et historique : sous « Limitation des droits du joueur », le joueur ne
+// change plus l'identité de son personnage (cf. BuildItemsGuard). Les deux
+// chemins de dnd5e — la pastille « Ajouter une espèce / un historique » et le
+// dépôt d'un objet sur la feuille — passent par le même hook de création.
+Hooks.on("dnd5e.dropCreateItems", BuildItemsGuard.blockCreation);
+Hooks.on("preDeleteItem", BuildItemsGuard.blockDeletion);
+
+// Et la bascule d'édition quitte l'en-tête de toutes les feuilles d'objet, celles
+// que dnd5e garde pour lui comprises (espèce, historique, classe, conteneur) :
+// sans quoi le mode jeu posé par `lockItemSheetPlayMode` se rouvrirait d'un clic.
+Hooks.on("renderItemSheet5e", (sheet) => removeModeToggle(sheet));

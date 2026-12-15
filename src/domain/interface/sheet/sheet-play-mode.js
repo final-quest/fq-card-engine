@@ -80,3 +80,26 @@ export function stripEditingContextOptions(menuItems) {
         if (EDITING_CONTEXT_ENTRIES.includes(menuItems[i]?.label)) menuItems.splice(i, 1);
     }
 }
+
+/**
+ * Enveloppe libWrapper du `_configureRenderOptions` des feuilles d'objet dnd5e :
+ * verrouille le mode jeu avant la préparation du contexte.
+ *
+ * Elle enveloppe la classe de BASE (`ItemSheet5e`), et non les seules feuilles
+ * du module : dnd5e enregistre la sienne pour tous les types d'objet, et le
+ * module ne reprend que les cinq types qui portent des cartes. L'espèce,
+ * l'historique, la classe ou un conteneur gardent donc la feuille de dnd5e, dont
+ * la bascule d'édition ne tient qu'au droit sur le document — un joueur
+ * propriétaire y passait en mode édition et modifiait l'objet. Le retrait de la
+ * bascule, lui, se fait au rendu (cf. `removeModeToggle`).
+ *
+ * @param {Function} wrapped - L'implémentation enveloppée.
+ * @param {...*}     args    - Les arguments de l'implémentation (options de rendu).
+ *
+ * @returns {Promise<*>} Le résultat de l'implémentation enveloppée.
+ */
+export async function lockItemSheetPlayMode(wrapped, ...args) {
+    const result = await wrapped(...args);
+    lockPlayMode(this);
+    return result;
+}

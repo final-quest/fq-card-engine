@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, test} from "vitest";
 import {
-    lockPlayMode, removeModeToggle, RIGHTS_LIMITED_CLASS, stripEditingContextOptions
+    lockItemSheetPlayMode, lockPlayMode, removeModeToggle, RIGHTS_LIMITED_CLASS, stripEditingContextOptions
 } from "../../src/domain/interface/sheet/sheet-play-mode.js";
 
 // Les feuilles FQ étendent des classes dnd5e absentes des tests : on n'instancie
@@ -118,6 +118,32 @@ describe("sheet-play-mode", () => {
             stripEditingContextOptions(menuItems);
 
             expect(menuItems).toHaveLength(6);
+        });
+    });
+
+    describe("lockItemSheetPlayMode", () => {
+        test("verrouille le mode jeu après l'implémentation enveloppée", async () => {
+            CONFIG.FqCardEngine.options.playerLimitCardsRight = true;
+            const sheet = makeSheet();
+            const calls = [];
+            const wrapped = async (...args) => {
+                calls.push(args);
+                // Le mode doit être posé APRÈS : dnd5e le fixe lui-même ici.
+                sheet._mode = 2;
+                return "rendu";
+            };
+
+            await expect(lockItemSheetPlayMode.call(sheet, wrapped, {force: true})).resolves.toBe("rendu");
+            expect(calls).toEqual([[{force: true}]]);
+            expect(sheet._mode).toBe(1);
+        });
+
+        test("laisse le mode intact quand la limitation est inactive", async () => {
+            const sheet = makeSheet();
+
+            await lockItemSheetPlayMode.call(sheet, async () => undefined, {});
+
+            expect(sheet._mode).toBe(2);
         });
     });
 });

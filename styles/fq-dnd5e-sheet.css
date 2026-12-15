@@ -240,3 +240,10 @@
     opacity: 0.6;
     cursor: not-allowed;
 }
+
+/* Pastilles « Ajouter une espèce / un historique » (voir build-items-guard.js) :
+   dnd5e ne les conditionne qu'au droit sur l'acteur, jamais au mode jeu. Le
+   refus de création les rendrait inopérantes, autant ne pas les proposer. */
+.dnd5e2.sheet.fq-rights-limited [data-action="findItem"]:is([data-item-type="race"], [data-item-type="background"]) {
+    display: none !important;
+}

@@ -53,6 +53,7 @@
   "FQCARDENGINE.DragDropCompendiumRefused": "Vos droits sont limités : impossible de déposer un élément venant d'un compendium.",
   "FQCARDENGINE.HitPointsRollLocked": "Vos droits sont limités : les points de vie d'une montée de niveau sont toujours pris à la moyenne.",
   "FQCARDENGINE.CurrencyLocked": "Vos droits sont limités : vous ne pouvez pas modifier votre argent.",
+  "FQCARDENGINE.BuildItemsLocked": "Vos droits sont limités : l'espèce et l'historique de votre personnage ne se changent pas.",
   "FQCARDENGINE.HitPointsNotAverage": "Points de vie refusés pour {className} au niveau {level} : {value} n'est pas la moyenne du dé de vie. Vos droits sont limités : les points de vie d'une montée de niveau sont toujours pris à la moyenne.",
   "FQCARDENGINE.Draw": "Piocher",
   "FQCARDENGINE.Move": "déplacer",

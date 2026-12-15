@@ -53,6 +53,7 @@
   "FQCARDENGINE.DragDropCompendiumRefused": "Your rights are limited: you cannot drop anything from a compendium.",
   "FQCARDENGINE.HitPointsRollLocked": "Your rights are limited: level-up hit points are always taken as the average.",
   "FQCARDENGINE.CurrencyLocked": "Your rights are limited: you cannot change your money.",
+  "FQCARDENGINE.BuildItemsLocked": "Your rights are limited: your character's species and background cannot be changed.",
   "FQCARDENGINE.HitPointsNotAverage": "Hit points refused for {className} at level {level}: {value} is not the average of the hit die. Your rights are limited: level-up hit points are always taken as the average.",
   "FQCARDENGINE.Draw": "Draw",
   "FQCARDENGINE.Move": "Move",

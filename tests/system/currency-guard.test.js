@@ -33,6 +33,18 @@ function renderedSheet() {
     return element;
 }
 
+/**
+ * Document minimal porteur d'une bourse, tel que les hooks `preUpdate*` le
+ * passent au garde.
+ *
+ * @param {object} [currency] Les montants que le document porte déjà.
+ *
+ * @returns {object} Le document mocké.
+ */
+function wallet(currency = {gp: 12, sp: 3}) {
+    return {system: {currency}};
+}
+
 describe("currency-guard", () => {
 
     describe("lockFields", () => {
@@ -90,50 +102,103 @@ describe("currency-guard", () => {
 
     describe("blockUpdate", () => {
         test("refuse une écriture à clés aplaties sur la bourse", () => {
-            expect(CurrencyGuard.blockUpdate({}, {"system.currency.gp": 5})).toBe(false);
+            expect(CurrencyGuard.blockUpdate(wallet(), {"system.currency.gp": 5})).toBe(false);
             expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.CurrencyLocked");
         });
 
         test("refuse une écriture imbriquée sur la bourse", () => {
-            expect(CurrencyGuard.blockUpdate({}, {system: {currency: {gp: 5}}})).toBe(false);
+            expect(CurrencyGuard.blockUpdate(wallet(), {system: {currency: {gp: 5}}})).toBe(false);
         });
 
         test("refuse le remplacement complet de la bourse", () => {
-            expect(CurrencyGuard.blockUpdate({}, {"system.currency": {gp: 5, sp: 0}})).toBe(false);
+            expect(CurrencyGuard.blockUpdate(wallet(), {"system.currency": {gp: 5, sp: 3}})).toBe(false);
+        });
+
+        test("laisse passer l'envoi complet du formulaire d'une pastille (sauvegarde contre la mort)", () => {
+            // `#togglePip` de dnd5e appelle `submit({updateData})` : tout le
+            // formulaire repart, champs de monnaie compris, aux mêmes montants.
+            const changes = {
+                "system.attributes.death.success": 1,
+                "system.currency.gp": 12,
+                "system.currency.sp": 3
+            };
+
+            expect(CurrencyGuard.blockUpdate(wallet(), changes)).toBeUndefined();
+            expect(ui.notifications.warn).not.toHaveBeenCalled();
+        });
+
+        test("laisse passer le même envoi pour le niveau d'épuisement", () => {
+            const changes = {"system.attributes.exhaustion": 2, "system.currency.gp": 12, "system.currency.sp": 3};
+
+            expect(CurrencyGuard.blockUpdate(wallet(), changes)).toBeUndefined();
+            expect(ui.notifications.warn).not.toHaveBeenCalled();
+        });
+
+        test("refuse l'envoi d'un formulaire dont un montant a été falsifié", () => {
+            const changes = {"system.attributes.exhaustion": 2, "system.currency.gp": 9999, "system.currency.sp": 3};
+
+            expect(CurrencyGuard.blockUpdate(wallet(), changes)).toBe(false);
         });
 
         test("laisse passer une écriture étrangère à la bourse", () => {
-            expect(CurrencyGuard.blockUpdate({}, {"system.attributes.hp.value": 3})).toBeUndefined();
+            expect(CurrencyGuard.blockUpdate(wallet(), {"system.attributes.hp.value": 3})).toBeUndefined();
             expect(ui.notifications.warn).not.toHaveBeenCalled();
         });
 
         test("laisse passer une écriture sur la bourse quand la limitation est inactive", () => {
             CONFIG.FqCardEngine.options.playerLimitCardsRight = false;
 
-            expect(CurrencyGuard.blockUpdate({}, {"system.currency.gp": 5})).toBeUndefined();
+            expect(CurrencyGuard.blockUpdate(wallet(), {"system.currency.gp": 5})).toBeUndefined();
             expect(ui.notifications.warn).not.toHaveBeenCalled();
         });
 
         test("laisse passer une écriture du MJ sur la bourse", () => {
             game.user.isGM = true;
 
-            expect(CurrencyGuard.blockUpdate({}, {"system.currency.gp": 5})).toBeUndefined();
+            expect(CurrencyGuard.blockUpdate(wallet(), {"system.currency.gp": 5})).toBeUndefined();
         });
     });
 
-    describe("touchesCurrency", () => {
+    describe("changesCurrency", () => {
         test("reconnaît les écritures partiellement aplaties", () => {
-            expect(CurrencyGuard.touchesCurrency({system: {"currency.gp": 5}})).toBe(true);
+            expect(CurrencyGuard.changesCurrency(wallet(), {system: {"currency.gp": 5}})).toBe(true);
         });
 
         test("ignore une mise à jour vide ou absente", () => {
-            expect(CurrencyGuard.touchesCurrency({})).toBe(false);
-            expect(CurrencyGuard.touchesCurrency(undefined)).toBe(false);
+            expect(CurrencyGuard.changesCurrency(wallet(), {})).toBe(false);
+            expect(CurrencyGuard.changesCurrency(wallet(), undefined)).toBe(false);
         });
 
         test("ignore un champ au nom voisin", () => {
-            expect(CurrencyGuard.touchesCurrency({"system.currencyBonus": 5})).toBe(false);
-            expect(CurrencyGuard.touchesCurrency({system: {currencyBonus: 5}})).toBe(false);
+            expect(CurrencyGuard.changesCurrency(wallet(), {"system.currencyBonus": 5})).toBe(false);
+            expect(CurrencyGuard.changesCurrency(wallet(), {system: {currencyBonus: 5}})).toBe(false);
+        });
+
+        test("ignore une devise jamais posée réécrite à zéro", () => {
+            // Le formulaire renvoie toutes les devises, y compris celles que le
+            // document ne porte pas : un zéro n'y change rien.
+            expect(CurrencyGuard.changesCurrency(wallet({gp: 12}), {"system.currency.ep": 0})).toBe(false);
+        });
+
+        test("refuse une saisie relative, qui est toujours une intention de modifier", () => {
+            expect(CurrencyGuard.changesCurrency(wallet(), {"system.currency.gp": "=5"})).toBe(true);
+        });
+
+        test("tolère un document sans bourse", () => {
+            expect(CurrencyGuard.changesCurrency({}, {"system.currency.gp": 5})).toBe(true);
+            expect(CurrencyGuard.changesCurrency({}, {"system.currency.gp": 0})).toBe(false);
+        });
+    });
+
+    describe("coinAmounts", () => {
+        test("relève les montants des trois écritures de Foundry", () => {
+            expect(CurrencyGuard.coinAmounts({"system.currency.gp": 5})).toEqual({gp: 5});
+            expect(CurrencyGuard.coinAmounts({"system.currency": {gp: 5, sp: 1}})).toEqual({gp: 5, sp: 1});
+            expect(CurrencyGuard.coinAmounts({system: {currency: {gp: 5}}})).toEqual({gp: 5});
+        });
+
+        test("ne relève rien hors de la bourse", () => {
+            expect(CurrencyGuard.coinAmounts({"system.attributes.hp.value": 3})).toEqual({});
         });
     });
 });
