@@ -90,23 +90,29 @@ export default class Damage {
     }
 
     /**
-     * Enrichit une formule avec un bonus (en préfixant d'un « + » si le bonus
-     * commence par un chiffre). Le bonus vide/absent laisse la formule inchangée.
+     * Enrichit une formule avec un bonus. Le bonus vide ou absent laisse la
+     * formule inchangée.
+     *
+     * Un bonus est une ADDITION tant qu'il ne porte pas lui-même son opérateur :
+     * le « + » est donc posé devant tout bonus qui n'en commence pas un, et pas
+     * seulement devant ceux qui commencent par un chiffre. Un bonus ouvrant sur
+     * une FONCTION (`trunc(@con/3)`, `ceil(...)`, `min(...)`) ou sur une
+     * parenthèse est aussi légitime qu'un nombre : sans ce signe, il serait
+     * simplement accolé à la formule (`(2*4) trunc(1)`), que Foundry refuse de
+     * lire — le soin ou les dégâts avorteraient alors entièrement.
      *
      * @param {string} formula - La formule de base.
-     * @param {string} bonus   - Le bonus à intégrer.
+     * @param {?string} bonus  - Le bonus à intégrer.
      *
      * @returns {string} La formule enrichie du bonus.
      */
     static getFormulaWithBonus(formula, bonus) {
-        let bonusStr = "" + bonus;
-        if (bonusStr) {
-            if (/^\d/.test(bonusStr)) { // vérifie si ça commence par un chiffre
-                bonusStr = "+" + bonusStr;
-            }
-            formula = `(` + formula + `) ${bonusStr}`;
+        const bonusStr = String(bonus ?? "").trim();
+        if (!bonusStr) {
+            return formula;
         }
-        return formula;
+        const signed = /^[+\-*/%]/.test(bonusStr) ? bonusStr : `+${bonusStr}`;
+        return `(${formula}) ${signed}`;
     }
 
     /**

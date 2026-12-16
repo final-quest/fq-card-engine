@@ -355,4 +355,38 @@ describe("Damage", () => {
             expect(createTokenMock).toHaveBeenCalled();
         });
     });
+
+    // ─── getFormulaWithBonus — signe du bonus ──────────────────────────────────
+
+    describe("Damage — getFormulaWithBonus", () => {
+        it("bonus ouvrant sur une fonction -> additionné, jamais accolé", () => {
+            expect(Damage.getFormulaWithBonus("2*4", "trunc(@con/3)")).toBe("(2*4) +trunc(@con/3)");
+        });
+
+        it("bonus numérique -> additionné", () => {
+            expect(Damage.getFormulaWithBonus("1d8", "5")).toBe("(1d8) +5");
+            expect(Damage.getFormulaWithBonus("1d8", 5)).toBe("(1d8) +5");
+        });
+
+        it("bonus portant son opérateur -> laissé tel quel", () => {
+            expect(Damage.getFormulaWithBonus("1d8", "+2")).toBe("(1d8) +2");
+            expect(Damage.getFormulaWithBonus("1d8", "-2")).toBe("(1d8) -2");
+            expect(Damage.getFormulaWithBonus("1d8", "*2")).toBe("(1d8) *2");
+        });
+
+        it("bonus absent, vide ou en blancs -> formule inchangée", () => {
+            expect(Damage.getFormulaWithBonus("1d8", undefined)).toBe("1d8");
+            expect(Damage.getFormulaWithBonus("1d8", null)).toBe("1d8");
+            expect(Damage.getFormulaWithBonus("1d8", "")).toBe("1d8");
+            expect(Damage.getFormulaWithBonus("1d8", "   ")).toBe("1d8");
+        });
+
+        it("soin d'un acteur portant un bonus en fonction -> formule jouable", async () => {
+            actor.system.fq.bonus.heal = "trunc(@con/3)";
+
+            await Damage.buildHealDiceLauncher(actor, {heal: "2*4", bonusCrit: -9999, minReach: 1, maxReach: 1});
+
+            expect(Roll.mock.calls[0][0]).toBe("(2*4) +trunc(@con/3)");
+        });
+    });
 });

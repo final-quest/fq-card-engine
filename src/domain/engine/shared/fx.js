@@ -72,8 +72,9 @@ export default class Fx {
     }
 
     /**
-     * Importe une macro depuis le compendium `macros-sequencer` si elle n'existe
-     * pas déjà dans le monde. Le nom de la macro est le premier mot de la chaîne.
+     * Importe une macro depuis le compendium `macros-sequencer` si le monde n'en
+     * porte pas déjà une copie EXÉCUTABLE. Le nom de la macro est le premier mot
+     * de la chaîne.
      *
      * La création est confiée au MJ, jamais au joueur dont la carte pose
      * l'effet, pour deux raisons qui se cumulent : l'exécution d'une macro
@@ -84,13 +85,17 @@ export default class Fx {
      * `macro.execute` à chaque tour (le `macroRepeat` de DAE, dont vit le
      * poison). Importée côté joueur, la macro ne serait donc jamais exécutée.
      *
+     * Le raccourci qui évite l'aller-retour vers le MJ ne vaut donc que pour une
+     * macro APPROUVÉE : une copie présente mais inexécutable doit repasser par
+     * lui, seul à pouvoir l'approuver.
+     *
      * @param {string} executeMacro - La commande d'exécution dont le premier mot est le nom de la macro.
      *
      * @returns {Promise<void>}
      */
     static async importMacroFromCompendium(executeMacro) {
         const macroName = executeMacro.split(" ")[0];
-        if (game.macros.getName(macroName)) {
+        if (game.macros.getName(macroName)?.isApproved) {
             return;
         }
         if (game.user?.isGM || !socket) {
@@ -101,23 +106,36 @@ export default class Fx {
     }
 
     /**
-     * Crée dans le monde la macro de compendium portant ce nom. Exécutée côté MJ
-     * via socket (cf. {@link Fx.importMacroFromCompendium}).
+     * Crée dans le monde la macro de compendium portant ce nom, ou approuve la
+     * copie qui s'y trouve déjà. Exécutée côté MJ via socket (cf.
+     * {@link Fx.importMacroFromCompendium}).
+     *
+     * Une macro de script n'est exécutable par un autre utilisateur que son
+     * auteur qu'une fois APPROUVÉE, et Foundry ne tient pour approuvée qu'une
+     * macro dont l'auteur ou l'approbateur est un utilisateur EXISTANT du monde.
+     * Recopier le document du compendium tel quel y laisse l'identifiant de
+     * l'auteur d'origine, étranger au monde : la copie est alors inexécutable
+     * par tous, MJ compris. `fromCompendium` fait de l'importateur — le MJ —
+     * l'auteur de la copie, ce qui l'approuve du même coup, et écarte au passage
+     * l'identifiant de la source (le réclamer est refusé dès que le monde porte
+     * déjà ce document). La macro du monde reste donc reliée à sa source par son
+     * NOM, seule clé que lit l'appelant.
+     *
+     * Une copie déjà présente et inexécutable est approuvée ici, à la condition
+     * que son code soit resté celui du compendium : une macro retouchée dans le
+     * monde n'est approuvée que par le MJ lui-même, en connaissance de cause.
      *
      * Le test de présence est refait ici : la macro peut très bien avoir été
      * importée entre le test du joueur et l'arrivée de sa demande, deux cartes
      * posant le même effet dans le même tour suffisant à le provoquer.
-     * L'identifiant de la source est retiré explicitement plutôt que laissé à
-     * la création de l'écarter : réclamer celui du compendium (`keepId`) est
-     * refusé dès que le monde porte déjà ce document. La macro du monde est
-     * donc reliée à sa source par son NOM, seule clé que lit l'appelant.
      *
      * @param {string} macroName - Le nom de la macro à importer.
      *
      * @returns {Promise<void>}
      */
     static async createMacroFromCompendium(macroName) {
-        if (game.macros.getName(macroName)) {
+        const existing = game.macros.getName(macroName);
+        if (existing?.isApproved) {
             return;
         }
         const compendium = await PackUtils.documentsFrom("macros-sequencer");
@@ -125,9 +143,13 @@ export default class Fx {
         if (!source) {
             return;
         }
-        const macroData = source.toObject();
-        delete macroData._id;
-        await Macro.create(macroData);
+        if (existing) {
+            if (existing.command === source.command) {
+                await existing.update({approver: game.user.id});
+            }
+            return;
+        }
+        await Macro.create(game.macros.fromCompendium(source));
     }
 
     /**

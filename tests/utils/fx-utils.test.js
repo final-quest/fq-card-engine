@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import Fx from "../../src/domain/engine/shared/fx.js";
 import {visualEffectData} from "../../src/domain/system/fx/visualEffectData.js";
+import PackUtils from "../../src/core/utils/pack.utils.js";
 
 vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
     default: {},
@@ -427,6 +428,96 @@ describe("Fx", () => {
                 expect.objectContaining({src: "modules/fq-card-engine/sounds/beep.mp3"}),
                 true
             );
+        });
+    });
+
+    describe("import des macros de compendium", () => {
+
+        const GM_ID = "gm-user-id";
+        const COMMAND = "// code d'origine";
+
+        let source;
+        let worldMacro;
+        let documentsFrom;
+
+        beforeEach(() => {
+            source = {name: "PersistAura", command: COMMAND};
+            worldMacro = null;
+            documentsFrom = vi.spyOn(PackUtils, "documentsFrom").mockResolvedValue([source]);
+            game.macros = {
+                getName: vi.fn(() => worldMacro),
+                fromCompendium: vi.fn(doc => ({name: doc.name, command: doc.command, author: GM_ID}))
+            };
+            game.user = {id: GM_ID, isGM: false};
+            globalThis.Macro = {create: vi.fn(async () => ({}))};
+        });
+
+        afterEach(() => {
+            delete globalThis.Macro;
+            documentsFrom.mockRestore();
+        });
+
+        it("joueur, macro absente du monde -> la création est demandée au MJ", async () => {
+            await Fx.importMacroFromCompendium("PersistAura jb2a.fire_ring");
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("createMacroFromCompendium", "PersistAura");
+            expect(Macro.create).not.toHaveBeenCalled();
+        });
+
+        it("joueur, copie du monde approuvée -> aucun aller-retour vers le MJ", async () => {
+            worldMacro = {command: COMMAND, isApproved: true, update: vi.fn()};
+
+            await Fx.importMacroFromCompendium("PersistAura jb2a.fire_ring");
+
+            expect(socket.executeAsGM).not.toHaveBeenCalled();
+        });
+
+        it("joueur, copie du monde inexécutable -> repasse par le MJ, seul à pouvoir l'approuver", async () => {
+            worldMacro = {command: COMMAND, isApproved: false, update: vi.fn()};
+
+            await Fx.importMacroFromCompendium("PersistAura jb2a.fire_ring");
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("createMacroFromCompendium", "PersistAura");
+        });
+
+        it("MJ, macro absente -> créée via fromCompendium, donc avec le MJ pour auteur", async () => {
+            await Fx.createMacroFromCompendium("PersistAura");
+
+            expect(game.macros.fromCompendium).toHaveBeenCalledWith(source);
+            expect(Macro.create).toHaveBeenCalledWith(expect.objectContaining({author: GM_ID}));
+        });
+
+        it("MJ, copie inexécutable au code intact -> approuvée sur place, sans nouvelle création", async () => {
+            worldMacro = {command: COMMAND, isApproved: false, update: vi.fn(async () => ({}))};
+
+            await Fx.createMacroFromCompendium("PersistAura");
+
+            expect(worldMacro.update).toHaveBeenCalledWith({approver: GM_ID});
+            expect(Macro.create).not.toHaveBeenCalled();
+        });
+
+        it("MJ, copie retouchée dans le monde -> jamais approuvée à l'insu du MJ", async () => {
+            worldMacro = {command: "// code retouché", isApproved: false, update: vi.fn()};
+
+            await Fx.createMacroFromCompendium("PersistAura");
+
+            expect(worldMacro.update).not.toHaveBeenCalled();
+            expect(Macro.create).not.toHaveBeenCalled();
+        });
+
+        it("MJ, copie déjà approuvée -> ni création ni approbation", async () => {
+            worldMacro = {command: COMMAND, isApproved: true, update: vi.fn()};
+
+            await Fx.createMacroFromCompendium("PersistAura");
+
+            expect(worldMacro.update).not.toHaveBeenCalled();
+            expect(Macro.create).not.toHaveBeenCalled();
+        });
+
+        it("MJ, macro absente du compendium -> rien n'est créé", async () => {
+            await Fx.createMacroFromCompendium("Inconnue");
+
+            expect(Macro.create).not.toHaveBeenCalled();
         });
     });
 });
