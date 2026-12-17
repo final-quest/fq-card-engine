@@ -33,7 +33,7 @@ const UNUSED_ARENA_IMAGE = "ancienne_arene_semoutiene.png";
 // Modules absents du monde source mais que tout monde UAT doit charger. Ils sont
 // FUSIONNÉS dans le core.moduleConfiguration existant, jamais substitués à lui : la
 // liste des modules déjà actifs dans le monde source fait foi, on ne fait qu'y ajouter.
-const FORCED_ACTIVE_MODULES = ["fq-npc-ai", ENHANCED_COMBAT_ID];
+const FORCED_ACTIVE_MODULES = [ENHANCED_COMBAT_ID];
 
 // Id figé du réglage core.moduleConfiguration créé de toutes pièces si le monde source
 // n'en portait aucun — cas théorique, mais échouer silencieusement produirait un
@@ -58,14 +58,6 @@ const FORCED_SETTINGS = [
     // règles de combat d'un monde existant et doivent rester un choix explicite du MJ.
     // Un monde UAT sert précisément à les exercer.
     {module: MODULE_ID, key: "OpportunityAttack", value: true, id: "fqUatSetting0006"},
-    // Bascule « activer l'IA » de fq-npc-ai : éteinte à l'installation, alors qu'un monde
-    // UAT sert justement à faire jouer les PNJ. Le bouton des contrôles de scène reste le
-    // levier normal du MJ ; ce réglage n'en fixe que l'état de départ.
-    {module: "fq-npc-ai", key: "enabled", value: true, id: "fqUatSetting0007"},
-    // PNJ restreints aux seules activités offensives : c'est le comportement que l'UAT
-    // doit exercer, et il rend les tours de PNJ lisibles — un PNJ qui lance une entrave
-    // ou un utilitaire brouille la lecture de ce qu'on cherche à valider.
-    {module: "fq-npc-ai", key: "combatActivitiesOnly", value: true, id: "fqUatSetting0008"},
     {module: ENHANCED_COMBAT_ID, key: "DeathSaveOnTurnStart", value: true, id: "fqUatSetting0009"}
 ];
 
