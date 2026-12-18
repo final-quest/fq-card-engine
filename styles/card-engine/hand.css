@@ -17,27 +17,32 @@
     margin: 0 !important;
 }
 
-/* ── Barre de titre (visible si show-names) ── */
-.fq-hand-toolbar {
+/* ── Pied de barre ──
+   Sous les cartes, une seule ligne : le nom de l'acteur et de sa main à gauche,
+   ses jauges à droite. Sa bordure, à la couleur de la classe de l'acteur,
+   prolonge sans rupture celle de la barre latérale. Il s'efface quand ni le nom
+   ni les jauges ne sont demandés — la barre n'a alors aucun ourlet vide. ── */
+.fq-hand-footer {
     display: none;
     align-items: center;
-    gap: 6px;
-    padding: 2px 8px;
+    gap: 8px;
+    padding: calc(2px * var(--fq-stat-scale)) 8px;
     background: var(--fq-bg-sidebar);
-    border: 2px solid var(--fq-player-color);
-    border-bottom: none;
-    border-radius: 6px 6px 0 0;
-    height: 20px;
-    width: fit-content;
+    border: 2px solid var(--fq-actor-color, var(--fq-border));
+    border-top: none;
+    border-radius: 0 0 7px 7px;
+    pointer-events: all;
 }
 
-#fq-card-engine-container.show-names .fq-hand-toolbar {
+#fq-card-engine-container.show-names .fq-hand-footer,
+.fq-hand.fq-has-gauges .fq-hand-footer {
     display: flex;
 }
 
-/* Nom de la main */
+/* Nom de l'acteur et de sa main — suit le réglage d'affichage des noms. */
 .fq-hand-name {
-    font-size: 11px;
+    display: none;
+    font-size: calc(11px * var(--fq-stat-scale));
     font-family: 'Palatino Linotype', Georgia, serif;
     letter-spacing: 0.14em;
     text-transform: uppercase;
@@ -46,16 +51,73 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    flex: 1;
 }
 
-/* Ancienne classe nom — masquée par défaut, gérée par .fq-hand-toolbar */
+#fq-card-engine-container.show-names .fq-hand-name {
+    display: block;
+}
+
+/* ── Jauges de l'acteur de la barre ──
+   Une barre, un personnage, ses propres ressources : le bloc est rendu dans le
+   pied de la barre (cf. `hand.hbs`) et réutilise les classes .fq-cg-* de la
+   toolbar, en plus compact. Il n'a ni fond ni bordure propres — c'est le pied
+   qui les porte — et toutes ses tailles suivent `--fq-stat-scale`. Sa visibilité
+   est pilotée en JS (réglage `ShowCharGauges` + présence d'un acteur). ── */
+.fq-hand-gauges {
+    width: fit-content;
+    gap: calc(5px * var(--fq-stat-scale));
+    /* Poussé à droite du pied : le nom garde le bord gauche. */
+    margin-left: auto;
+}
+
+.fq-hand-gauges .fq-cg-bars {
+    gap: calc(8px * var(--fq-stat-scale));
+}
+
+.fq-hand-gauges .fq-cg-bar {
+    gap: calc(5px * var(--fq-stat-scale));
+}
+
+.fq-hand-gauges .fq-cg-icon {
+    font-size: calc(14px * var(--fq-stat-scale));
+    width: calc(16px * var(--fq-stat-scale));
+}
+
+.fq-hand-gauges .fq-cg-track {
+    width: calc(48px * var(--fq-stat-scale));
+    height: calc(7px * var(--fq-stat-scale));
+}
+
+.fq-hand-gauges .fq-cg-val {
+    font-size: calc(12px * var(--fq-stat-scale));
+    min-width: calc(24px * var(--fq-stat-scale));
+    height: calc(14px * var(--fq-stat-scale));
+}
+
+.fq-hand-gauges .fq-cg-avatar {
+    width: calc(16px * var(--fq-stat-scale));
+    height: calc(16px * var(--fq-stat-scale));
+}
+
+.fq-hand-gauges .fq-cg-chips {
+    gap: calc(8px * var(--fq-stat-scale));
+}
+
+.fq-hand-gauges .fq-cg-chip-icon {
+    font-size: calc(11px * var(--fq-stat-scale));
+}
+
+.fq-hand-gauges .fq-cg-chip-val {
+    font-size: calc(12px * var(--fq-stat-scale));
+}
+
+/* Ancienne classe nom — masquée par défaut, gérée par .fq-hand-footer */
 .fq-card-engine-hand-name {
     display: none !important;
 }
 
 #fq-card-engine-container.show-names .fq-card-engine-hand-name {
-    display: none !important; /* géré par .fq-hand-name dans .fq-hand-toolbar */
+    display: none !important; /* géré par .fq-hand-name dans .fq-hand-footer */
 }
 
 /* ── Panel principal ── */
@@ -72,11 +134,6 @@
     min-height: var(--fq-panel-h);
 }
 
-#fq-card-engine-container.show-names .fq-hand-panel,
-#fq-card-engine-container.show-names .fq-card-engine-hand-inner {
-    border-radius: 0 0 8px 8px;
-}
-
 /* ── Sidebars ── */
 .fq-hand-sidebar,
 .fq-card-engine-settings {
@@ -84,7 +141,7 @@
     flex-direction: column;
     background: var(--fq-bg-sidebar) !important;
     background-image: none !important;
-    border: 2px solid var(--fq-player-color);
+    border: 2px solid var(--fq-actor-color, var(--fq-border));
     border-right: none;
     border-top: none;
     width: 28px;
@@ -99,6 +156,15 @@
 .fq-card-engine-settings {
     border-right: 1px solid var(--fq-border-subtle);
     border-radius: 0 0 0 7px;
+}
+
+/* Avec un pied de barre, c'est lui qui ferme le cadre : la barre latérale perd
+   son arrondi du bas pour que la bordure se prolonge sans décrochement. */
+#fq-card-engine-container.show-names .fq-hand-sidebar--left,
+#fq-card-engine-container.show-names .fq-card-engine-settings,
+.fq-hand.fq-has-gauges .fq-hand-sidebar--left,
+.fq-hand.fq-has-gauges .fq-card-engine-settings {
+    border-radius: 0;
 }
 
 /* Boutons sidebar */

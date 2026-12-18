@@ -63,12 +63,41 @@ export const BASE_FQ_CLASSES = Object.freeze({
 });
 
 /**
+ * La couleur d'identité des classes du moteur : le ton dominant de la texture
+ * de leurs cartes (`images/cards/texture/<classe>.png`), pour que l'habillage
+ * d'une barre de main réponde à celui des cartes qu'elle tient.
+ *
+ * La classe neutre n'y figure pas : sa texture est un parchemin gris, que rien
+ * ne distingue, et l'or du module lui sert de couleur.
+ * @type {Object<string, string>}
+ */
+export const BASE_FQ_CLASS_COLORS = Object.freeze({
+    "elementalist": "#c25a56",
+    "fencing-master": "#a3947f",
+    "guardian": "#ee9759",
+    "illusionist": "#96715d",
+    "monk": "#6f9bd2",
+    "runic-warrior": "#b7d8f1",
+    "trapper": "#7b925a",
+    "white-mage": "#e2cc79",
+    "witch": "#7d5692"
+});
+
+/**
  * L'état du registre. Une `Map` plutôt qu'un objet : l'ordre d'insertion y est
  * garanti, et c'est lui qui ordonne la liste déroulante — les classes du moteur
  * d'abord, celles des modules de contenu ensuite, dans leur ordre de chargement.
  * @type {Map<string, string>}
  */
 const registry = new Map(Object.entries(BASE_FQ_CLASSES));
+
+/**
+ * Les couleurs d'identité déclarées, classé par classe. Séparée du registre des
+ * libellés : une classe peut n'en avoir aucune, et `fqClassChoices` doit rendre
+ * exactement la table attendue par un champ de schéma.
+ * @type {Map<string, string>}
+ */
+const colors = new Map(Object.entries(BASE_FQ_CLASS_COLORS));
 
 /**
  * Déclare une classe FQ, ou remplace la clé de libellé d'une classe déjà
@@ -81,11 +110,12 @@ const registry = new Map(Object.entries(BASE_FQ_CLASSES));
  *
  * @param {string} classId - L'identifiant de la classe (`"runic-warrior"`).
  * @param {string} labelKey - La clé de localisation de son libellé.
+ * @param {string} [color] - Sa couleur d'identité (`"#7d5692"`), facultative.
  *
  * @throws {Error} Si l'identifiant ou la clé de libellé est vide.
  * @returns {void}
  */
-export function registerFqClass(classId, labelKey) {
+export function registerFqClass(classId, labelKey, color) {
     if (typeof classId !== "string" || classId === "") {
         throw new Error("FQ Card Engine : l'identifiant de classe doit être une chaîne non vide.");
     }
@@ -93,6 +123,9 @@ export function registerFqClass(classId, labelKey) {
         throw new Error(`FQ Card Engine : la classe « ${classId} » doit déclarer une clé de libellé.`);
     }
     registry.set(classId, labelKey);
+    if (typeof color === "string" && color !== "") {
+        colors.set(classId, color);
+    }
 }
 
 /**
@@ -111,6 +144,7 @@ export function unregisterFqClass(classId) {
     if (classId === NEUTRAL_CLASS) {
         return false;
     }
+    colors.delete(classId);
     return registry.delete(classId);
 }
 
@@ -124,6 +158,19 @@ export function unregisterFqClass(classId) {
  */
 export function fqClassChoices() {
     return Object.fromEntries(registry);
+}
+
+/**
+ * La couleur d'identité d'une classe, pour l'habillage de ce qui lui appartient
+ * (bordure d'une barre de main). Chaîne vide quand la classe n'en déclare pas :
+ * à l'appelant de choisir son repli.
+ *
+ * @param {string} classId - L'identifiant de la classe.
+ *
+ * @returns {string} Le code couleur déclaré, ou une chaîne vide.
+ */
+export function fqClassColor(classId) {
+    return colors.get(classId) ?? "";
 }
 
 /**

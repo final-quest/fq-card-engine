@@ -733,26 +733,25 @@ export default class Damage {
 
     /**
      * Crée un acteur à partir de données, place son token sur une case adjacente
-     * au personnage de l'utilisateur (selon `location`) dans la scène active, et
-     * l'ajoute au combat en cours le cas échéant. Exécutée côté MJ via socket.
+     * à l'invocateur (selon `location`) dans la scène active, et l'ajoute au
+     * combat en cours le cas échéant. Exécutée côté MJ via socket.
      *
      * @param {object} actorData     - Les données de l'acteur à créer.
-     * @param {string} currentUserId - L'id de l'utilisateur dont le personnage sert de référence de position.
+     * @param {string} summonerId    - L'id de l'ACTEUR invocateur, dont le jeton sert de référence de position.
      * @param {string} location      - La direction d'apparition adjacente (« left », « right », « up », « down »).
      * @param {object} [position]    - La position absolue (px) imposée (invocation dans une zone posée) ;
-     *                                 à défaut, la case adjacente au personnage.
+     *                                 à défaut, la case adjacente à l'invocateur.
      * @param {number} [initiative]  - L'initiative à poser sur le combattant créé
      *                                 (calculée par l'appelant, cf. `Minion.summonedInitiative`) ;
      *                                 à défaut, le combattant naît sans initiative.
      *
      * @returns {Promise<void>}
      */
-    static async createActorFromData(actorData, currentUserId, location, position, initiative = null) {
-        const currentUser = game.users.get(currentUserId);
+    static async createActorFromData(actorData, summonerId, location, position, initiative = null) {
         await Actor.create(actorData).then(async newActor => {
             // Ajouter le jeton à la scène active
             const scene = game.scenes.active;
-            const casterToken = Constants.actorToken(currentUser?.character?.id);
+            const casterToken = Constants.actorToken(summonerId);
 
             const tokenData = {
                 ...newActor.prototypeToken,

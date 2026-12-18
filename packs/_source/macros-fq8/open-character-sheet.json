@@ -4,7 +4,7 @@
   "author": "eLD9iPNHJXGMQX6z",
   "img": "icons/sundries/documents/document-official-capital.webp",
   "scope": "global",
-  "command": "const actor = game.user.character;\nif (!actor) {\n    ui.notifications.warn(game.i18n.localize(\"FQCARDENGINE.NoOwnedCharacter\"));\n} else {\n    // `render(true)` force l'affichage : la feuille déjà ouverte est démasquée et\n    // ramenée au premier plan plutôt que redessinée derrière les autres fenêtres.\n    actor.sheet.render(true);\n}",
+  "command": "const actor = FqCardEngineModule.macroActor();\nif (actor) {\n    // `render(true)` force l'affichage : la feuille déjà ouverte est démasquée et\n    // ramenée au premier plan plutôt que redessinée derrière les autres fenêtres.\n    actor.sheet.render(true);\n}\n",
   "folder": null,
   "flags": {},
   "_id": "fqOpenSheetMac01",

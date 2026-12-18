@@ -61,24 +61,26 @@ describe("updateHandCount", () => {
         expect(FqCardEngineModule.handBarList.length).toBe(3);
     });
 
-    it("ne crée qu'une seule barre pour un joueur non-MJ quelle que soit la valeur demandée", () => {
+    // Les mains appartiennent aux personnages : un joueur qui en mène plusieurs a
+    // autant de barres que de personnages, et non plus une seule.
+    it("crée autant de barres pour un joueur que pour le MJ", () => {
         game.user.isGM = false;
         FqCardEngineModule.handBarList = [];
 
         HandBars.updateHandCount(3);
 
-        expect(HandBoard).toHaveBeenCalledTimes(1);
-        expect(FqCardEngineModule.handBarList.length).toBe(1);
+        expect(HandBoard).toHaveBeenCalledTimes(3);
+        expect(FqCardEngineModule.handBarList.length).toBe(3);
     });
 
-    it("ne crée aucune barre supplémentaire si un joueur non-MJ en a déjà une", () => {
+    it("complète les barres d'un joueur qui en a déjà une", () => {
         game.user.isGM = false;
         FqCardEngineModule.handBarList = [{id: 0, remove: vi.fn()}];
 
-        HandBars.updateHandCount(5);
+        HandBars.updateHandCount(3);
 
-        expect(HandBoard).not.toHaveBeenCalled();
-        expect(FqCardEngineModule.handBarList.length).toBe(1);
+        expect(HandBoard).toHaveBeenCalledTimes(2);
+        expect(FqCardEngineModule.handBarList.length).toBe(3);
     });
 
     it("plafonne le nombre de barres du MJ à handMax", () => {

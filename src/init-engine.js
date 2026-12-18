@@ -103,15 +103,47 @@ window.FqCardEngineModule = {
     },
 
     /**
-     * Entrée macro de la bibliothèque : ouvre le grimoire de l'utilisateur
-     * courant, le même que le bouton de la barre de main. Avertit et n'ouvre
+     * Le personnage sur lequel agit une macro, à défaut de barre de main pour le
+     * désigner : en combat, le combattant dont c'est le tour s'il vous
+     * appartient ; hors combat seulement, le personnage courant — la barre
+     * sélectionnée, ou à défaut le personnage attitré de l'utilisateur, dernier
+     * endroit où `game.user.character` garde un sens.
+     *
+     * Avertit et ne retourne rien quand aucun personnage ne convient : les
+     * macros n'ont pas d'autre moyen de le dire.
+     *
+     * @returns {object|undefined} Le personnage visé, ou rien.
+     */
+    macroActor() {
+        if (game.combat?.started) {
+            const combatant = game.combat.combatant?.actor;
+            if (combatant?.isOwner) {
+                return combatant;
+            }
+            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningNoOwnedActorInTurn"));
+            return undefined;
+        }
+        const actor = Constants.actorCurrent ?? game.user?.character;
+        if (actor?.isOwner !== true) {
+            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningNoPlayableActor"));
+            return undefined;
+        }
+        return actor;
+    },
+
+    /**
+     * Entrée macro de la bibliothèque : ouvre le grimoire du personnage visé par
+     * la macro, le même que le bouton de la barre de main. Avertit et n'ouvre
      * rien si son grimoire ou son deck manque (délégué à
-     * `SpellbookWindow.openForUser`).
+     * `SpellbookWindow.openForActor`).
      *
      * @returns {void}
      */
     openSpellbook() {
-        SpellbookWindow.openForUser(game.userId);
+        const actor = FqCardEngineModule.macroActor();
+        if (actor) {
+            SpellbookWindow.openForActor(actor.id);
+        }
     },
 
     /**
@@ -127,24 +159,26 @@ window.FqCardEngineModule = {
     },
 
     /**
-     * Met à jour les decks d'un utilisateur (délégué à `Deck.updateDeckForUser`).
+     * Met à jour les jeux de cartes d'un personnage (délégué à
+     * `TradingCards.updateDeckForActor`).
      *
-     * @param {string} currentUserId - L'id de l'utilisateur cible.
+     * @param {string} actorId - L'id du personnage cible.
      *
      * @returns {Promise<void>}
      */
-    async updateDeckForUser(currentUserId) {
-        await TradingCards.updateDeckForUser(currentUserId);
+    async updateDeckForActor(actorId) {
+        await TradingCards.updateDeckForActor(actorId);
     },
 
     /**
-     * Supprime les decks d'un utilisateur (délégué à `Deck.deleteDeckForUser`).
+     * Supprime les jeux de cartes d'un personnage (délégué à
+     * `TradingCards.deleteDeckForActor`).
      *
-     * @param {string} currentUserId - L'id de l'utilisateur cible.
+     * @param {string} actorId - L'id du personnage cible.
      *
      * @returns {Promise<void>}
      */
-    async deleteDeckForUser(currentUserId) {
-        await TradingCards.deleteDeckForUser(currentUserId);
+    async deleteDeckForActor(actorId) {
+        await TradingCards.deleteDeckForActor(actorId);
     }
 };

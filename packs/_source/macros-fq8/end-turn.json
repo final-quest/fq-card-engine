@@ -4,7 +4,7 @@
   "author": "eLD9iPNHJXGMQX6z",
   "img": "icons/magic/time/hourglass-tilted-glowing-gold.webp",
   "scope": "global",
-  "command": "const combat = game.combats.find(c => c.isActive);\nif (!combat?.started) {\n    ui.notifications.warn(game.i18n.localize(\"FQCARDENGINE.MacroErrorMsgEndTurnOutOfCombat\"));\n} else if (!game.user.isGM && combat.combatant?.actor?.id !== game.user.character?.id) {\n    ui.notifications.warn(game.i18n.localize(\"FQCARDENGINE.MacroErrorMsgEndTurnNotYourTurn\"));\n} else {\n    ChatMessage.create({\n        speaker: {user: game.user.character},\n        content: `<h3 style=\"color: darkgreen;\">${game.i18n.format(\"FQCARDENGINE.MacroMsgEndTurn\", {actorName: combat.combatant?.actor?.name ?? \"\"})}</h3>`\n    });\n    await combat.nextTurn();\n}",
+  "command": "const combat = game.combats.find(c => c.isActive);\nconst actor = combat?.combatant?.actor;\nif (!combat?.started) {\n    ui.notifications.warn(game.i18n.localize(\"FQCARDENGINE.MacroErrorMsgEndTurnOutOfCombat\"));\n} else if (!game.user.isGM && actor?.isOwner !== true) {\n    // C'est la possession du personnage dont c'est le tour qui ouvre le bouton,\n    // et non le personnage attitré de l'utilisateur : un joueur peut en mener\n    // plusieurs.\n    ui.notifications.warn(game.i18n.localize(\"FQCARDENGINE.MacroErrorMsgEndTurnNotYourTurn\"));\n} else {\n    ChatMessage.create({\n        speaker: ChatMessage.getSpeaker({actor}),\n        content: `<h3 style=\"color: darkgreen;\">${game.i18n.format(\"FQCARDENGINE.MacroMsgEndTurn\", {actorName: actor?.name ?? \"\"})}</h3>`\n    });\n    await combat.nextTurn();\n}\n",
   "folder": null,
   "flags": {},
   "_id": "Kd7pQz2ExVnR9wLb",

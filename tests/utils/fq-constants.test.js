@@ -111,7 +111,7 @@ describe("Constants", () => {
             expect(targets).not.toBe(game.user.targets);
         });
 
-        it("userFQClasses filtre les classes FQ des classes de l'utilisateur", () => {
+        it("actorFQClasses filtre les classes FQ des classes de l'utilisateur", () => {
             const user = {
                 character: {
                     classes: {
@@ -122,7 +122,7 @@ describe("Constants", () => {
                 }
             };
 
-            const result = Constants.userFQClasses(user);
+            const result = Constants.actorFQClasses(user.character);
 
             expect(result).toEqual([{system: {source: {label: "FQ"}}, type: "class"}]);
         });

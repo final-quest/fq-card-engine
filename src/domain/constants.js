@@ -1,5 +1,6 @@
 import CardFqSystem from "./system/cards/card-fq-system.mjs";
 import TargetingPredicates from "./engine/shared/targeting-predicates.js";
+import ActorContext from "./actor-context.js";
 
 export const SUCCESS_COLOR = "green";
 export const FAIL_COLOR = "red";
@@ -74,47 +75,52 @@ export const DEFAULT_MAX_ZEAL = 8;
 
 /**
  * Regroupe des constantes de couleurs/labels et des accesseurs pratiques vers
- * le personnage de l'utilisateur courant, ses cibles et l'état de combat.
- * Toutes les méthodes sont statiques : la classe sert de namespace.
+ * l'acteur pour lequel le moteur agit, les cibles de l'utilisateur et l'état de
+ * combat. Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class Constants {
 
     /**
-     * Accès rapide aux attributs (hp, etc.) du personnage de l'utilisateur courant.
+     * Accès rapide aux attributs (hp, etc.) de l'acteur courant.
      *
-     * @returns {object|undefined} Le bloc `system.attributes`, ou undefined si aucun personnage.
+     * @returns {object|undefined} Le bloc `system.attributes`, ou undefined si aucun acteur.
      */
     static get actorAttr() {
         return Constants.actorCurrent?.system?.attributes;
     }
 
     /**
-     * Accès rapide aux caractéristiques (abilities) du personnage de l'utilisateur courant.
+     * Accès rapide aux caractéristiques (abilities) de l'acteur courant.
      *
-     * @returns {object|undefined} Le bloc `system.abilities`, ou undefined si aucun personnage.
+     * @returns {object|undefined} Le bloc `system.abilities`, ou undefined si aucun acteur.
      */
     static get actorAbi() {
         return Constants.actorCurrent?.system?.abilities;
     }
 
     /**
-     * Accès rapide aux données FQ (action, mana, zeal, cards…) du personnage courant.
+     * Accès rapide aux données FQ (action, mana, zeal, cards…) de l'acteur courant.
      *
-     * @returns {object|undefined} Le bloc `system.fq`, ou undefined si aucun personnage.
+     * @returns {object|undefined} Le bloc `system.fq`, ou undefined si aucun acteur.
      */
     static get actorFQ() {
         return Constants.actorCurrent?.system?.fq;
     }
 
     /**
-     * Accès au personnage de l'utilisateur courant, source d'acteur commune à la
-     * résolution des jetons d'arme (@wpnM/@wpnR) à l'affichage, cohérente avec les
-     * autres accesseurs statiques (actorAttr, actorAbi, actorFQ).
+     * L'acteur pour lequel le moteur agit — celui de la main dont la carte sort,
+     * à défaut celui de la barre de main active (cf. {@link ActorContext}).
+     * Source d'acteur commune à la résolution des jetons d'arme (@wpnM/@wpnR) à
+     * l'affichage, cohérente avec les autres accesseurs statiques (actorAttr,
+     * actorAbi, actorFQ).
      *
-     * @returns {object|undefined} Le personnage de l'utilisateur courant, ou undefined si aucun.
+     * Jamais `game.user.character` : un utilisateur joue autant d'acteurs qu'il
+     * tient de mains, et le personnage attitré n'en désigne aucun.
+     *
+     * @returns {object|undefined} L'acteur courant, ou undefined si aucun.
      */
     static get actorCurrent() {
-        return game.user?.character;
+        return ActorContext.current;
     }
 
     /**
@@ -143,12 +149,12 @@ export default class Constants {
      * Retourne le dernier montant de dégâts FQ subi par la cible durant le round courant.
      * Parcourt les logs de combat stockés dans les flags du combat actif.
      *
-     * @param {object} [target] - La cible (token) ; à défaut, le personnage de l'utilisateur courant.
+     * @param {object} [target] - La cible (token) ; à défaut, l'acteur courant.
      *
      * @returns {number} Le dernier montant de dégâts FQ du round, ou 0 si aucun.
      */
     static lastDamageThisTurn(target) {
-        let actor = target?.actor ?? game.user.character;
+        let actor = target?.actor ?? Constants.actorCurrent;
         const resultArray = game.combat.flags.fq?.logs.filter(l => l.targetsId.includes(actor?.id)
             && l.round === game.combat.round)?.at(-1)?.resultArray;
         if (!resultArray || !Object.values(resultArray)?.length) {
@@ -161,12 +167,12 @@ export default class Constants {
      * Indique si la dernière source de dégâts FQ infligée par la cible durant le
      * round courant était un coup critique.
      *
-     * @param {object} [target] - La cible (token) ; à défaut, le personnage de l'utilisateur courant.
+     * @param {object} [target] - La cible (token) ; à défaut, l'acteur courant.
      *
      * @returns {boolean} True si le dernier coup FQ du round était critique, false sinon.
      */
     static lastCriticalThisTurn(target) {
-        let actor = target?.actor ?? game.user.character;
+        let actor = target?.actor ?? Constants.actorCurrent;
         const resultArray = game.combat.flags.fq?.logs.filter(l => l.actorId === actor?.id
             && l.round === game.combat.round)?.at(-1)?.resultArray;
         if (!resultArray || !Object.values(resultArray)?.length) {
@@ -176,14 +182,14 @@ export default class Constants {
     }
 
     /**
-     * Retourne la liste des classes FQ portées par le personnage d'un utilisateur.
+     * Retourne la liste des classes FQ portées par un acteur.
      *
-     * @param {object} user - L'utilisateur Foundry dont on inspecte le personnage.
+     * @param {object} [actor] - L'acteur dont on inspecte les classes.
      *
-     * @returns {object[]} Les items de classe FQ du personnage (tableau vide si aucun).
+     * @returns {object[]} Les items de classe FQ de l'acteur (tableau vide si aucun).
      */
-    static userFQClasses(user) {
-        return Object.values(user?.character?.classes).filter(c => this.isFQClasses(c));
+    static actorFQClasses(actor) {
+        return Object.values(actor?.classes ?? {}).filter(c => this.isFQClasses(c));
     }
 
     /**
@@ -265,9 +271,9 @@ export default class Constants {
     }
 
     /**
-     * L'id du personnage de l'utilisateur courant.
+     * L'id de l'acteur courant.
      *
-     * @returns {string|undefined} L'id de l'acteur, ou undefined si aucun personnage.
+     * @returns {string|undefined} L'id de l'acteur, ou undefined si aucun acteur.
      */
     static get myId() {
         return Constants.actorCurrent?.id;
@@ -286,7 +292,7 @@ export default class Constants {
     }
 
     /**
-     * Le token de la scène active correspondant au personnage de l'utilisateur courant.
+     * Le token de la scène active correspondant à l'acteur courant.
      *
      * @returns {object|undefined} Le document token, ou undefined si absent.
      */
@@ -295,7 +301,7 @@ export default class Constants {
     }
 
     /**
-     * Indique si le personnage de l'utilisateur courant participe au combat actif.
+     * Indique si l'acteur courant participe au combat actif.
      *
      * @returns {boolean} True si l'acteur est un combattant du combat en cours.
      */

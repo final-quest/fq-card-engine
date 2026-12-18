@@ -5,6 +5,7 @@ import DiscardCost from "./shared/discard-cost.js";
 import PlayCard from "./play-card.js";
 import ResourceHandler from "./shared/resource-handler.js";
 import TradingCards, {HAND_TYPE, PILE_TYPE} from "../trading/trading-cards.js";
+import ActorContext from "../actor-context.js";
 import ObjectUtils from "../../core/utils/object.utils.js";
 import {createWarning} from "../../core/utils/chat.utils.js";
 import {invokePlayPipeline} from "./shared/card-replay.js";
@@ -16,38 +17,43 @@ import {invokePlayPipeline} from "./shared/card-replay.js";
  * repayant intégralement le coût de la carte. Le tour où ce coût ne peut plus
  * être payé, la carte rejoint la défausse.
  *
- * Le rejeu s'exécute sur le client du PORTEUR — le pipeline de jeu lit le
- * personnage de l'utilisateur courant et pose ses cibles — et emprunte le
- * chemin de jeu commun à toutes les cartes (`playValidatedCard`), appelé via la
- * façade globale pour ne pas fermer le cycle `engine` → `interface`.
+ * Le rejeu s'exécute sur le client d'un propriétaire du PORTEUR — le pipeline
+ * de jeu pose les cibles de l'utilisateur — et emprunte le chemin de jeu commun
+ * à toutes les cartes (`playValidatedCard`), appelé via la façade globale pour
+ * ne pas fermer le cycle `engine` → `interface`.
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class AutoCard {
     /**
-     * Rejoue, au début du tour de l'utilisateur local, toutes les cartes
-     * automatiques présentes dans sa main. Ne fait rien si le combattant courant
-     * n'est pas le personnage de l'utilisateur : chaque client ne traite que ses
-     * propres cartes.
+     * Rejoue les cartes automatiques de la main du COMBATTANT dont le tour
+     * commence, à condition que ce soit à l'utilisateur local d'agir pour lui.
+     *
+     * C'est le combattant qui fait foi, et non un « personnage de
+     * l'utilisateur » : celui qui tient plusieurs mains voit chacune rejouer ses
+     * passifs au tour de son propre porteur, avec les ressources de ce
+     * porteur-là.
      *
      * @returns {Promise<void>}
      */
     static async playTurnAutoCards() {
-        const actor = Constants.actorCurrent;
-        if (!actor || !game.combat || game.combat.combatant?.actor?.id !== actor.id) {
+        const actor = game.combat?.combatant?.actor;
+        if (!actor || !ActorContext.actsLocally(actor)) {
             return;
         }
-        const hand = TradingCards.getFirstDeck(game.user.id, HAND_TYPE, false);
-        const to = TradingCards.getFirstDeck(game.user.id, PILE_TYPE, false);
+        const hand = TradingCards.getFirstDeck(actor.id, HAND_TYPE, false);
+        const to = TradingCards.getFirstDeck(actor.id, PILE_TYPE, false);
         if (!hand || !to) {
             return;
         }
-        for (const card of [...hand.cards]) {
-            const choiceIndex = CardFqSystem.autoChoiceIndex(card);
-            if (choiceIndex < 0) {
-                continue;
+        await ActorContext.runAs(actor, async () => {
+            for (const card of [...hand.cards]) {
+                const choiceIndex = CardFqSystem.autoChoiceIndex(card);
+                if (choiceIndex < 0) {
+                    continue;
+                }
+                await AutoCard.replayCard(card, choiceIndex, hand, to);
             }
-            await AutoCard.replayCard(card, choiceIndex, hand, to);
-        }
+        });
     }
 
     /**

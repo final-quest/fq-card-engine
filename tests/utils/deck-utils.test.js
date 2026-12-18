@@ -18,7 +18,7 @@ describe("TradingCards", () => {
 
     beforeEach(() => {
         vi.resetAllMocks(); // remet les compteurs d'appels à zéro mais garde les implémentations
-        TradingCards.debouncedUpdateDeckByUser = {}; // reset du debounce entre chaque test
+        TradingCards.debouncedUpdateDeckByActor = {}; // reset du debounce entre chaque test
     });
 
     // ─── canPassCardsToDeck ───────────────────────────────────────────────────
@@ -59,13 +59,7 @@ describe("TradingCards", () => {
         parent: {id: "parent-id"},
     };
 
-    it("should return true if the character is owned by a user", () => {
-        global.game = {users: [{character: {id: "parent-id"}}]};
-        expect(TradingCards.checkIfCanUpdateClasses(document, {isAdvancement: true})).toBe(true);
-    });
-
-    it("accepte sans avertir un personnage attitré d'aucun utilisateur (deck reconstruit à l'attribution)", () => {
-        global.game = {users: [{character: {id: "other-id"}}]};
+    it("accepte l'advancement d'une classe portée par un personnage", () => {
         expect(TradingCards.checkIfCanUpdateClasses(document, {isAdvancement: true})).toBe(true);
         expect(ui.notifications.warn).not.toHaveBeenCalled();
     });
@@ -79,51 +73,13 @@ describe("TradingCards", () => {
     });
 
     it("refuse et avertit sans lever d'erreur quand la classe FQ n'a pas de parent", () => {
-        global.game = {users: [{character: {id: "parent-id"}}]};
         const orphan = {system: {source: {label: "FQ"}}, type: "class"};
         expect(TradingCards.checkIfCanUpdateClasses(orphan, {isAdvancement: true})).toBe(false);
-        expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.NoUserForActor", {localize: true});
+        expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.NoActorForClass", {localize: true});
     });
 
     it("laisse passer sans lever d'erreur quand aucune option n'est fournie", () => {
         expect(TradingCards.checkIfCanUpdateClasses(document, undefined)).toBe(true);
-    });
-
-    // ─── updateDeckWhenAssigned ───────────────────────────────────────────────
-
-    const fqClass = {system: {source: {label: "FQ"}}, type: "class"};
-    const assignedUser = {id: "player-1", character: {classes: {witch: fqClass}}};
-
-    it("reconstruit le deck quand ce client attribue un personnage portant une classe FQ", async () => {
-        global.game = {user: {id: "gm-1"}};
-        const spy = vi.spyOn(TradingCards, "updateDeckForUser").mockResolvedValue(undefined);
-
-        await TradingCards.updateDeckWhenAssigned(assignedUser, {character: "actor-1"}, "gm-1");
-
-        expect(spy).toHaveBeenCalledWith("player-1");
-        spy.mockRestore();
-    });
-
-    it("ne reconstruit rien sur un autre client que celui de l'attribution", async () => {
-        global.game = {user: {id: "other-client"}};
-        const spy = vi.spyOn(TradingCards, "updateDeckForUser").mockResolvedValue(undefined);
-
-        await TradingCards.updateDeckWhenAssigned(assignedUser, {character: "actor-1"}, "gm-1");
-
-        expect(spy).not.toHaveBeenCalled();
-        spy.mockRestore();
-    });
-
-    it("ne reconstruit rien sans attribution de personnage, ni pour un personnage sans classe FQ", async () => {
-        global.game = {user: {id: "gm-1"}};
-        const spy = vi.spyOn(TradingCards, "updateDeckForUser").mockResolvedValue(undefined);
-
-        await TradingCards.updateDeckWhenAssigned(assignedUser, {name: "Renommé"}, "gm-1");
-        await TradingCards.updateDeckWhenAssigned(assignedUser, {character: null}, "gm-1");
-        await TradingCards.updateDeckWhenAssigned({id: "player-1", character: {classes: {}}}, {character: "actor-2"}, "gm-1");
-
-        expect(spy).not.toHaveBeenCalled();
-        spy.mockRestore();
     });
 
     // ─── checkClassLevelCap ───────────────────────────────────────────────────
@@ -159,13 +115,13 @@ describe("TradingCards", () => {
     // ─── updateDeckWhenChange ─────────────────────────────────────────────────
 
     it("should not trigger delete/create if not an advancement", () => {
-        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForUser").mockResolvedValue();
+        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForActor").mockResolvedValue();
         TradingCards.updateDeckWhenChange({flags: {fq: {}}}, {isAdvancement: false});
         expect(deleteSpy).not.toHaveBeenCalled();
     });
 
     it("should not trigger delete/create if document is not an FQ class", () => {
-        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForUser").mockResolvedValue();
+        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForActor").mockResolvedValue();
         TradingCards.updateDeckWhenChange(
             {system: {isOriginalClass: false, levels: 10}, flags: {fq: {}}},
             {isAdvancement: true, parent: {id: "parent-id"}}
@@ -173,20 +129,20 @@ describe("TradingCards", () => {
         expect(deleteSpy).not.toHaveBeenCalled();
     });
 
-    it("should not trigger delete/create if no matching user found", () => {
-        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForUser").mockResolvedValue();
+    it("ne reconstruit rien quand la classe n'est portée par aucun personnage", () => {
+        const updateSpy = vi.spyOn(TradingCards, "updateDeckForActor").mockResolvedValue();
         TradingCards.updateDeckWhenChange(
-            {system: {source: {label: "FQ"}}, type: "class", parent: {id: "unknown-id"}},
-            {isAdvancement: true, parent: {id: "unknown-id"}}
+            {system: {source: {label: "FQ"}}, type: "class"},
+            {isAdvancement: true}
         );
-        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(updateSpy).not.toHaveBeenCalled();
     });
 
     it("should debounce and call delete then create once despite 7 triggers", async () => {
         vi.useFakeTimers();
 
-        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForUser").mockResolvedValue();
-        const updateSpy = vi.spyOn(TradingCards, "updateDeckForUser").mockResolvedValue();
+        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForActor").mockResolvedValue();
+        const updateSpy = vi.spyOn(TradingCards, "updateDeckForActor").mockResolvedValue();
 
         const fqDocument = {
             system: {source: {label: "FQ"}},
@@ -214,19 +170,11 @@ describe("TradingCards", () => {
         vi.useRealTimers();
     });
 
-    it("should handle two different users independently", async () => {
+    it("traite deux personnages indépendamment", async () => {
         vi.useFakeTimers();
 
-        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForUser").mockResolvedValue();
-        const updateSpy = vi.spyOn(TradingCards, "updateDeckForUser").mockResolvedValue();
-
-        global.game.users.find = vi.fn((fn) => {
-            const users = [
-                {id: "user-a", character: {id: "char-a"}},
-                {id: "user-b", character: {id: "char-b"}},
-            ];
-            return users.find(fn);
-        });
+        const deleteSpy = vi.spyOn(TradingCards, "deleteDeckForActor").mockResolvedValue();
+        const updateSpy = vi.spyOn(TradingCards, "updateDeckForActor").mockResolvedValue();
 
         const docA = {system: {source: {label: "FQ"}}, type: "class", parent: {id: "char-a"}};
         const docB = {system: {source: {label: "FQ"}}, type: "class", parent: {id: "char-b"}};
@@ -248,7 +196,7 @@ describe("TradingCards", () => {
     it("ne reconstruit pas depuis un client qui n'est pas l'auteur de la modification", async () => {
         vi.useFakeTimers();
 
-        const updateSpy = vi.spyOn(TradingCards, "updateDeckForUser").mockResolvedValue();
+        const updateSpy = vi.spyOn(TradingCards, "updateDeckForActor").mockResolvedValue();
         const fqDocument = {
             system: {source: {label: "FQ"}},
             type: "class",
@@ -268,7 +216,7 @@ describe("TradingCards", () => {
         vi.useRealTimers();
     });
 
-    // ─── rebuildDeckForUser / signalDeckRebuilt ───────────────────────────────
+    // ─── rebuildDeckForActor / signalDeckRebuilt ───────────────────────────────
 
     describe("exécutant et diffuseur enregistrés", () => {
         afterEach(() => {
@@ -277,20 +225,20 @@ describe("TradingCards", () => {
         });
 
         it("confie la reconstruction à l'exécutant enregistré plutôt qu'au client local", async () => {
-            const updateSpy = vi.spyOn(TradingCards, "updateDeckForUser").mockResolvedValue();
+            const updateSpy = vi.spyOn(TradingCards, "updateDeckForActor").mockResolvedValue();
             const runner = vi.fn().mockResolvedValue();
             registerDeckRebuildRunner(runner);
 
-            await TradingCards.rebuildDeckForUser("user-a");
+            await TradingCards.rebuildDeckForActor("user-a");
 
             expect(runner).toHaveBeenCalledWith("user-a");
             expect(updateSpy).not.toHaveBeenCalled();
         });
 
         it("reconstruit localement sans exécutant enregistré", async () => {
-            const updateSpy = vi.spyOn(TradingCards, "updateDeckForUser").mockResolvedValue();
+            const updateSpy = vi.spyOn(TradingCards, "updateDeckForActor").mockResolvedValue();
 
-            await TradingCards.rebuildDeckForUser("user-a");
+            await TradingCards.rebuildDeckForActor("user-a");
 
             expect(updateSpy).toHaveBeenCalledWith("user-a");
         });
@@ -604,29 +552,23 @@ describe("TradingCards", () => {
         expect(createEmbeddedDocumentsMock).toHaveBeenCalledWith("Card", cards, {keepId: false});
     });
 
-    // ─── deleteDeckForUser ────────────────────────────────────────────────────
+    // ─── deleteDeckForActor ────────────────────────────────────────────────────
 
     it("should warn if the user has no character", async () => {
         // Mocker directement sur l'objet game existant après beforeEach
-        const getMock = vi.fn().mockReturnValue({character: null, isGM: false});
-        game.users = {...game.users, get: getMock};
-        console.info("user retourné:", game.users.get("user1"));
+        globalThis.fromUuidSync = () => undefined;
 
-        await TradingCards.deleteDeckForUser("user1");
-        console.info("warn appelé:", ui.notifications.warn.mock.calls);
+        await TradingCards.deleteDeckForActor("user1");
 
         expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.NoOwnedCharacter");
         expect(Cards.deleteDocuments).not.toHaveBeenCalled();
     });
 
     it("should warn if the user's character has no main class", async () => {
-        game.users = {
-            ...game.users,
-            get: vi.fn().mockReturnValue({character: {name: "CharacterName"}, isGM: false})
-        };
-        vi.spyOn(Constants, "userFQClasses").mockReturnValue([]);
+        game.user.character = {id: "user1", name: "CharacterName"};
+        vi.spyOn(Constants, "actorFQClasses").mockReturnValue([]);
 
-        await TradingCards.deleteDeckForUser("user1");
+        await TradingCards.deleteDeckForActor("user1");
 
         expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.NoMainClass");
         expect(Cards.deleteDocuments).not.toHaveBeenCalled();
@@ -634,11 +576,8 @@ describe("TradingCards", () => {
 
     it("should destroy the deck AND the spellbook for a monoclass character at level <= 5", async () => {
         const mainClass = {name: "Warrior", system: {isOriginalClass: true, levels: 5}};
-        game.users = {
-            ...game.users,
-            get: vi.fn().mockReturnValue({id: "user1", character: {name: "CharacterName"}, isGM: false})
-        };
-        vi.spyOn(Constants, "userFQClasses").mockReturnValue([mainClass]);
+        game.user.character = {id: "user1", name: "CharacterName"};
+        vi.spyOn(Constants, "actorFQClasses").mockReturnValue([mainClass]);
         const existingDeck = {id: "deckId"};
         const existingSpellbook = {id: "spellbookId"};
         vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((userId, typeFq) => {
@@ -647,7 +586,7 @@ describe("TradingCards", () => {
             return undefined;
         });
 
-        await TradingCards.deleteDeckForUser("user1");
+        await TradingCards.deleteDeckForActor("user1");
 
         expect(Cards.deleteDocuments).toHaveBeenCalledWith([existingDeck.id]);
         expect(Cards.deleteDocuments).toHaveBeenCalledWith([existingSpellbook.id]);
@@ -656,11 +595,8 @@ describe("TradingCards", () => {
     it("should NOT destroy the deck for a multiclass character (only the spellbook is deleted)", async () => {
         const mainClass = {name: "Warrior", system: {isOriginalClass: true, levels: 2}};
         const secondClass = {name: "Mage", system: {isOriginalClass: false, levels: 1}};
-        game.users = {
-            ...game.users,
-            get: vi.fn().mockReturnValue({id: "user1", character: {name: "CharacterName"}, isGM: false})
-        };
-        vi.spyOn(Constants, "userFQClasses").mockReturnValue([mainClass, secondClass]);
+        game.user.character = {id: "user1", name: "CharacterName"};
+        vi.spyOn(Constants, "actorFQClasses").mockReturnValue([mainClass, secondClass]);
         const existingDeck = {id: "deckId"};
         const existingSpellbook = {id: "spellbookId"};
         vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((userId, typeFq) => {
@@ -669,7 +605,7 @@ describe("TradingCards", () => {
             return undefined;
         });
 
-        await TradingCards.deleteDeckForUser("user1");
+        await TradingCards.deleteDeckForActor("user1");
 
         expect(Cards.deleteDocuments).not.toHaveBeenCalledWith([existingDeck.id]);
         expect(Cards.deleteDocuments).toHaveBeenCalledWith([existingSpellbook.id]);
@@ -677,25 +613,22 @@ describe("TradingCards", () => {
 
     it("should NOT destroy the deck for a monoclass character above level 5", async () => {
         const mainClass = {name: "Warrior", system: {isOriginalClass: true, levels: 6}};
-        game.users = {
-            ...game.users,
-            get: vi.fn().mockReturnValue({id: "user1", character: {name: "CharacterName"}, isGM: false})
-        };
-        vi.spyOn(Constants, "userFQClasses").mockReturnValue([mainClass]);
+        game.user.character = {id: "user1", name: "CharacterName"};
+        vi.spyOn(Constants, "actorFQClasses").mockReturnValue([mainClass]);
         const existingDeck = {id: "deckId"};
         vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((userId, typeFq) => {
             if (typeFq === "DECK") return existingDeck;
             return undefined;
         });
 
-        await TradingCards.deleteDeckForUser("user1");
+        await TradingCards.deleteDeckForActor("user1");
 
         expect(Cards.deleteDocuments).not.toHaveBeenCalledWith([existingDeck.id]);
     });
 
-    // ─── updateDeckForUser ────────────────────────────────────────────────────
+    // ─── updateDeckForActor ────────────────────────────────────────────────────
 
-    describe("TradingCards — updateDeckForUser", () => {
+    describe("TradingCards — updateDeckForActor", () => {
 
         beforeEach(() => {
             globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
@@ -710,22 +643,19 @@ describe("TradingCards", () => {
         });
 
         it("should warn NoOwnedCharacter and create nothing when user has no character (non-GM)", async () => {
-            game.users = {...game.users, get: vi.fn().mockReturnValue({character: null, isGM: false})};
+            globalThis.fromUuidSync = () => undefined;
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.NoOwnedCharacter");
             expect(Cards.create).not.toHaveBeenCalled();
         });
 
         it("should warn NoMainClass and create nothing when class/originDeck are missing (non-GM)", async () => {
-            game.users = {
-                ...game.users,
-                get: vi.fn().mockReturnValue({id: "user1", character: {name: "CharacterName"}, isGM: false})
-            };
-            vi.spyOn(Constants, "userFQClasses").mockReturnValue([]);
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([]);
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.NoMainClass");
             expect(Cards.create).not.toHaveBeenCalled();
@@ -733,15 +663,8 @@ describe("TradingCards", () => {
 
         it("should generate Hand/Pile/Spellbook/Deck from the pattern compendium (nominal monoclass path)", async () => {
             const mainClass = {name: "Warrior", system: {isOriginalClass: true, levels: 3}};
-            game.users = {
-                ...game.users,
-                get: vi.fn().mockReturnValue({
-                    id: "user1",
-                    character: {id: "char1", name: "CharacterName"},
-                    isGM: false
-                })
-            };
-            vi.spyOn(Constants, "userFQClasses").mockReturnValue([mainClass]);
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([mainClass]);
 
             const originDeckCards = [
                 {name: "LowLevelCard", system: {fq: {level: 1}}},
@@ -756,7 +679,7 @@ describe("TradingCards", () => {
                 getDocuments: vi.fn().mockResolvedValue([originDeck])
             }));
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             // Hand created
             expect(Cards.create).toHaveBeenCalledWith(expect.objectContaining({
@@ -794,15 +717,8 @@ describe("TradingCards", () => {
 
         it("should delete the previous spellbook and skip Hand/Pile creation when they already exist", async () => {
             const mainClass = {name: "Warrior", system: {isOriginalClass: true, levels: 3}};
-            game.users = {
-                ...game.users,
-                get: vi.fn().mockReturnValue({
-                    id: "user1",
-                    character: {id: "char1", name: "CharacterName"},
-                    isGM: false
-                })
-            };
-            vi.spyOn(Constants, "userFQClasses").mockReturnValue([mainClass]);
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([mainClass]);
 
             const originDeck = {name: "Warrior Base", system: {someBase: true}, cards: []};
             game.packs.get = vi.fn(() => ({
@@ -821,7 +737,7 @@ describe("TradingCards", () => {
                 return undefined;
             });
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             expect(Cards.create).not.toHaveBeenCalledWith(expect.objectContaining({type: "hand"}));
             expect(Cards.create).not.toHaveBeenCalledWith(expect.objectContaining({type: "pile"}));
@@ -835,15 +751,8 @@ describe("TradingCards", () => {
         it("should unlock neutral cards at the global level (sum of FQ class levels) in spellbook and deck", async () => {
             const warrior = {name: "Warrior", system: {isOriginalClass: true, levels: 3}};
             const mage = {name: "Mage", system: {isOriginalClass: false, levels: 2}};
-            game.users = {
-                ...game.users,
-                get: vi.fn().mockReturnValue({
-                    id: "user1",
-                    character: {id: "char1", name: "CharacterName"},
-                    isGM: false
-                })
-            };
-            vi.spyOn(Constants, "userFQClasses").mockReturnValue([warrior, mage]);
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([warrior, mage]);
 
             const warriorCards = [
                 {name: "WarriorCard", system: {fq: {level: 3}}},
@@ -862,7 +771,7 @@ describe("TradingCards", () => {
                 ])
             }));
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             // Spellbook : cartes de classe au niveau de leur classe, cartes neutres
             // au niveau global 3 + 2 = 5 (NeutralEarly incluse, NeutralLate exclue).
@@ -877,15 +786,8 @@ describe("TradingCards", () => {
 
         it("should remove neutral cards from the deck when the global level drops below their level", async () => {
             const warrior = {name: "Warrior", system: {isOriginalClass: true, levels: 2}};
-            game.users = {
-                ...game.users,
-                get: vi.fn().mockReturnValue({
-                    id: "user1",
-                    character: {id: "char1", name: "CharacterName"},
-                    isGM: false
-                })
-            };
-            vi.spyOn(Constants, "userFQClasses").mockReturnValue([warrior]);
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([warrior]);
 
             const neutralCards = [{name: "NeutralGone", system: {fq: {level: 3}}}];
             game.packs.get = vi.fn(() => ({
@@ -904,7 +806,7 @@ describe("TradingCards", () => {
                 return {id: "other"};
             });
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             // Niveau global 3 -> 2 : la carte neutre de niveau 3 quitte le deck.
             expect(TradingCards.deleteCardsForDeck).toHaveBeenCalledWith(existingDeck, [deckCard]);
@@ -913,15 +815,8 @@ describe("TradingCards", () => {
         it("should create the deck with every copy of the main class starting (level 1) cards", async () => {
             game.combat = null;
             const warrior = {name: "Warrior", system: {isOriginalClass: true, levels: 2}};
-            game.users = {
-                ...game.users,
-                get: vi.fn().mockReturnValue({
-                    id: "user1",
-                    character: {id: "char1", name: "CharacterName"},
-                    isGM: false
-                })
-            };
-            vi.spyOn(Constants, "userFQClasses").mockReturnValue([warrior]);
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([warrior]);
 
             const starting = {name: "Starting", system: {fq: {level: 1, maxSameCard: 2}}};
             const later = {name: "Later", system: {fq: {level: 2, maxSameCard: 2}}};
@@ -931,7 +826,7 @@ describe("TradingCards", () => {
                 ])
             }));
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             // Le deck naît avec le plancher gravé dans son système…
             expect(Cards.create).toHaveBeenCalledWith(expect.objectContaining({
@@ -950,15 +845,8 @@ describe("TradingCards", () => {
 
         it("should never repopulate an existing deck nor recompute its floor", async () => {
             const warrior = {name: "Warrior", system: {isOriginalClass: true, levels: 2}};
-            game.users = {
-                ...game.users,
-                get: vi.fn().mockReturnValue({
-                    id: "user1",
-                    character: {id: "char1", name: "CharacterName"},
-                    isGM: false
-                })
-            };
-            vi.spyOn(Constants, "userFQClasses").mockReturnValue([warrior]);
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([warrior]);
 
             const starting = {name: "Starting", system: {fq: {level: 1, maxSameCard: 2}}};
             game.packs.get = vi.fn(() => ({
@@ -980,7 +868,7 @@ describe("TradingCards", () => {
                 return {id: "other"};
             });
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             // Le plancher est figé à la création : même désaccord avec le patron
             // de la classe, il n'est pas retouché.
@@ -992,15 +880,8 @@ describe("TradingCards", () => {
 
         it("should remove the starting cards of a class the character no longer has", async () => {
             const warrior = {name: "Warrior", system: {isOriginalClass: true, levels: 2}};
-            game.users = {
-                ...game.users,
-                get: vi.fn().mockReturnValue({
-                    id: "user1",
-                    character: {id: "char1", name: "CharacterName"},
-                    isGM: false
-                })
-            };
-            vi.spyOn(Constants, "userFQClasses").mockReturnValue([warrior]);
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([warrior]);
 
             const mageBasic = {name: "MageBasic", system: {fq: {level: 1}}};
             game.packs.get = vi.fn(() => ({
@@ -1019,7 +900,7 @@ describe("TradingCards", () => {
                 return {id: "other"};
             });
 
-            await TradingCards.updateDeckForUser("user1");
+            await TradingCards.updateDeckForActor("user1");
 
             expect(TradingCards.deleteCardsForDeck).toHaveBeenCalledWith(existingDeck, [deckCard]);
         });

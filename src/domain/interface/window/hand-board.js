@@ -1,56 +1,62 @@
-import TradingCards, {HAND_TYPE} from "../../trading/trading-cards.js";
+import {actorOf, findStack, HAND_TYPE} from "../../trading/card-stacks.js";
+import ActorContext from "../../actor-context.js";
 import DisplayCard from "../card-svg/display-card.js";
 import CardCondition, {REACTIVE_READY_HOOKS} from "../../engine/shared/card-condition.js";
 import PreparedCard from "../../engine/prepared-card.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
+import {renderGauges} from "./char-gauges.js";
+import {fqClassColor} from "../../classes.js";
+import Constants from "../../constants.js";
 
 const GENERATED_GLOW_DURATION_MS = 24000;
 
 /**
  * Représente une barre de main affichée à l'écran (le module peut en gérer
- * plusieurs). Une barre est liée à un jeu de cartes (`currentCards`) et, côté MJ,
- * éventuellement à un utilisateur (`currentUser`). Elle gère le rendu des cartes,
- * les interactions (clic, retournement, glisser-déposer), les dialogues de
- * sélection et la persistance de son état dans les flags de l'utilisateur.
+ * plusieurs). Une barre est liée à un ACTEUR (`currentActor`) et, par lui, au
+ * jeu de cartes de sa main (`currentCards`) : jouer une carte de cette barre
+ * prélève les ressources de cet acteur, et d'aucun autre. Elle gère le rendu des
+ * cartes, ses jauges, les interactions (clic, retournement, glisser-déposer),
+ * les dialogues de sélection et la persistance de son acteur dans les flags de
+ * l'utilisateur.
  */
 export default class HandBoard {
     /**
-     * Construit les données de gabarit d'une barre pour `hand.hbs` : `id`,
+     * Construit les données de gabarit d'une barre pour `hand.hbs` : `id` et
      * `manualActions` (droits étendus sur les cartes — reprise inchangée de
      * `playerLimitCardsRight === false || isGM`, conditionne les boutons de
-     * pioche/ouverture de main) et `isGM`, clé DISTINCTE valant strictement
-     * `game.user.isGM`, jamais dérivée du réglage `playerLimitCardsRight`
-     * (BAR-02/D1-04) : c'est elle seule qui conditionne le bouton d'engrenage.
+     * pioche/ouverture de main).
+     *
+     * Le bouton de choix de l'acteur n'est plus conditionné : un joueur peut
+     * posséder plusieurs personnages pourvus d'une main, et c'est par lui qu'il
+     * dit lequel cette barre tient. La garde en profondeur vit dans
+     * {@link HandBoard#chooseActorDialog}, qui refuse quand l'utilisateur n'a
+     * aucun acteur jouable.
      *
      * @param {number} id - L'index/identifiant de la barre.
      *
-     * @returns {{id: number, manualActions: boolean, isGM: boolean}} Les données de gabarit.
+     * @returns {{id: number, manualActions: boolean}} Les données de gabarit.
      */
     static buildTemplateData(id) {
         return {
             id: id,
-            manualActions: CONFIG.FqCardEngine.options.playerLimitCardsRight === false || game.user.isGM,
-            isGM: game.user.isGM
+            manualActions: CONFIG.FqCardEngine.options.playerLimitCardsRight === false || game.user.isGM
         };
     }
 
     /**
      * Instancie une barre de main : rend son gabarit, branche les gestionnaires
-     * d'événements de l'UI, enregistre les hooks de synchronisation des cartes et
-     * des utilisateurs, puis peuple son affichage initial et s'auto-enregistre
-     * dans `FqCardEngineModule.handBarList`. Côté MJ, l'affichage initial
-     * restaure l'état persistant depuis les flags (`restore()`, inchangé). Côté
-     * joueur non-MJ, aucun flag n'est lu ou écrit : `update()` résout directement
-     * sa propre main via `TradingCards.getFirstDeck` (D1-01/D1-03).
+     * d'événements de l'UI, enregistre les hooks de synchronisation des cartes,
+     * puis restaure son acteur depuis les flags et peuple son affichage initial,
+     * avant de s'auto-enregistrer dans `FqCardEngineModule.handBarList`.
      *
      * @param {number} id - L'index/identifiant de la barre.
      */
     constructor(id) {
         this.id = id;
         this.currentCards = undefined;
-        this.currentUser = undefined;
+        this.currentActor = undefined;
         this.updating = false;
         this.html = undefined;
         this.playerBarCount = 0;
@@ -74,7 +80,7 @@ export default class HandBoard {
                 t.openDeck(e);
             });
             content.find(".fq-card-engine-settings-choose").click(function (e) {
-                t.chooseUserDialog(e);
+                t.chooseActorDialog(e);
             });
             content.find(".fq-card-engine-draw").click(function () {
                 t.drawCard();
@@ -86,14 +92,9 @@ export default class HandBoard {
             // silencieusement perdu et la barre resterait vide jusqu'à un
             // événement sans rapport.
             t.html = content;
-            // MJ : restaure l'état persistant depuis les flags (D1-07, inchangé).
-            // Joueur non-MJ : aucun flag, la résolution paresseuse de update()
-            // (D1-01/D1-02/D1-03) suffit à peupler l'affichage initial.
-            if (game.user.isGM) {
-                t.restore();
-            } else {
-                t.update();
-            }
+            // Joueur comme MJ : la barre retrouve son acteur dans les flags, ou
+            // adopte l'unique acteur jouable de l'utilisateur.
+            t.restore();
         });
 
         /**
@@ -126,16 +127,13 @@ export default class HandBoard {
             }
         });
 
-        // Réservé au MJ : `restore()` relit les flags de barre, et un joueur ne
-        // mémorise plus rien (D1-03). Sans ce filtre, la barre d'un joueur
-        // rouvrirait ce chemin de flags dès qu'un flag du module change
-        // n'importe où dans le monde — y compris un flag hérité d'avant cette
-        // phase, qui écraserait sa main résolue.
+        // L'acteur de la barre est mémorisé dans les flags de l'utilisateur :
+        // une barre se restaure quand SES propres flags de module changent
+        // (choix fait depuis un autre onglet, autre client du même joueur).
         this._hookIds.updateUser = Hooks.on("updateUser", function (target, data) {
-            if (!game.user.isGM) {
+            if (target?.id !== game.user?.id) {
                 return;
             }
-            //GM informs others not informaed by players
             if (data != undefined && data.flags !== undefined) {
                 if (data.flags[FqCardEngineModule.moduleName] !== undefined) {
                     t.restore();
@@ -143,23 +141,31 @@ export default class HandBoard {
             }
         });
 
-        // BAR-03/D2-14 : signal de fin de (re)construction du deck d'un
-        // utilisateur, déjà émis par TradingCards.updateDeckWhenChange (voir
-        // 01-RESEARCH.md, Pattern 2). Enregistré INCONDITIONNELLEMENT (joueur ET
-        // MJ) : un joueur se rafraîchit sur SA PROPRE reconstruction
-        // (`userId === game.user.id`) ; un MJ se rafraîchit uniquement quand la
-        // main du joueur qu'il suit ACTUELLEMENT (`t.currentUser`, lu à
-        // l'exécution du callback, jamais figé à l'enregistrement) vient d'être
-        // (re)construite. Sans ce filtre, la reconstruction du deck de n'importe
-        // quel joueur recalculerait la barre de tous les autres clients. La clé
-        // de `_hookIds` DOIT être le nom de hook littéral (accès par crochets) :
-        // la boucle de nettoyage de remove() appelle Hooks.off(hook, id) avec
-        // cette clé comme premier argument, une clé raccourcie casserait le
-        // désenregistrement de ce hook précis.
+        // Les jauges de la barre suivent SON acteur : seule une mise à jour de
+        // cet acteur-là les repeint.
+        this._hookIds.updateActor = Hooks.on("updateActor", function (actor) {
+            if (actor?.id === t.currentActor?.id) {
+                t.renderGauges();
+            }
+        });
+
+        // BAR-03/D2-14 : signal de fin de (re)construction des jeux d'un ACTEUR,
+        // déjà émis par TradingCards.updateDeckWhenChange. Une barre ne se
+        // rafraîchit que pour l'acteur qu'elle tient ACTUELLEMENT
+        // (`t.currentActor`, lu à l'exécution du callback, jamais figé à
+        // l'enregistrement) ; sans ce filtre, la reconstruction des jeux de
+        // n'importe quel personnage recalculerait toutes les barres de tous les
+        // clients. Une barre sans acteur se rafraîchit aussi : la reconstruction
+        // vient peut-être de faire naître la main qu'elle attendait pour
+        // adopter l'unique acteur jouable de l'utilisateur. La clé de `_hookIds`
+        // DOIT être le nom de hook littéral (accès par crochets) : la boucle de
+        // nettoyage de remove() appelle Hooks.off(hook, id) avec cette clé comme
+        // premier argument, une clé raccourcie casserait le désenregistrement de
+        // ce hook précis.
         this._hookIds["fq-card-engine.deckRebuilt"] =
-            Hooks.on("fq-card-engine.deckRebuilt", function (userId) {
-                if (userId === game.user.id || (game.user.isGM && userId === t.currentUser?.id)) {
-                    t.update();
+            Hooks.on("fq-card-engine.deckRebuilt", function (actorId) {
+                if (!t.currentActor || actorId === t.currentActor.id) {
+                    t.restore();
                 }
             });
 
@@ -196,10 +202,12 @@ export default class HandBoard {
             hasBeenPlayed: cardContent?.hasBeenPlayed,
             isPlayedThisRound: CardFqSystem.isPlayedThisRound(cardContent),
             isGenerated: Date.now() - (c.flags?.[FqCardEngineModule.moduleName]?.generatedAt ?? 0) < GENERATED_GLOW_DURATION_MS,
-            // Le verdict s'évalue avec le personnage de l'utilisateur LOCAL : pas de
-            // glow sur les barres qui affichent la main d'un autre joueur (vue MJ).
-            isReactiveReady: (!this.currentUser || this.currentUser.id === game.user?.id)
-                && CardCondition.isReactiveReady(cardContent, c),
+            // Le verdict s'évalue avec l'ACTEUR DE CETTE BARRE : c'est lui qui
+            // jouerait la carte, et ses conditions (dégâts subis, effets, tour)
+            // n'ont rien de commun avec celles d'une autre barre. Pas de glow sur
+            // la main d'un personnage que l'utilisateur ne possède pas (vue MJ).
+            isReactiveReady: this.currentActor?.isOwner === true
+                && ActorContext.runAsSync(this.currentActor, () => CardCondition.isReactiveReady(cardContent, c)),
             // Carte armée : le halo bleu dure tant que la préparation tient, y
             // compris pendant le tour de son porteur — c'est là qu'il l'a posée.
             isPrepared: PreparedCard.isPrepared(c),
@@ -212,7 +220,7 @@ export default class HandBoard {
      * Rend l'ensemble des cartes de la main courante dans son conteneur : trie les
      * cartes, les retourne face visible en mode « faceUp », calcule les données
      * d'affichage (bulles, description, modificateurs…) et branche les interactions.
-     * Met aussi à jour le titre et la couleur du joueur.
+     * Met aussi à jour le titre, la couleur et les jauges de l'acteur de la barre.
      *
      * @param {Function} [resolve] - Callback appelé une fois le rendu terminé (pour une Promise).
      *
@@ -262,7 +270,8 @@ export default class HandBoard {
         }
 
         this.updateTitle();
-        this.updatePlayerColor();
+        this.updateActorColor();
+        this.renderGauges();
         //Return for the promise if there is nothing to render
         if (length == 0) {
             if (resolve) {
@@ -272,19 +281,14 @@ export default class HandBoard {
     }
 
     /**
-     * Rafraîchit la barre : pour un joueur non-MJ, résout d'abord sa propre main
-     * via `TradingCards.getFirstDeck` (aucun flag lu ni écrit, D1-01/D1-02/D1-03) —
-     * c'est ce qui permet à la main d'apparaître sans rechargement de page dès
-     * qu'elle existe (BAR-03). Pour le MJ, résout de la même façon la main du
-     * joueur suivi (`currentUser`) — le même mécanisme, jamais un second
-     * (BAR-04/D2-02) — sans lire ni écrire aucun flag `CardsID-*` (D2-03) ;
-     * sans joueur suivi, la barre reste silencieusement vide (D2-04). Rend
-     * ensuite les cartes puis (re)branche le glisser-déposer et l'effet
-     * d'éventail. Un verrou `updating` évite les rendus concurrents : les
-     * appels reçus pendant un rendu en cours sont coalescés via `pendingUpdate`
-     * et déclenchent une unique relance à la fin du rendu. Sans cartes, met
-     * seulement à jour le titre et la couleur du joueur, sans aucun
-     * avertissement (D1-06).
+     * Rafraîchit la barre : résout la main de SON acteur (`currentActor`), rend
+     * ses cartes et ses jauges, puis (re)branche le glisser-déposer et l'effet
+     * d'éventail. C'est cette résolution paresseuse qui fait apparaître la main
+     * sans rechargement de page dès qu'elle existe (BAR-03) ; sans acteur, la
+     * barre reste silencieusement vide (D1-06/D2-04). Un verrou `updating` évite
+     * les rendus concurrents : les appels reçus pendant un rendu en cours sont
+     * coalescés via `pendingUpdate` et déclenchent une unique relance à la fin du
+     * rendu.
      *
      * @returns {void}
      */
@@ -293,23 +297,13 @@ export default class HandBoard {
         if (t._removed) {
             return;
         }
-        // Résolution paresseuse (D1-01/D1-02/D1-03 côté joueur, BAR-04/D2-02 côté
-        // MJ) : un seul mécanisme (`TradingCards.getFirstDeck`) pour les deux
-        // rôles, jamais une réimplémentation. warning=false : update() est appelé
-        // très fréquemment (glow réactif débouncé, hooks de combat) et
-        // republierait sinon l'avertissement en boucle tant que la main
-        // n'existe pas (D1-06).
-        if (!game.user.isGM) {
-            t.currentCards = TradingCards.getFirstDeck(game.user.id, HAND_TYPE, false);
-        } else if (t.currentUser) {
-            t.currentCards = TradingCards.getFirstDeck(t.currentUser.id, HAND_TYPE, false);
-        } else {
-            // MJ sans joueur suivi : remet currentCards à zéro. Sans cette
-            // remise à zéro, une barre dont le joueur suivi a disparu (ou a
-            // été désélectionné) continuerait de rendre la dernière main
-            // résolue, la valeur précédente n'étant jamais effacée.
-            t.currentCards = undefined;
+        // Un acteur dont l'utilisateur a perdu les droits (ou qui a quitté le
+        // monde) ne tient plus la barre : sans cette remise à zéro, elle
+        // continuerait de rendre la dernière main résolue.
+        if (t.currentActor && !actorOf(t.currentActor.id)) {
+            t.currentActor = undefined;
         }
+        t.currentCards = findStack(t.currentActor?.id, HAND_TYPE);
         // Le gabarit est rendu de façon asynchrone alors que les hooks sont
         // posés dès le constructeur : un hook déclenché avant la résolution de
         // ce rendu trouverait `html` absent. La résolution paresseuse rend ce
@@ -348,10 +342,25 @@ export default class HandBoard {
                 t.pendingUpdate = true;
             }
         } else {
-            //check if player is selected but not a hand yet then display color and player name
+            //check if an actor is selected but has no hand yet: still show its name and colour
             this.updateTitle();
-            this.updatePlayerColor();
+            this.updateActorColor();
+            this.renderGauges();
         }
+    }
+
+    /**
+     * Peint les jauges de la barre avec les ressources de SON acteur (PV,
+     * action, mana, zèle et pastilles). Sans acteur, le bloc est caché, et la
+     * classe `fq-has-gauges` est retirée de la barre : c'est elle qui dit au CSS
+     * si le pied de barre a quelque chose à montrer.
+     *
+     * @returns {void}
+     */
+    renderGauges() {
+        const root = this.html?.[0];
+        const shown = renderGauges(root?.querySelector(".fq-hand-gauges"), this.currentActor);
+        root?.classList.toggle("fq-has-gauges", shown);
     }
 
     /**
@@ -377,62 +386,72 @@ export default class HandBoard {
     }
 
     /**
-     * (MJ) Associe un utilisateur à la barre, persiste son id (seul flag encore
-     * écrit par le chemin MJ, D2-03), recalcule l'indice de barre par joueur puis
-     * rafraîchit l'affichage — c'est `update()` qui résout désormais la main du
-     * joueur associé, par le même mécanisme que côté joueur (BAR-04/D2-02).
+     * Les acteurs que cette barre peut tenir : ceux de l'utilisateur courant
+     * (possédés ET pourvus d'une main FQ) ; pour le MJ, tout personnage du monde
+     * pourvu d'une main — il les possède tous, et arbitre pour tous.
      *
-     * @param {object} choice - L'utilisateur à associer à la barre.
+     * @returns {object[]} Les acteurs sélectionnables (tableau vide si aucun).
+     */
+    static selectableActors() {
+        return ActorContext.playableActors();
+    }
+
+    /**
+     * Associe un ACTEUR à la barre, persiste son id, recalcule l'indice de barre
+     * par acteur puis rafraîchit l'affichage — c'est `update()` qui résout la
+     * main de l'acteur associé.
+     *
+     * @param {object} [choice] - L'acteur à associer à la barre.
      *
      * @returns {void}
      */
-    setUserOption(choice) {
-        this.currentUser = choice;
-        this.storeUserID(this.currentUser._id);
-        if (game.user.isGM) {
-            FqCardEngineModule.updatePlayerBarCounts();
-        }
+    setActorOption(choice) {
+        this.currentActor = choice ?? undefined;
+        this.storeActorID(this.currentActor?.id ?? null);
+        FqCardEngineModule.updatePlayerBarCounts();
+        // La barre qui vient d'être désignée devient celle que lisent les
+        // affichages hors jeu (jetons d'arme d'une carte au repos).
+        ActorContext.focus(this.currentActor?.id ?? null);
         this.update();
     }
 
     /**
-     * Sélectionne l'utilisateur de la barre à partir de son id. Un id falsy, ou
-     * un id que `game.users.get` ne trouve pas (joueur retiré du monde), vide
-     * l'utilisateur courant.
+     * Sélectionne l'acteur de la barre à partir de son id. Un id falsy, ou un id
+     * que `game.actors.get` ne trouve pas (personnage supprimé), vide l'acteur
+     * courant.
      *
-     * @param {string} id - L'id de l'utilisateur, ou falsy pour le retirer.
+     * @param {string} id - L'id de l'acteur, ou falsy pour le retirer.
      *
      * @returns {void}
      */
-    setUserID(id) {
-        this.currentUser = id ? (game.users.get(id) ?? undefined) : undefined;
+    setActorID(id) {
+        this.currentActor = actorOf(id);
     }
 
     /**
-     * (MJ) Ouvre un dialogue de sélection d'un utilisateur parmi la liste des
-     * joueurs et l'associe à la barre. Seule action désormais proposée par le
-     * bouton d'engrenage (D2-01). Garde en profondeur (D2-12) : un joueur non-MJ
-     * n'a plus ce bouton dans son gabarit (BAR-02/D1-04), mais cette méthode se
-     * refuse aussi explicitement pour tout appelant direct (console, futur code) —
-     * défense indépendante du masquage Handlebars, reprise du patron établi en
-     * phase 1 (garde en profondeur des dialogues MJ).
+     * Ouvre un dialogue de sélection de l'ACTEUR de la barre parmi ceux que
+     * l'utilisateur peut jouer, et l'y associe. Ouvert à tous : un joueur
+     * possédant plusieurs personnages pourvus d'une main choisit lequel cette
+     * barre tient. Avertit, sans rien ouvrir, quand il n'a aucun acteur jouable.
      *
      * @returns {Promise<void>}
      */
-    async chooseUserDialog() {
-        if (!game.user.isGM) {
+    async chooseActorDialog() {
+        const actors = HandBoard.selectableActors();
+        if (!actors.length) {
+            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningNoPlayableActor"));
             return;
         }
-        const options = game.users.map(u =>
-            `<option value="${u.id}">${u.name}</option>`
+        const options = actors.map(a =>
+            `<option value="${a.id}">${foundry.utils.escapeHTML(a.name)}</option>`
         ).join("");
 
         const result = await foundry.applications.api.DialogV2.wait({
-            window: {title: game.i18n.localize("FQCARDENGINE.UserList")},
+            window: {title: game.i18n.localize("FQCARDENGINE.ActorList")},
             content: `
-            <p>${game.i18n.localize("FQCARDENGINE.ChooseUser")}</p>
+            <p>${game.i18n.localize("FQCARDENGINE.ChooseActor")}</p>
             <div class="fq-card-engine-option-container">
-                <select class="fq-card-engine-user-selection" name="user">
+                <select class="fq-card-engine-actor-selection" name="actor">
                     ${options}
                 </select>
             </div>`,
@@ -443,7 +462,7 @@ export default class HandBoard {
                     label: "OK",
                     default: true,
                     callback: (event, button) => {
-                        return button.form.querySelector(".fq-card-engine-user-selection").value;
+                        return button.form.querySelector(".fq-card-engine-actor-selection").value;
                     }
                 },
                 {
@@ -456,8 +475,7 @@ export default class HandBoard {
         });
 
         if (result && result !== "cancel") {
-            const choice = game.users.get(result);
-            this.setUserOption(choice);
+            this.setActorOption(actorOf(result));
         }
     }
 
@@ -475,18 +493,20 @@ export default class HandBoard {
     }
 
     /**
-     * Ouvre la fenêtre du grimoire (spellbook) de l'utilisateur associé à la
-     * barre (ou de l'utilisateur courant) — et elle seule (D-02, CLEAN-02) :
-     * la feuille du deck ne s'ouvre plus automatiquement. Les avertissements
-     * de deck/grimoire manquant restent portés par `getFirstDeck`. Si le
-     * grimoire est résolu mais pas le deck, rien ne s'ouvre : l'avertissement
-     * a déjà été publié.
+     * Ouvre la fenêtre du grimoire (spellbook) de l'ACTEUR de la barre — et elle
+     * seule (D-02, CLEAN-02) : la feuille du deck ne s'ouvre plus
+     * automatiquement. Les avertissements de deck/grimoire manquant restent
+     * portés par `getFirstDeck`. Si le grimoire est résolu mais pas le deck,
+     * rien ne s'ouvre : l'avertissement a déjà été publié.
      *
      * @returns {Promise<void>}
      */
     async openDeck() {
-        const userId = this.currentUser?._id ?? this.currentUser?.data?._id ?? game.userId;
-        SpellbookWindow.openForUser(userId);
+        if (!this.currentActor) {
+            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoHandSelected"));
+            return;
+        }
+        SpellbookWindow.openForActor(this.currentActor.id);
     }
 
     /**
@@ -676,8 +696,9 @@ export default class HandBoard {
     }
 
     /**
-     * Met à jour le titre affiché de la barre à partir du nom de la main et, côté
-     * MJ, du nom de l'utilisateur associé et du numéro de barre.
+     * Met à jour le titre affiché de la barre : le nom de l'ACTEUR qu'elle tient,
+     * le nom de la main entre parenthèses quand il en diffère, et le numéro de
+     * barre quand plusieurs barres tiennent le même acteur.
      *
      * @returns {void}
      */
@@ -687,40 +708,30 @@ export default class HandBoard {
         if (typeof this.currentCards !== "undefined") {
             handTitle = this.currentCards.name;
         }
-        /** Do Some Extra GM work here **/
-        if (game.user.isGM) {
-            if (!!this.currentUser && this.currentUser.name != handTitle) {
-                if (handTitle != "") {
-                    handTitle = this.currentUser.name + " (" + handTitle + ")";
-                } else {
-                    handTitle = this.currentUser.name;
-                }
-                if (this.playerBarCount !== 0) {
-                    handTitle += " " + game.i18n.localize("FQCARDENGINE.Bar") + " " + (this.playerBarCount + 1);
-                }
-            }
+        if (this.currentActor && this.currentActor.name !== handTitle) {
+            handTitle = handTitle
+                ? this.currentActor.name + " (" + handTitle + ")"
+                : this.currentActor.name;
+        }
+        if (handTitle && this.playerBarCount !== 0) {
+            handTitle += " " + game.i18n.localize("FQCARDENGINE.Bar") + " " + (this.playerBarCount + 1);
         }
         $("#fq-card-engine-hand-name-" + t.id).html(handTitle);
     }
 
     /**
-     * Calcule l'indice de cette barre parmi les barres du même utilisateur (0 pour
-     * la première), afin de distinguer plusieurs barres attribuées au même joueur.
+     * Calcule l'indice de cette barre parmi les barres du même ACTEUR (0 pour la
+     * première), afin de distinguer plusieurs barres tenant le même personnage.
      *
      * @returns {void}
      */
     updatePlayerBarCount() {
         let count = 0;
-        if (this.currentUser) {
+        if (this.currentActor) {
             let list = FqCardEngineModule.handBarList;
-            let userId = this.currentUser._id;
             for (let i = 0; i < list.length && i < this.id; i++) {
-                let bar = list[i];
-                if (bar.currentUser) {
-                    let barUserId = bar.currentUser._id;
-                    if (barUserId === userId) {
-                        count++;
-                    }
+                if (list[i].currentActor?.id === this.currentActor.id) {
+                    count++;
                 }
             }
         }
@@ -728,26 +739,61 @@ export default class HandBoard {
     }
 
     /**
-     * (MJ) Applique la couleur de l'utilisateur associé sur la barre et sa barre
-     * latérale (via une variable CSS), ou la retire si aucun utilisateur.
+     * Applique la couleur de l'ACTEUR de la barre sur la barre entière, par une
+     * variable CSS posée sur sa racine : la bordure court ainsi d'un seul tenant
+     * de la barre latérale au pied de barre. La retire quand la barre n'a pas
+     * d'acteur.
      *
      * @returns {void}
      */
-    updatePlayerColor() {
-        if (game.user.isGM) {
-            const panel = this.html?.[0]?.querySelector(".fq-hand-toolbar");
-            const sidebar = this.html?.[0]?.querySelector(".fq-hand-sidebar");
-            if (!panel) return;
+    updateActorColor() {
+        const root = this.html?.[0];
+        if (!root) return;
 
-            if (this.currentUser) {
-                const color = this.currentUser.color ?? "";
-                panel.style.setProperty("--fq-player-color", color);
-                sidebar?.style.setProperty("--fq-player-color", color);
-            } else {
-                panel.style.removeProperty("--fq-player-color");
-                sidebar?.style.removeProperty("--fq-player-color");
-            }
+        const color = HandBoard.actorColor(this.currentActor);
+        if (color) {
+            root.style.setProperty("--fq-actor-color", color);
+        } else {
+            root.style.removeProperty("--fq-actor-color");
         }
+    }
+
+    /**
+     * La couleur d'un acteur : celle de sa classe FQ principale, qui est aussi
+     * celle de la texture de ses cartes. À défaut de classe FQ pourvue d'une
+     * couleur (classe neutre, personnage sans classe), celle du premier joueur
+     * (non-MJ) qui le possède, puis celle de l'utilisateur courant. Vide sans
+     * acteur.
+     *
+     * @param {object} [actor] - L'acteur considéré.
+     *
+     * @returns {string} Le code couleur, ou une chaîne vide.
+     */
+    static actorColor(actor) {
+        if (!actor) {
+            return "";
+        }
+        const classColor = fqClassColor(HandBoard.mainClassId(actor));
+        if (classColor) {
+            return classColor;
+        }
+        const owner = game.users?.find(u => !u.isGM && actor.testUserPermission?.(u, "OWNER"));
+        return String((owner ?? game.user)?.color ?? "");
+    }
+
+    /**
+     * L'identifiant de la classe FQ principale d'un acteur : celle marquée
+     * `isOriginalClass`, à défaut la première trouvée — un multiclassé garde
+     * ainsi les couleurs de la classe par laquelle il a commencé.
+     *
+     * @param {object} [actor] - L'acteur considéré.
+     *
+     * @returns {string} L'identifiant de classe, ou une chaîne vide.
+     */
+    static mainClassId(actor) {
+        const classes = Constants.actorFQClasses(actor);
+        const main = classes.find(c => c.system?.isOriginalClass) ?? classes[0];
+        return String(main?.system?.identifier ?? "");
     }
 
     /**
@@ -761,6 +807,9 @@ export default class HandBoard {
     async cardClicked(e) {
         let id = $(e.target).closest("[data-card-id]").data("card-id");
         let card = this.currentCards.cards.get(id);
+        // La barre cliquée devient celle que lisent les affichages hors jeu : le
+        // dialogue, lui, tient son acteur de la main elle-même.
+        ActorContext.focus(this.currentActor?.id ?? null);
         FqCardEngineModule.cardClicked(this.currentCards, card);
     }
 
@@ -779,45 +828,51 @@ export default class HandBoard {
     }
 
     /**
-     * Restaure l'état persistant de la barre puis rafraîchit l'affichage. Pour un
-     * joueur, seul le rafraîchissement compte (aucun flag mémorisé, D1-03). Pour
-     * le MJ, seul le joueur suivi est restauré depuis `UserID-*` (D2-03) — plus
-     * aucun flag `CardsID-*` n'est lu : c'est `update()`, appelé ensuite, qui
-     * résout la main du joueur suivi (BAR-04/D2-02).
+     * Restaure l'ACTEUR de la barre depuis les flags de l'utilisateur, puis
+     * rafraîchit l'affichage. Un acteur mémorisé que l'utilisateur ne peut plus
+     * jouer (droits retirés, main détruite) est écarté. À défaut de mémoire
+     * exploitable, la barre adopte l'unique acteur jouable de l'utilisateur :
+     * celui qui n'en a qu'un n'a jamais rien à choisir.
      *
      * @returns {void}
      */
     restore() {
-        // Un joueur ne mémorise plus rien (D1-03) : relire ses flags de barre
-        // écraserait la main que la résolution paresseuse vient de trouver, et
-        // ferait ressurgir un flag hérité d'avant cette phase. Seul le
-        // rafraîchissement est conservé pour lui.
-        if (!game.user.isGM) {
-            this.update();
-            return;
+        this.setActorID(this.getStoredActorID());
+        if (!ActorContext.isPlayable(this.currentActor)) {
+            this.currentActor = undefined;
         }
-        this.setUserID(this.getStoredUserID());
+        if (!this.currentActor) {
+            const playable = HandBoard.selectableActors();
+            if (playable.length === 1) {
+                this.currentActor = playable[0];
+            }
+        }
+        // La première barre pourvue d'un acteur désigne celui que lisent les
+        // affichages hors jeu, tant qu'aucune carte n'est en cours de jeu.
+        if (this.currentActor && !ActorContext.focusedId) {
+            ActorContext.focus(this.currentActor.id);
+        }
         this.update();
     }
 
     /**
-     * Persiste l'id de l'utilisateur de la barre dans les flags de l'utilisateur.
+     * Persiste l'id de l'acteur de la barre dans les flags de l'utilisateur.
      *
-     * @param {string} id - L'id de l'utilisateur à mémoriser.
+     * @param {?string} id - L'id de l'acteur à mémoriser, ou null pour l'oublier.
      *
      * @returns {void}
      */
-    storeUserID(id) {
-        game.user.setFlag(FqCardEngineModule.moduleName, "UserID-" + this.id, id);
+    storeActorID(id) {
+        game.user.setFlag(FqCardEngineModule.moduleName, "ActorID-" + this.id, id);
     }
 
     /**
-     * Retourne l'id de l'utilisateur mémorisé pour cette barre.
+     * Retourne l'id de l'acteur mémorisé pour cette barre.
      *
      * @returns {string|undefined} L'id mémorisé, ou undefined.
      */
-    getStoredUserID() {
-        return game.user.getFlag(FqCardEngineModule.moduleName, "UserID-" + this.id);
+    getStoredActorID() {
+        return game.user.getFlag(FqCardEngineModule.moduleName, "ActorID-" + this.id);
     }
 
     /**

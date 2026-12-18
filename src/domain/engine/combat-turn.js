@@ -1,5 +1,6 @@
 import {isGeneratedCard} from "../constants.js";
 import TradingCards, {DECK_TYPE, HAND_TYPE, PILE_TYPE} from "../trading/trading-cards.js";
+import {actorsWithHand} from "../trading/card-stacks.js";
 import {createWarning} from "../../core/utils/chat.utils.js";
 import {socket} from "../../hook/integration/socketlib.hook.js";
 import {deathSaveSkipsTurn} from "../../core/utils/enhanced-combat.utils.js";
@@ -163,17 +164,18 @@ export default class CombatTurn {
     }
 
     /**
-     * Distribue à chaque utilisateur, depuis son deck vers sa main, les cartes
-     * innées (`isInnate`) non encore piochées. Réservé au premier MJ actif.
+     * Distribue à chaque ACTEUR pourvu d'une main, depuis son deck vers sa main,
+     * les cartes innées (`isInnate`) non encore piochées. Réservé au premier MJ
+     * actif.
      *
      * @returns {void}
      */
     static drawInnateCards() {
         if (CombatTurn.isLocalUserFirstActiveGM()) {
-            game.users.forEach(user => {
-                const deck = TradingCards.getFirstDeck(user?.id, DECK_TYPE, false);
-                const hand = TradingCards.getFirstDeck(user?.id, HAND_TYPE, false);
-                if (user && deck && hand) {
+            actorsWithHand().forEach(actor => {
+                const deck = TradingCards.getFirstDeck(actor.id, DECK_TYPE, false);
+                const hand = TradingCards.getFirstDeck(actor.id, HAND_TYPE, false);
+                if (deck && hand) {
                     const allInnateCardsNotDrawned = deck.cards.filter(c => c.system?.fq?.isInnate && !c.drawn).map(c => c.id);
                     if (allInnateCardsNotDrawned.length > 0) {
                         deck.pass(hand, allInnateCardsNotDrawned, {chatNotification: false});
@@ -185,9 +187,28 @@ export default class CombatTurn {
     }
 
     /**
-     * Fait piocher à chaque combattant associé à un utilisateur sa main de départ
-     * (nombre de cartes défini par `fq.cards.hand`). La pioche s'exécute côté
-     * joueur s'il est connecté, sinon côté MJ via socket.
+     * L'utilisateur chargé de piocher pour un acteur : le premier JOUEUR
+     * connecté qui le possède, ou rien — la pioche part alors chez le MJ.
+     *
+     * La pioche écrit dans des documents `Cards` : elle doit être menée par
+     * quelqu'un qui en a le droit. C'est le propriétaire du PERSONNAGE qui le
+     * désigne, jamais un personnage attitré d'utilisateur.
+     *
+     * @param {object} [actor] - L'acteur qui pioche.
+     *
+     * @returns {object|undefined} L'utilisateur joueur à faire piocher, ou undefined.
+     */
+    static drawingUserFor(actor) {
+        return game.users?.find(u => u.active && !u.isGM && actor?.testUserPermission?.(u, "OWNER"));
+    }
+
+    /**
+     * Fait piocher à chaque combattant pourvu d'un deck et d'une main sa main de
+     * départ (nombre de cartes défini par `fq.cards.hand`). La pioche s'exécute
+     * côté joueur propriétaire s'il est connecté, sinon côté MJ via socket.
+     *
+     * Le combattant fait foi, et non le personnage attitré d'un utilisateur : un
+     * joueur qui mène plusieurs personnages les voit tous recevoir leur main.
      *
      * Un personnage déjà à terre à l'ouverture du combat ne reçoit pas de main : il
      * n'aura pas de tour à jouer tant qu'un jet de sauvegarde ne l'a pas remis
@@ -198,16 +219,13 @@ export default class CombatTurn {
      * @returns {Promise<void>}
      */
     static async drawHand(combatants) {
-        // get users with actors
-        const users = game.users.filter(user => user.character?.id);
-        for (const combatant1 of combatants
-            .filter(combatant => !deathSaveSkipsTurn(combatant.actor))
-            .filter(combatant => users.filter(user => user.character?.id === combatant.actor.id).length === 1)) {
-            const user = users.find(user => user.character.id === combatant1.actor.id);
-            const deck = TradingCards.getFirstDeck(user?.id, DECK_TYPE);
-            const hand = TradingCards.getFirstDeck(user?.id, HAND_TYPE);
-            if (user && deck && hand) {
-                await CombatTurn.drawCards(user, hand, deck, combatant1.actor.system.fq.cards.hand);
+        for (const combatant of combatants.filter(c => !deathSaveSkipsTurn(c.actor))) {
+            const actor = combatant.actor;
+            const deck = TradingCards.getFirstDeck(actor?.id, DECK_TYPE, false);
+            const hand = TradingCards.getFirstDeck(actor?.id, HAND_TYPE, false);
+            if (deck && hand) {
+                await CombatTurn.drawCards(CombatTurn.drawingUserFor(actor), hand, deck,
+                    actor.system.fq.cards.hand);
             }
         }
     }
@@ -217,7 +235,7 @@ export default class CombatTurn {
      * côté joueur s'il est connecté, sinon côté MJ via socket. Pur transfert de
      * cartes : aucune gestion d'épuisement ni d'avertissement.
      *
-     * @param {object} user      - L'utilisateur qui pioche.
+     * @param {object} [user]    - L'utilisateur joueur qui pioche ; absent, la pioche part chez le MJ.
      * @param {Cards}  hand      - La main de destination.
      * @param {Cards}  deck      - Le deck source.
      * @param {number} drawScore - Le nombre de cartes à piocher.
@@ -225,7 +243,7 @@ export default class CombatTurn {
      * @returns {Promise<void>}
      */
     static async drawCards(user, hand, deck, drawScore) {
-        if (user.active) {
+        if (user?.active) {
             await socket.executeAsUser("drawCard", user.id, hand.id, deck.id, drawScore);
         } else {
             await socket.executeAsGM("drawCard", hand.id, deck.id, drawScore);
@@ -237,7 +255,7 @@ export default class CombatTurn {
      * transfert. Même routage que `drawCards` : côté joueur s'il est connecté,
      * sinon côté MJ via socket.
      *
-     * @param {object}   user    - L'utilisateur qui pioche.
+     * @param {object}   [user]  - L'utilisateur joueur qui pioche ; absent, la pioche part chez le MJ.
      * @param {Cards}    hand    - La main de destination.
      * @param {Cards}    deck    - Le deck source.
      * @param {string[]} cardIds - Les ids des cartes du deck à piocher.
@@ -245,7 +263,7 @@ export default class CombatTurn {
      * @returns {Promise<void>}
      */
     static async passCards(user, hand, deck, cardIds) {
-        if (user.active) {
+        if (user?.active) {
             await socket.executeAsUser("passCards", user.id, hand.id, deck.id, cardIds);
         } else {
             await socket.executeAsGM("passCards", hand.id, deck.id, cardIds);
@@ -256,8 +274,8 @@ export default class CombatTurn {
      * Fait piocher à un joueur `pickScore` cartes de son deck vers sa main en
      * début de tour, ou avertit si le score de pioche est nul.
      *
-     * @param {object} user      - L'utilisateur qui pioche.
-     * @param {object} actor     - Le personnage de l'utilisateur.
+     * @param {object} [user]    - L'utilisateur joueur qui pioche ; absent, la pioche part chez le MJ.
+     * @param {object} actor     - Le personnage qui pioche.
      * @param {Cards}  hand      - La main de destination.
      * @param {Cards}  deck      - Le deck source.
      * @param {number} pickScore - Le nombre de cartes à piocher.
@@ -283,8 +301,8 @@ export default class CombatTurn {
      * début de tour ET pour les cartes qui font piocher : une carte ne doit jamais
      * échouer faute de cartes alors que la défausse est pleine.
      *
-     * @param {object}        user  - L'utilisateur qui pioche.
-     * @param {object}        actor - Le personnage de l'utilisateur.
+     * @param {object}        [user] - L'utilisateur joueur qui pioche ; absent, la pioche part chez le MJ.
+     * @param {object}        actor - Le personnage qui pioche.
      * @param {Cards}         hand  - La main de destination.
      * @param {Cards}         deck  - Le deck source.
      * @param {number|string} count - Le nombre de cartes à piocher (le champ `draw`
@@ -293,7 +311,7 @@ export default class CombatTurn {
      * @returns {Promise<number>} Le nombre de cartes effectivement piochées.
      */
     static async drawWithRecall(user, actor, hand, deck, count) {
-        if (!user || !actor || !hand || !deck) {
+        if (!actor || !hand || !deck) {
             return 0;
         }
         const score = Number(count);
@@ -311,7 +329,7 @@ export default class CombatTurn {
         const recalled = await TradingCards.recallCardsFromPiles(deck);
         if (recalled > 0) {
             const fatigue = await CombatTurn.applyDeckFatigue(actor);
-            socket.executeForEveryone("deckShuffledAlert", user.id, actor.name, fatigue);
+            socket.executeForEveryone("deckShuffledAlert", user?.id ?? game.userId, actor.name, fatigue);
         }
         const recycled = deck.availableCards.filter(c => !remainingIds.includes(c.id));
         const missing = score - remainingIds.length;

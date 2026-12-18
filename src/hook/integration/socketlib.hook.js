@@ -34,8 +34,8 @@ Hooks.once("socketlib.ready", () => {
     socket.register("createActorFromData", Damage.createActorFromData);
     socket.register("createTempFold", Minion.createTempFold);
     socket.register("getRandomFileFromFolder", ObjectUtils.getRandomFileFromFolder);
-    socket.register("updateDeckForUser", TradingCards.updateDeckForUser);
-    socket.register("deleteDeckForUser", TradingCards.deleteDeckForUser);
+    socket.register("updateDeckForActor", TradingCards.updateDeckForActor);
+    socket.register("deleteDeckForActor", TradingCards.deleteDeckForActor);
     socket.register("deleteToken", TokenHud.deleteToken);
     socket.register("deckShuffledAlert", showDeckShuffledAlert);
     socket.register("passCards", TradingCards.passCards);
@@ -46,8 +46,8 @@ Hooks.once("socketlib.ready", () => {
     // le seul à les rejouer de tour en tour.
     socket.register("createMacroFromCompendium", Fx.createMacroFromCompendium);
     // N'écrit rien : rejoue chez chaque client le signal de fin de
-    // reconstruction des decks, que seul le client reconstructeur connaît.
-    socket.register("deckRebuilt", userId => Hooks.callAll("fq-card-engine.deckRebuilt", userId));
+    // reconstruction des jeux d'un acteur, que seul le client reconstructeur connaît.
+    socket.register("deckRebuilt", actorId => Hooks.callAll("fq-card-engine.deckRebuilt", actorId));
     // Le clignotement de dégâts se joue dans le canvas de CHAQUE client : il ne
     // passe pas par le document du token, qui en persisterait l'opacité basse.
     socket.register("blinkToken", Fx.blinkToken);
@@ -59,15 +59,15 @@ Hooks.once("socketlib.ready", () => {
         // dégâts sur son animation, les autres ne font que regarder.
         ResultWindow.present(report);
     });
-    // La reconstruction des decks crée et détruit des documents `Cards` du
+    // La reconstruction des jeux crée et détruit des documents `Cards` du
     // monde : elle est menée par le MJ, et par lui seul, pour qu'un joueur sans
     // droit de création n'échoue pas à mi-chemin et que deux clients ne se
     // disputent pas la suppression du grimoire.
-    registerDeckRebuildRunner(userId => socket.executeAsGM("updateDeckForUser", userId));
+    registerDeckRebuildRunner(actorId => socket.executeAsGM("updateDeckForActor", actorId));
     // Le signal de fin repart vers TOUS les clients, le reconstructeur compris :
-    // le grimoire du déclencheur de l'advancement s'ouvre dessus et les barres
+    // le grimoire du personnage monté de niveau s'ouvre dessus et les barres
     // de main s'y rafraîchissent, chacun chez lui.
-    registerDeckRebuiltBroadcaster(userId => socket.executeForEveryone("deckRebuilt", userId));
+    registerDeckRebuiltBroadcaster(actorId => socket.executeForEveryone("deckRebuilt", actorId));
     registerResultBroadcaster(report => {
         socket.executeForOthers("showResultWindow",
             {...report, speed: ResultWindow.speed, pauseSpeed: ResultWindow.pauseSpeed});

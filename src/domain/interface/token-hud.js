@@ -1,4 +1,4 @@
-import Constants from "../constants.js";
+import {actorOf} from "../trading/card-stacks.js";
 import WeaponDamage from "../engine/roll/weapon-damage.js";
 import TargetingPredicates from "../engine/shared/targeting-predicates.js";
 import {socket} from "../../hook/integration/socketlib.hook.js";
@@ -42,7 +42,12 @@ export default class TokenHud {
      * @returns {void}
      */
     static addSacrificeButton(column, token) {
-        if (!TargetingPredicates.isLivingMinion(token)) return;
+        // L'invocateur se lit sur l'estampille du sbire, jamais sur le personnage
+        // courant : un joueur qui mène plusieurs personnages doit voir le
+        // sacrifice créditer celui qui a invoqué ce sbire-là.
+        const summoner = TokenHud.summonerOf(token);
+        if (summoner?.isOwner !== true) return;
+        if (!TargetingPredicates.isLivingMinion(token, summoner.id)) return;
         if (column.querySelector("[data-action='minion-sacrificed']")) return;
         column.appendChild(TokenHud.#createHudButton({
             tooltipKey: "FQCARDENGINE.SacrifyMinionButton",
@@ -73,18 +78,30 @@ export default class TokenHud {
                         .scaleToObject(1.5)
                         .play();
                 }
+                const sacrificed = summoner.system.fq.minions.sacrificedMinion
+                    + TokenHud.getSacrificedScore(token.name);
                 ChatMessage.create({
-                    speaker: ChatMessage.getSpeaker({actor: Constants.actorCurrent}),
+                    speaker: ChatMessage.getSpeaker({actor: summoner}),
                     content: `<span>${game.i18n.format("FQCARDENGINE.SacrifyMinionMsg")}, ${game.i18n.format("FQCARDENGINE.SacrificedScoreMinionMsg",
-                        {"sacrifice": Constants.actorCurrent.system.fq.minions.sacrificedMinion + TokenHud.getSacrificedScore(token.name)})}</span>`
+                        {"sacrifice": sacrificed})}</span>`
                 });
-                Constants.actorCurrent.update({
-                    "system.fq.minions.sacrificedMinion":
-                        Constants.actorCurrent.system.fq.minions.sacrificedMinion + TokenHud.getSacrificedScore(token.name)
-                });
+                summoner.update({"system.fq.minions.sacrificedMinion": sacrificed});
                 socket.executeAsGM("deleteToken", token.id);
             }
         }));
+    }
+
+    /**
+     * Le personnage qui a invoqué le sbire porté par un jeton, lu sur
+     * l'estampille posée à l'invocation (`summonerId`).
+     *
+     * @param {object} token - Le jeton (ou son document) à interroger.
+     *
+     * @returns {object|undefined} L'invocateur, ou rien si le jeton n'est pas un sbire estampillé.
+     */
+    static summonerOf(token) {
+        const summonerId = token?.actor?.flags?.[FqCardEngineModule.moduleName]?.summonerId;
+        return summonerId ? actorOf(summonerId) : undefined;
     }
 
     /**

@@ -23,8 +23,7 @@ Hooks.on("renderTokenHUD", (hud, html, _data) => {
         TokenHud.addDamageButtons(colLeft, hud.object);
     }
 
-    // Ajout du bouton de sacrifice si le token est un sbire du personnage
-    if (Constants.actorCurrent) {
-        TokenHud.addSacrificeButton(colLeft, hud.object);
-    }
+    // Ajout du bouton de sacrifice si le token porte un sbire invoqué par un de
+    // vos personnages (`TokenHud.addSacrificeButton` lit l'estampille).
+    TokenHud.addSacrificeButton(colLeft, hud.object);
 });

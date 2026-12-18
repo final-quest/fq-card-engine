@@ -8,20 +8,17 @@ import HandBoard from "./hand-board.js";
 export default {
     /**
      * Ajuste le nombre de barres de main affichées pour correspondre à `value`
-     * (plafonné à `handMax`) : ajoute ou retire des instances `HandBoard`. Un
-     * joueur non-MJ est ramené inconditionnellement à 1 barre (D1-05), quelle
-     * que soit la valeur demandée — couvre notamment le cas où le réglage
-     * `HandCount` (scope client, `config: true`) serait changé par le menu natif
-     * de réglages Foundry plutôt que par les boutons +/- désormais masqués.
+     * (plafonné à `handMax`) : ajoute ou retire des instances `HandBoard`.
+     *
+     * Le multi-barres n'est plus réservé au MJ : un joueur qui possède plusieurs
+     * personnages pourvus d'une main FQ les joue de front, une barre par
+     * personnage, et chacune prélève les ressources du sien.
      *
      * @param {number} value - Le nombre de barres souhaité (nouvelle valeur du réglage).
      *
      * @returns {void}
      */
     updateHandCount: function (value) { // value is the new value of the setting
-        if (!game.user.isGM) {
-            value = 1;
-        }
         if (value > FqCardEngineModule.handMax) {
             value = FqCardEngineModule.handMax;
         }
@@ -65,7 +62,7 @@ export default {
         });
     },
     /**
-     * Recalcule l'indice de barre par joueur pour toutes les barres de main.
+     * Recalcule l'indice de barre par acteur pour toutes les barres de main.
      *
      * @returns {void}
      */

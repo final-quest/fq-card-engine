@@ -1,4 +1,11 @@
 import {beforeEach, vi} from "vitest";
+import ActorContext from "../src/domain/actor-context.js";
+
+// L'id de l'acteur du harnais : celui que les suites posent sur
+// `game.user.character`. Le moteur ne lit plus ce champ — il résout l'acteur
+// courant par son document (`fromUuidSync`) et par la barre de main désignée
+// (`ActorContext.focus`) — mais les suites gardent ce point de pose unique.
+const HARNESS_ACTOR_ID = "userCharacterId";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -157,6 +164,30 @@ globalThis.canvas = {scene: null, tokens: {get: vi.fn()}};
 // ════════════════════════════════════════════════════════════════════════════
 
 beforeEach(() => {
+    // Résolution d'un acteur par uuid : l'acteur du harnais répond pour son id
+    // comme pour celui de la barre désignée, et les suites qui le remplacent sans
+    // lui donner d'id le voient répondre à tout — c'est le seul acteur qu'elles
+    // mettent en scène. `isOwner` est posé d'office : un acteur de test est un
+    // acteur que l'utilisateur possède, condition de tout jeu.
+    // Fonction simple, et non un `vi.fn` : les suites qui appellent
+    // `vi.resetAllMocks()` effaceraient sinon l'implémentation, et plus aucun
+    // acteur ne se résoudrait.
+    globalThis.fromUuidSync = (uuid) => {
+        const id = String(uuid ?? "").split(".").pop();
+        const character = globalThis.game?.user?.character;
+        if (character && (!character.id || character.id === id || id === HARNESS_ACTOR_ID)) {
+            if (character.isOwner === undefined) {
+                character.isOwner = true;
+            }
+            return character;
+        }
+        return globalThis.game?.actors?.get?.(id);
+    };
+
+    // Aucun jeu n'est en cours au départ : l'acteur courant est celui de la barre
+    // de main désignée, comme chez un joueur qui vient de cliquer sa barre.
+    ActorContext.focus(HARNESS_ACTOR_ID);
+
     globalThis.ui = {
         notifications: {
             error: vi.fn(),
@@ -237,8 +268,9 @@ beforeEach(() => {
         modules: new Map(),
         user: {
             character: {
-                _id: "userCharacterId",
-                id: "userCharacterId",
+                _id: HARNESS_ACTOR_ID,
+                id: HARNESS_ACTOR_ID,
+                isOwner: true,
                 update: vi.fn().mockResolvedValue(null),
                 system: {
                     attributes: {},

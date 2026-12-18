@@ -1101,17 +1101,17 @@ export default class CardCondition {
     }
 
     /**
-     * Indique si chaque cible sélectionnée est le personnage d'un joueur (MJ
-     * exclu) disposant d'une main — la garde des cartes qui confient une carte
-     * à un allié : sans main d'arrivée, il n'y a nulle part où la poser.
+     * Indique si chaque cible sélectionnée est un personnage disposant d'une
+     * main FQ — la garde des cartes qui confient une carte à un allié : sans
+     * main d'arrivée, il n'y a nulle part où la poser.
      *
-     * @returns {boolean} True s'il y a au moins une cible et que toutes sont
-     *                    jouées par un joueur ayant une main.
+     * La main se cherche sur l'ACTEUR de la cible, jamais sur un utilisateur qui
+     * l'aurait pour personnage attitré : c'est le personnage qui porte sa main.
+     *
+     * @returns {boolean} True s'il y a au moins une cible et que toutes portent une main.
      */
     static targetsArePlayersWithHand() {
-        return CardCondition.#everyTarget(target => {
-            const owner = game.users?.find(user => !user.isGM && user.character?.id === target?.actor?.id);
-            return !!owner && !!TradingCards.getFirstDeck(owner.id, HAND_TYPE, false);
-        });
+        return CardCondition.#everyTarget(target =>
+            !!TradingCards.getFirstDeck(target?.actor?.id, HAND_TYPE, false));
     }
 }

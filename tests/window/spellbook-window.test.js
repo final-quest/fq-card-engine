@@ -1626,7 +1626,7 @@ describe("SpellbookWindow — panneau d'aperçu au survol prolongé (D3-01, D3-0
     });
 });
 
-describe("SpellbookWindow.openForUser — point d'entrée unique du bouton de barre et de la macro", () => {
+describe("SpellbookWindow.openForActor — point d'entrée unique du bouton de barre et de la macro", () => {
 
     /**
      * Installe `game.cards` avec les jeux de cartes donnés, tels que
@@ -1660,7 +1660,7 @@ describe("SpellbookWindow.openForUser — point d'entrée unique du bouton de ba
     test("ouvre le grimoire avec le deck du même utilisateur", () => {
         const [deck, spellBook] = givenCardStacks("user1", ["DECK", "SPELLBOOK"]);
 
-        const result = SpellbookWindow.openForUser("user1");
+        const result = SpellbookWindow.openForActor("user1");
 
         expect(SpellbookWindow.open).toHaveBeenCalledWith(spellBook, deck);
         expect(result).toBe("opened");
@@ -1669,7 +1669,7 @@ describe("SpellbookWindow.openForUser — point d'entrée unique du bouton de ba
     test("grimoire absent : n'ouvre rien et laisse l'avertissement être publié", () => {
         givenCardStacks("user1", ["DECK"]);
 
-        expect(SpellbookWindow.openForUser("user1")).toBeUndefined();
+        expect(SpellbookWindow.openForActor("user1")).toBeUndefined();
         expect(SpellbookWindow.open).not.toHaveBeenCalled();
         expect(ui.notifications.warn).toHaveBeenCalled();
     });
@@ -1677,14 +1677,14 @@ describe("SpellbookWindow.openForUser — point d'entrée unique du bouton de ba
     test("deck absent : n'ouvre rien", () => {
         givenCardStacks("user1", ["SPELLBOOK"]);
 
-        expect(SpellbookWindow.openForUser("user1")).toBeUndefined();
+        expect(SpellbookWindow.openForActor("user1")).toBeUndefined();
         expect(SpellbookWindow.open).not.toHaveBeenCalled();
     });
 
     test("ne résout jamais les jeux de cartes d'un autre utilisateur", () => {
         givenCardStacks("otherUser", ["DECK", "SPELLBOOK"]);
 
-        expect(SpellbookWindow.openForUser("user1")).toBeUndefined();
+        expect(SpellbookWindow.openForActor("user1")).toBeUndefined();
         expect(SpellbookWindow.open).not.toHaveBeenCalled();
     });
 });

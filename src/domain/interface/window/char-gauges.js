@@ -1,83 +1,117 @@
-import Constants from "../../constants.js";
 import DisplayCard from "../card-svg/display-card.js";
 
 /**
- * Jauges du personnage dans le HUD (PV / action / mana / zèle) et bascule de leur
- * affichage. Extrait de la façade `FqCardEngineModule` ; réassemblé par spread
- * dans `init-engine.js`. Comportement inchangé.
+ * Indique si les jauges sont affichées (réglage client `ShowCharGauges`, actif
+ * par défaut).
+ *
+ * @returns {boolean} True si les jauges doivent être rendues.
+ */
+export function gaugesVisible() {
+    return game.settings.get(FqCardEngineModule.moduleName, "ShowCharGauges") ?? true;
+}
+
+/**
+ * Peint les jauges d'un ACTEUR dans le bloc de jauges d'une barre de main : PV,
+ * action, mana, zèle, avatar, et les pastilles secondaires (critique, esquive,
+ * sacrifice, bonus de portée/dégâts/soin).
+ *
+ * Les éléments sont repérés par `data-cg` et non par un id : chaque barre porte
+ * son propre jeu de jauges, et des ids fixes se marcheraient dessus dès la
+ * seconde barre.
+ *
+ * Sans acteur, ou jauges masquées par le réglage, le bloc entier est caché —
+ * une barre sans personnage n'affiche pas des jauges vides.
+ *
+ * @param {HTMLElement} [root]  - La racine du bloc de jauges (`.fq-hand-gauges`).
+ * @param {object}      [actor] - L'acteur dont montrer les ressources.
+ *
+ * @returns {boolean} True si les jauges sont affichées — le pied de barre qui
+ *   les contient se montre ou s'efface d'après cette réponse.
+ */
+export function renderGauges(root, actor) {
+    if (!root) return false;
+
+    const shown = Boolean(gaugesVisible() && actor);
+    root.style.display = shown ? "flex" : "none";
+    if (!shown) return false;
+
+    const el = (key) => root.querySelector(`[data-cg="${key}"]`);
+
+    const avatar = el("avatar");
+    if (avatar) avatar.src = actor.img ?? "";
+
+    const set = (key, value, max) => {
+        const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+        const fill = el(`${key}-fill`);
+        const val = el(`${key}-val`);
+        if (fill) fill.style.width = pct + "%";
+        if (val) val.textContent = `${value}/${max}`;
+    };
+
+    const hp = actor.system?.attributes?.hp;
+    const action = actor.system?.fq?.action;
+    const mana = actor.system?.fq?.mana;
+    const zeal = actor.system?.fq?.zeal;
+
+    set("hp", hp?.value ?? 0, hp?.max ?? 1);
+    set("action", action?.value ?? 0, action?.max ?? 1);
+    set("mana", mana?.value ?? 0, mana?.max ?? 1);
+    set("zeal", zeal?.value ?? 0, zeal?.max ?? 1);
+
+    // Pastilles secondaires : critique / esquive (toujours) ; sacrifice,
+    // bonus de portée, de dégâts et de soin (seulement si supérieurs à 0).
+    const attributes = actor.system?.fq?.attributes;
+    const bonus = actor.system?.fq?.bonus;
+
+    // Renseigne la valeur d'une pastille, et affiche/masque son conteneur pour les
+    // pastilles conditionnelles. `shown === null` ⇒ toujours affichée.
+    const setChip = (key, value, shown = null) => {
+        const val = el(key);
+        if (val) val.textContent = value;
+        if (shown !== null) {
+            const chip = root.querySelector(`[data-cg-chip="${key}"]`);
+            if (chip) chip.style.display = shown ? "inline-flex" : "none";
+        }
+    };
+
+    setChip("critical", attributes?.critical ?? 0);
+    setChip("evasion", attributes?.evasion ?? 0);
+
+    const sacrifice = actor.system?.fq?.minions?.sacrificedMinion ?? 0;
+    setChip("sacrifice", sacrifice, sacrifice > 0);
+
+    const range = bonus?.range ?? 0;
+    setChip("range", range, range > 0);
+
+    setChip("damage", bonus?.damage, DisplayCard.hasBonusStr(bonus?.damage));
+    setChip("heal", bonus?.heal, DisplayCard.hasBonusStr(bonus?.heal));
+
+    return true;
+}
+
+/**
+ * Jauges de personnage des barres de main et bascule de leur affichage. Extrait
+ * de la façade `FqCardEngineModule` ; réassemblé par spread dans
+ * `init-engine.js`.
  */
 export default {
     /**
-     * Met à jour l'affichage des jauges du personnage (PV, action, mana, zèle) et
-     * son avatar dans le HUD, selon le réglage de visibilité et le personnage courant.
+     * Rafraîchit les jauges de TOUTES les barres de main : chacune peint celles
+     * de son propre acteur.
      *
      * @returns {void}
      */
     updateCharGauges: function () {
-        const character = Constants.actorCurrent;
-        const gauges = document.getElementById("fq-char-gauges");
         const toggle = document.getElementById("fq-char-gauges-toggle");
-        if (!gauges) return;
-
-        const visible = game.settings.get(FqCardEngineModule.moduleName, "ShowCharGauges") ?? true;
-        gauges.style.display = (visible && character) ? "flex" : "none";
-        if (toggle) toggle.style.opacity = visible ? "1" : "0.35";
-
-        if (!character || !visible) return;
-
-        const avatar = document.getElementById("fq-cg-avatar");
-        if (avatar) avatar.src = character.img;
-
-        const set = (id, valId, value, max) => {
-            const pct = max > 0 ? Math.round((value / max) * 100) : 0;
-            const fill = document.getElementById(id);
-            const val = document.getElementById(valId);
-            if (fill) fill.style.width = pct + "%";
-            if (val) val.textContent = `${value}/${max}`;
-        };
-
-        const hp = character.system?.attributes?.hp;
-        const action = character.system?.fq?.action;
-        const mana = character.system?.fq?.mana;
-        const zeal = character.system?.fq?.zeal;
-
-        set("fq-cg-hp", "fq-cg-hp-val", hp?.value ?? 0, hp?.max ?? 1);
-        set("fq-cg-action", "fq-cg-action-val", action?.value ?? 0, action?.max ?? 1);
-        set("fq-cg-mana", "fq-cg-mana-val", mana?.value ?? 0, mana?.max ?? 1);
-        set("fq-cg-zeal", "fq-cg-zeal-val", zeal?.value ?? 0, zeal?.max ?? 1);
-
-        // Pastilles secondaires : critique / esquive (toujours) ; sacrifice,
-        // bonus de portée, de dégâts et de soin (seulement si supérieurs à 0).
-        const attributes = character.system?.fq?.attributes;
-        const bonus = character.system?.fq?.bonus;
-
-        // Renseigne la valeur d'une pastille, et affiche/masque son conteneur pour les
-        // pastilles conditionnelles. `visible === null` ⇒ toujours affichée.
-        const setChip = (valId, chipId, value, visible = null) => {
-            const val = document.getElementById(valId);
-            if (val) val.textContent = value;
-            if (chipId !== null) {
-                const chip = document.getElementById(chipId);
-                if (chip) chip.style.display = visible ? "inline-flex" : "none";
-            }
-        };
-
-        setChip("fq-cg-critical", null, attributes?.critical ?? 0);
-        setChip("fq-cg-evasion", null, attributes?.evasion ?? 0);
-
-        const sacrifice = character.system?.fq?.minions?.sacrificedMinion ?? 0;
-        setChip("fq-cg-sacrifice", "fq-cg-sacrifice-chip", sacrifice, sacrifice > 0);
-
-        const range = bonus?.range ?? 0;
-        setChip("fq-cg-range", "fq-cg-range-chip", range, range > 0);
-
-        setChip("fq-cg-damage", "fq-cg-damage-chip", bonus?.damage, DisplayCard.hasBonusStr(bonus?.damage));
-        setChip("fq-cg-heal", "fq-cg-heal-chip", bonus?.heal, DisplayCard.hasBonusStr(bonus?.heal));
+        if (toggle) toggle.style.opacity = gaugesVisible() ? "1" : "0.35";
+        for (const bar of FqCardEngineModule.handBarList) {
+            bar.renderGauges();
+        }
     },
 
     /**
-     * Bascule la visibilité des jauges du personnage (réglage `ShowCharGauges`)
-     * puis rafraîchit leur affichage.
+     * Bascule la visibilité des jauges (réglage `ShowCharGauges`) puis rafraîchit
+     * leur affichage sur toutes les barres.
      *
      * @returns {void}
      */

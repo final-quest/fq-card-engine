@@ -13,7 +13,8 @@ import CardEffect from "../../engine/shared/card-effect.js";
 import ResourceHandler from "../../engine/shared/resource-handler.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import PreparedCard from "../../engine/prepared-card.js";
-import {PILE_TYPE} from "../../trading/trading-cards.js";
+import {PILE_TYPE, stackActor} from "../../trading/card-stacks.js";
+import ActorContext from "../../actor-context.js";
 
 // Correspondance verdict de ciblage (`ResourceHandler.TARGETING_VERDICT`) → clé du
 // message d'erreur du formulaire de jeu. `OK` n'y figure pas (aucune erreur levée).
@@ -92,12 +93,29 @@ export default {
     async playDialog(currentCards, card) {
         let img = DisplayCard.getImgFromCard(card);
         let name = DisplayCard.getNameFromCard(card);
+
+        // L'ACTEUR de la main, et lui seul : c'est lui qui joue la carte et c'est
+        // de lui que sortiront action, mana, zèle et points de vie — jamais le
+        // personnage attitré de l'utilisateur, qui peut en tenir plusieurs.
+        const character = stackActor(currentCards);
+        if (!character) {
+            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoOwnedCharacter"));
+            return;
+        }
+        if (character.isOwner !== true) {
+            return ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoPermission"));
+        }
+        // Tout ce que le dialogue affiche (jetons d'arme, portées, panneau de
+        // ciblage) parle désormais de CET acteur, y compris ce qui se rafraîchit
+        // après coup au survol ou au ciblage.
+        ActorContext.focus(character.id);
+
         // ── Récupération des cartes navigables (mêmes filtres que la main) ──
         const handCards = [...currentCards.cards].sort(FqCardEngineModule.cardSort); // toutes les cartes de la main courante
         const currentIndex = handCards.findIndex(c => c.id === card.id);
 
         const discards = game.cards.filter(c => (c !== currentCards) && (c.system.fq.type === PILE_TYPE) && c.testUserPermission(game.user, "LIMITED"))
-            .sort((a, b) => Number(b.system.fq.owner === game.user.id) - Number(a.system.fq.owner === game.user.id));
+            .sort((a, b) => Number(b.system.fq.owner === character.id) - Number(a.system.fq.owner === character.id));
 
         if (!discards.length) return ui.notifications.warn("FQCARDENGINE.WarningPileMissingForPlayer", {localize: true});
         if (currentCards.permission !== CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER) {
@@ -118,17 +136,11 @@ export default {
 
         const {hasXVariable, hasYVariable, hasVariables} = CardFqSystem.choiceVariables(firstChoice);
 
-        if (!Constants.actorCurrent) {
-            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoOwnedCharacter"));
-            return;
-        }
-
-        const character = Constants.actorCurrent;
         // Panneau de ciblage
         // (source de vérité unique → « ce qu'on voit = ce qui bloque »). Calculé pour le
         // premier choix au rendu initial ; recalculé en direct par le hook renderDialog
         // (au ciblage/déciblage et au changement de choix).
-        const panel = TargetingView.build(firstChoice, {});
+        const panel = ActorContext.runAsSync(character, () => TargetingView.build(firstChoice, {}));
 
         const charStats = character ? {
             name: character.name,
@@ -193,7 +205,7 @@ export default {
         // réunies hors de son tour. Le verdict porte sur le CHOIX SÉLECTIONNÉ
         // (une carte peut mêler choix réactif et choix ordinaire), d'où le
         // rafraîchissement du libellé au changement de choix (voir renderDialog).
-        const isPrepareMode = (cardContent) => PreparedCard.isOwnTurn() && PreparedCard.isPreparable(cardContent);
+        const isPrepareMode = (cardContent) => PreparedCard.isOwnTurn(character) && PreparedCard.isPreparable(cardContent);
 
         let buttons = {
             ok: {
@@ -237,7 +249,8 @@ export default {
                     label: game.i18n.localize("FQCARDENGINE.DiscardCard"),
                     callback: html => {
                         const {to, fd, cardContent} = this.getCardContent(html[0], cardContents, discards);
-                        PlayCard.discardCard(to, fd, cardContent, card, currentCards);
+                        ActorContext.runAs(character,
+                            () => PlayCard.discardCard(to, fd, cardContent, card, currentCards));
                     }
                 }
             };
@@ -265,7 +278,7 @@ export default {
             // Recalcule le view-model pour le CHOIX SÉLECTIONNÉ (cohérent avec le garde-fou).
             const currentView = () => {
                 const {fd, cardContent} = this.getCardContent(root, cardContents, discards);
-                return TargetingView.build(cardContent, fd);
+                return ActorContext.runAsSync(character, () => TargetingView.build(cardContent, fd));
             };
 
             const updateBar = (view) => {
@@ -292,7 +305,8 @@ export default {
                 const span = box?.querySelector(".fq-card-description");
                 if (!box || !span) return;
                 const {fd} = this.getCardContent(root, cardContents, discards);
-                const description = DisplayCard.getDescriptionFromCard(card, card.face, {xValue: fd.XXX, yValue: fd.YYY});
+                const description = ActorContext.runAsSync(character,
+                    () => DisplayCard.getDescriptionFromCard(card, card.face, {xValue: fd.XXX, yValue: fd.YYY}));
                 span.innerHTML = DisplayCard.wrapEmojiTooltips(description);
                 box.style.fontSize = `${DisplayCard.getDescriptionSizeForCardSvg(description)}px`;
                 DisplayCard.fitDescriptionSize(box);
@@ -346,7 +360,8 @@ export default {
                 root.classList.add("fq-targeting-mode");
                 ui.notifications.info(game.i18n.localize("FQCARDENGINE.TargetingPanelZoneHint"));
                 try {
-                    await ZoneTargeting.placeZoneAndAcquireTargets(cardContent, fd);
+                    await ActorContext.runAs(character,
+                        () => ZoneTargeting.placeZoneAndAcquireTargets(cardContent, fd));
                 } finally {
                     root.classList.remove("fq-targeting-mode");
                     renderPanel();
@@ -360,9 +375,9 @@ export default {
             const acquireIfAutomatic = () => {
                 const {fd, cardContent} = this.getCardContent(root, cardContents, discards);
                 if (cardContent?.targetType === CardFqSystem.TARGET_TYPE_ADJACENT) {
-                    AdjacentTargeting.acquireTargets(cardContent, fd);
+                    ActorContext.runAsSync(character, () => AdjacentTargeting.acquireTargets(cardContent, fd));
                 } else if (CardFqSystem.isCombatTargetType(cardContent?.targetType)) {
-                    CombatTargeting.acquireTargets(cardContent, fd);
+                    ActorContext.runAsSync(character, () => CombatTargeting.acquireTargets(cardContent, fd));
                 } else {
                     return;
                 }
@@ -463,10 +478,12 @@ export default {
 
     /**
      * Valide et déclenche le jeu effectif d'une carte, une fois les données du
-     * formulaire du dialogue (bouton OK) extraites via `getCardContent`. Vérifie le
-     * placement des sbires, recalcule tout le contenu de façon synchrone (bonus de
-     * caractéristiques, variables X/Y, données dérivées), garde le ciblage, publie le
-     * message de chat de choix multiple le cas échéant, puis délègue au moteur.
+     * formulaire du dialogue (bouton OK) extraites via `getCardContent`.
+     *
+     * L'acteur qui joue est celui de la MAIN d'où sort la carte
+     * (`ctx.currentCards`), et il est installé comme acteur courant le temps des
+     * gardes puis de tout le jeu : plusieurs mains peuvent donc être jouées tour
+     * à tour, chacune prélevant les ressources de son propre personnage.
      *
      * @param {Cards}  to  - La pile de défausse cible.
      * @param {object} fd  - Les données du formulaire du dialogue (XXX, YYY, down…).
@@ -477,7 +494,41 @@ export default {
      * @returns {Promise<*>|void} La promesse du transfert de la carte, ou undefined si une garde a levé une erreur.
      */
     playValidatedCard(to, fd, cardContent, ctx) {
-        const {firstChoice, cardContents, hasVariables, initCardContents, currentCards, card} = ctx;
+        const {currentCards} = ctx;
+        // L'acteur de la main joue la carte : gardes et effets parlent de lui.
+        const actor = stackActor(currentCards);
+        // Les gardes sont évaluées SYNCHRONIQUEMENT pour cet acteur : la
+        // `FormError` qu'elles lèvent doit remonter au bouton du dialogue, qui
+        // la présente sans rien jouer ni fermer.
+        ActorContext.runAsSync(actor, () => this.guardValidatedCard(fd, cardContent, ctx));
+        // Le jeu, lui, est asynchrone de bout en bout : le contexte tient
+        // jusqu'à la fin des effets, pas seulement jusqu'au premier `await`.
+        return ActorContext.runAs(actor, () => PlayCard.callBackplayCard(to, fd, cardContent,
+            ctx.hasVariables, ctx.initCardContents, currentCards, ctx.card));
+    },
+
+    /**
+     * Les gardes du jeu d'une carte, évaluées pour l'acteur courant : placement
+     * des sbires, variables X/Y, ciblage (zone posée, anneau adjacent,
+     * combattants, portée), plafond d'invocation. Recalcule au passage tout le
+     * contenu de façon synchrone (bonus de caractéristiques, variables X/Y,
+     * données dérivées) et publie le message de chat du choix multiple.
+     *
+     * Séparée de {@link playValidatedCard} pour que ces gardes — et elles seules —
+     * s'exécutent de façon synchrone sous le contexte d'acteur : la `FormError`
+     * qu'elles lèvent est attendue par l'appelant du bouton, une promesse rejetée
+     * ne serait pas présentée au joueur.
+     *
+     * @param {object} fd          - Les données du formulaire du dialogue (XXX, YYY, down…).
+     * @param {object} cardContent - Le contenu (choix) sélectionné de la carte.
+     * @param {object} ctx         - Le contexte du jeu de la carte (voir `playValidatedCard`).
+     *
+     * @throws {FormError} Si une garde refuse le jeu de la carte.
+     *
+     * @returns {void}
+     */
+    guardValidatedCard(fd, cardContent, ctx) {
+        const {firstChoice, cardContents, hasVariables} = ctx;
 
         const nbSelectedMinionLocations = Minion.getNbMinionLocationSelected(fd);
         const nbValideMinionLocations = Minion.getNbValideMinionLocationSelected(fd);
@@ -577,7 +628,6 @@ export default {
                 content: `<div>${game.i18n.format("FQCARDENGINE.ChatMessageCardEffectChoice", {nameContent: game.i18n.localize(fd.nameContent)})}</div>`
             });
         }
-        return PlayCard.callBackplayCard(to, fd, cardContent, hasVariables, initCardContents, currentCards, card);
     },
 
     /**
@@ -619,11 +669,12 @@ export default {
      * @returns {Promise<void>} La promesse de l'écriture de la préparation.
      */
     prepareValidatedCard(to, fd, cardContent, ctx) {
+        const actor = stackActor(ctx.currentCards);
         // Copie de travail : la garde des bornes recalcule le contenu, ce que la
         // préparation ne doit pas figer — c'est au déclenchement que la carte est
         // résolue, avec les caractéristiques de ce moment-là.
-        this.checkXYForm(ObjectUtils.deepCopy(cardContent), fd);
-        return PreparedCard.prepare(ctx.card, fd, to);
+        ActorContext.runAsSync(actor, () => this.checkXYForm(ObjectUtils.deepCopy(cardContent), fd));
+        return ActorContext.runAs(actor, () => PreparedCard.prepare(ctx.card, fd, to));
     },
 
     /**

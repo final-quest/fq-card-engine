@@ -1,4 +1,3 @@
-import Constants from "../domain/constants.js";
 import HandBoard from "../domain/interface/window/hand-board.js";
 import FqCharacterSheet from "../domain/interface/sheet/actor/fq-character-sheet.js";
 import FqNpcSheet from "../domain/interface/sheet/actor/fq-npc-sheet.js";
@@ -111,20 +110,18 @@ Hooks.on("setup", function () {
     // première carte : chaque carte s'y réfère au lieu d'en porter sa copie.
     DisplayCard.ensureCardDefs();
 
-    foundry.applications.handlebars.renderTemplate("modules/fq-card-engine/src/templates/board/hand-container.hbs", {
-        isGM: game.user.isGM
-    }).then(content => {
+    foundry.applications.handlebars.renderTemplate(
+        "modules/fq-card-engine/src/templates/board/hand-container.hbs", {}
+    ).then(content => {
         content = $(content);
         $("#ui-bottom").append(content);
         CONFIG.FqCardEngine.options.draggable = game.settings.get(FqCardEngineModule.moduleName, "Draggable");
         FqCardEngineModule.setupPosition();
         let count = game.settings.get(FqCardEngineModule.moduleName, "HandCount");
-        count = count ? count : 0;
-        // Clamp inconditionnel (D1-05) : un joueur non-MJ n'a jamais plus d'une
-        // barre au premier chargement, quelle que soit sa valeur mémorisée
-        // (HandCount, scope client, potentiellement > 1 avant cette phase). Le
-        // MJ conserve le multi-barres, plafonné à handMax comme aujourd'hui.
-        count = game.user.isGM ? Math.min(count, FqCardEngineModule.handMax) : 1;
+        count = count ? count : 1;
+        // Le multi-barres vaut pour tout le monde : un joueur peut posséder
+        // plusieurs personnages pourvus d'une main FQ et les jouer de front.
+        count = Math.min(count, FqCardEngineModule.handMax);
         for (let i = 0; i < count; i++) {
             new HandBoard(i);
         }
@@ -213,12 +210,6 @@ Hooks.on("setup", function () {
             FqCardEngineModule.toggleCharGauges();
         });
 
-        Hooks.on("updateActor", (actor) => {
-            if (Constants.actorCurrent?.id === actor.id) {
-                FqCardEngineModule.updateCharGauges();
-            }
-        });
-        Hooks.on("controlToken", () => FqCardEngineModule.updateCharGauges());
 
         const savedScale = game.settings.get(FqCardEngineModule.moduleName, "HandScaleFloat") ?? 1.0;
         const slider = document.getElementById("fq-size-slider");

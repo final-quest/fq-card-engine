@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import {forceDie, installDeterministicRoll, pushDie, resetDiceControl} from "./deterministic-roll.js";
 import {defaultFdFor} from "./fd-table.js";
+import ActorContext from "../../src/domain/actor-context.js";
 import ZoneTargeting from "../../src/domain/interface/targeting/zone-targeting.js";
 import CardSelection from "../../src/domain/interface/window/card-selection.js";
 
@@ -221,6 +222,10 @@ export function mountWorld(overrides = {}) {
         system: fixture.character.system
     };
     character = deepMerge(character, characterOverrides ?? {});
+    // L'utilisateur possède son personnage : c'est la seule condition pour que le
+    // moteur agisse en son nom.
+    character.isOwner = true;
+    character.testUserPermission = (user) => user?.id === HARNESS_USER_ID;
     character.update = vi.fn().mockResolvedValue(null);
     character.deleteEmbeddedDocuments = vi.fn().mockResolvedValue(null);
 
@@ -268,7 +273,9 @@ export function mountWorld(overrides = {}) {
 
     lastDiscardPile = deepMerge({
         id: fixture.discardPile.id,
-        system: {fq: {type: "PILE"}},
+        // Les jeux de cartes appartiennent au PERSONNAGE : c'est son id que porte
+        // `system.fq.owner`, et par lui que le moteur les retrouve.
+        system: {fq: {type: "PILE", owner: character.id}},
         cards: []
     }, discardPileOverrides ?? {});
     lastDiscardPile.testUserPermission = vi.fn(() => true);
@@ -284,10 +291,23 @@ export function mountWorld(overrides = {}) {
     lastPlayerDeck = deepMerge({
         id: "harness-player-deck",
         ownership: {[HARNESS_USER_ID]: 3},
-        system: {fq: {type: "DECK", owner: HARNESS_USER_ID}},
+        system: {fq: {type: "DECK", owner: character.id}},
         cards: [makeHandCard("harness-deck-card", "FQCARDTITLE.HarnessDeckCard")]
     }, deckOverrides ?? {});
     lastPlayerDeck.pass = vi.fn().mockResolvedValue([]);
+
+    // L'utilisateur du monde monté. Il n'est NI connecté (`active`) ni listé dans
+    // `game.users` : la pioche part donc côté MJ, ce qui évite aux suites qui ne
+    // la visent pas d'espionner `socket.executeAsUser`. Les suites qui doivent
+    // désigner qui agit pour un personnage (cartes automatiques, préparées)
+    // appellent `connectHarnessUser`.
+    const harnessUser = {
+        id: HARNESS_USER_ID,
+        character,
+        isGM: false,
+        color: "#ff0000",
+        targets: new Set([target])
+    };
 
     const base = {
         canvas: {scene: {dimensions: {size: fixture.gridSize}, tokens: [myToken, targetToken]}},
@@ -303,19 +323,42 @@ export function mountWorld(overrides = {}) {
         settings: {get: vi.fn(() => undefined), register: vi.fn()},
         packs: {filter: vi.fn(() => []), get: vi.fn(() => ({getDocuments: vi.fn(async () => [])}))},
         userId: HARNESS_USER_ID,
-        user: {
-            id: HARNESS_USER_ID,
-            character,
-            isGM: false,
-            color: "#ff0000",
-            targets: new Set([target])
-        },
+        user: harnessUser,
         combat: combat ?? null,
         cards: [lastPlayerDeck]
     };
 
     globalThis.game = deepMerge(base, gameOverrides);
+    // Foundry résout un acteur par son document : le harnais pose les siens, le
+    // moteur ne connaissant plus de « personnage de l'utilisateur ».
+    // Un monde monté sans personnage reste possible (le lanceur absent de la
+    // scène) : la résolution ne rend alors que la cible.
+    const mounted = globalThis.game.user?.character;
+    globalThis.fromUuidSync = (uuid) => {
+        if (mounted && String(uuid) === `Actor.${mounted.id}`) return mounted;
+        if (String(uuid) === `Actor.${targetActor.id}`) return targetActor;
+        return undefined;
+    };
+    // Le personnage monté est celui pour lequel le moteur agit, comme la barre de
+    // main le désigne en jeu : sans lui, aucune ressource ne serait prélevée.
+    ActorContext.focus(mounted?.id ?? null);
     return globalThis.game;
+}
+
+/**
+ * Déclare l'utilisateur du monde monté comme CONNECTÉ : `game.users` le contient,
+ * et c'est donc à lui d'agir pour son personnage (cartes automatiques, cartes
+ * préparées — cf. `ActorContext.actsLocally`). À appeler après `mountWorld`.
+ *
+ * Hors de cet appel, le monde n'a aucun utilisateur connecté : la pioche part
+ * alors côté MJ, ce qui évite aux suites qui ne la visent pas d'avoir à
+ * espionner `socket.executeAsUser`.
+ *
+ * @returns {void}
+ */
+export function connectHarnessUser() {
+    globalThis.game.user.active = true;
+    globalThis.game.users = [globalThis.game.user];
 }
 
 /**

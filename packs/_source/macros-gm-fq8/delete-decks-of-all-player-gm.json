@@ -1,7 +1,7 @@
 {
   "name": "Delete decks of all player (GM)",
   "type": "script",
-  "command": "game.users.forEach(async user => {\n   await FqCardEngineModule.deleteDeckForUser(user.id);\n})\nui.notifications.info(game.i18n.localize(\"FQCARDENGINE.MacroMsgPlayerDecksDeleted\"));",
+  "command": "// Symétrique de la création : la suppression suit les PERSONNAGES possédés par\n// un joueur, porteurs des jeux de cartes.\nconst actors = game.actors.filter(actor => actor.type === \"character\"\n    && game.users.some(user => !user.isGM && actor.testUserPermission(user, \"OWNER\")));\nfor (const actor of actors) {\n    await FqCardEngineModule.deleteDeckForActor(actor.id);\n}\nui.notifications.info(game.i18n.localize(\"FQCARDENGINE.MacroMsgPlayerDecksDeleted\"));\n",
   "img": "icons/magic/fire/beam-jet-stream-spiral-yellow.webp",
   "author": "SA6JKCaEua1JXSu4",
   "scope": "global",

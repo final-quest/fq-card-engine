@@ -15,7 +15,7 @@ vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({socket: {execute
 
 globalThis.socketlib = {registerModule: vi.fn(() => ({register: vi.fn()}))};
 
-const {playChoice, mountWorld, ensureEngineLoaded} = await import("./play-harness.js");
+const {playChoice, mountWorld, ensureEngineLoaded, connectHarnessUser} = await import("./play-harness.js");
 const {installDeterministicRoll} = await import("./deterministic-roll.js");
 const {default: AutoCard} = await import("../../src/domain/engine/auto-card.js");
 const {default: TradingCards, HAND_TYPE} = await import("../../src/domain/trading/trading-cards.js");
@@ -116,9 +116,20 @@ function mountAutoTurn(handCards, overrides = {}) {
     mountWorld({...combatWorld(), ...overrides});
     installDeterministicRoll();
 
-    const hand = {id: "auto-hand", cards: handCards, pass: vi.fn().mockResolvedValue([])};
+    // La main appartient au PERSONNAGE : c'est elle qui le rend jouable, et le
+    // combattant dont c'est le tour EST ce personnage.
+    connectHarnessUser();
+    const actor = globalThis.game.user.character;
+    const hand = {
+        id: "auto-hand", cards: handCards, pass: vi.fn().mockResolvedValue([]),
+        system: {fq: {type: HAND_TYPE, owner: actor.id}}
+    };
     const pile = {id: "auto-pile"};
-    vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((_userId, type) => type === HAND_TYPE ? hand : pile);
+    globalThis.game.cards = [...globalThis.game.cards, hand];
+    if (globalThis.game.combat?.combatant?.actor?.id === actor.id) {
+        globalThis.game.combat.combatant.actor = actor;
+    }
+    vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((_actorId, type) => type === HAND_TYPE ? hand : pile);
 
     const playSpy = vi.fn().mockResolvedValue(null);
     globalThis.FqCardEngineModule.playValidatedCard = playSpy;

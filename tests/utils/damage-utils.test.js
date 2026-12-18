@@ -305,11 +305,12 @@ describe("Damage", () => {
             const createTokenMock = vi.fn().mockResolvedValue([{id: "tokenId", actorId: "newActorId"}]);
             game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: createTokenMock}};
             game.canvas.scene.tokens = [{actorId: "userCharacterId", x: 10, y: 10}];
-            game.users = {...game.users, get: vi.fn().mockReturnValue({character: {id: "userCharacterId"}})};
             const createCombatantMock = vi.fn().mockResolvedValue();
             game.combat = {createEmbeddedDocuments: createCombatantMock};
 
-            await Damage.createActorFromData({name: "Minion"}, "user1", "right");
+            // Le second argument est l'id de l'ACTEUR invocateur : c'est son jeton
+            // qui donne la case d'apparition.
+            await Damage.createActorFromData({name: "Minion"}, "userCharacterId", "right");
 
             expect(Actor.create).toHaveBeenCalledWith({name: "Minion"});
             expect(createTokenMock).toHaveBeenCalledWith("Token", [expect.objectContaining({
@@ -347,10 +348,9 @@ describe("Damage", () => {
             const createTokenMock = vi.fn().mockResolvedValue([{id: "tokenId2", actorId: "newActorId2"}]);
             game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: createTokenMock}};
             game.canvas.scene.tokens = [{actorId: "userCharacterId", x: 10, y: 10}];
-            game.users = {...game.users, get: vi.fn().mockReturnValue({character: {id: "userCharacterId"}})};
             game.combat = undefined;
 
-            await Damage.createActorFromData({name: "Minion"}, "user1", "left");
+            await Damage.createActorFromData({name: "Minion"}, "userCharacterId", "left");
 
             expect(createTokenMock).toHaveBeenCalled();
         });

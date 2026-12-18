@@ -97,7 +97,7 @@ describe("Minion — invocation d'un fantôme", () => {
         // L'invocateur n'est pas inscrit au combat du bac à sable : aucune
         // initiative n'est déductible, le combattant naîtra sans.
         expect(socket.executeAsGM).toHaveBeenCalledWith("createActorFromData",
-            expect.any(Object), "userId", null, {x: 300, y: 400}, null);
+            expect.any(Object), "casterId", null, {x: 300, y: 400}, null);
 
         const [, actorData] = socket.executeAsGM.mock.calls.at(-1);
         expect(actorData.name).toContain("FQCARDENGINE.GhostName");
@@ -170,7 +170,7 @@ describe("Minion — invocation d'un fantôme", () => {
 
         expect(game.packs.get).not.toHaveBeenCalled();
         expect(socket.executeAsGM).toHaveBeenCalledWith("createActorFromData",
-            expect.any(Object), "userId", null, {x: 300, y: 400}, null);
+            expect.any(Object), "casterId", null, {x: 300, y: 400}, null);
     });
 });
 
@@ -200,7 +200,7 @@ describe("Minion — l'initiative d'une créature invoquée", () => {
         await Minion.createGhostActorData({type: GHOST, data: {}});
 
         expect(socket.executeAsGM).toHaveBeenCalledWith("createActorFromData",
-            expect.any(Object), "userId", null, {x: 300, y: 400}, 9 - Minion.SUMMON_INITIATIVE_STEP);
+            expect.any(Object), "casterId", null, {x: 300, y: 400}, 9 - Minion.SUMMON_INITIATIVE_STEP);
     });
 });
 

@@ -233,10 +233,10 @@ export default class CardEffect {
      *
      * @param {Card} card - La carte jouée.
      *
-     * @returns {Cards|null} Le deck à piocher, ou null si le joueur n'en a pas.
+     * @returns {Cards|null} Le deck à piocher, ou null si l'acteur n'en a pas.
      */
     static drawDeckOf(card) {
-        return card?.source ?? TradingCards.getFirstDeck(game.user.id, DECK_TYPE) ?? null;
+        return card?.source ?? TradingCards.getFirstDeck(Constants.myId, DECK_TYPE) ?? null;
     }
 
     /**
@@ -531,7 +531,7 @@ export default class CardEffect {
      * @returns {Promise<Card[]|null>} Les cartes piochées, ou null si aucune récupération.
      */
     static async retrieveCardFromDeck(spec, playedCard) {
-        const deck = TradingCards.getFirstDeck(game.user.id, DECK_TYPE);
+        const deck = TradingCards.getFirstDeck(Constants.myId, DECK_TYPE);
         if (!deck) {
             return null;
         }
@@ -1197,7 +1197,7 @@ export default class CardEffect {
         }
 
         if (cardContent?.retrieveFromDeck?.trim()) {
-            const deck = TradingCards.getFirstDeck(game.user.id, DECK_TYPE);
+            const deck = TradingCards.getFirstDeck(Constants.myId, DECK_TYPE);
             if (!deck || !CardEffect.#checkDiscardOp("retrieveDeck", cardContent.retrieveFromDeck, deck, card.id)) {
                 return false;
             }

@@ -20,14 +20,10 @@ afterEach(() => {
 describe("trading-cards", () => {
 
     describe("updateUser", () => {
-        it("délègue à TradingCards.updateDeckWhenAssigned(user, changed, userId)", () => {
-            vi.spyOn(TradingCards, "updateDeckWhenAssigned").mockResolvedValue(undefined);
-            const user = {id: "player-1"};
-            const changed = {character: "actor-1"};
-
-            getHook("updateUser")(user, changed, {}, "gm-1");
-
-            expect(TradingCards.updateDeckWhenAssigned).toHaveBeenCalledWith(user, changed, "gm-1");
+        // Les jeux de cartes appartiennent aux personnages : attribuer un
+        // personnage à un utilisateur ne construit plus rien.
+        it("n'est plus écouté : l'attribution d'un personnage ne reconstruit aucun jeu", () => {
+            expect(getHook("updateUser")).toBeUndefined();
         });
     });
 

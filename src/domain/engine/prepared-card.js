@@ -8,6 +8,7 @@ import TradingCards, {HAND_TYPE, PILE_TYPE} from "../trading/trading-cards.js";
 import ObjectUtils from "../../core/utils/object.utils.js";
 import {createStatus} from "../../core/utils/chat.utils.js";
 import {invokePlayPipeline} from "./shared/card-replay.js";
+import ActorContext from "../actor-context.js";
 
 /**
  * Cartes réactives préparées : à son propre tour, un joueur ne peut pas jouer
@@ -22,10 +23,10 @@ import {invokePlayPipeline} from "./shared/card-replay.js";
  * ciblage — afin qu'une carte préparée attende son heure au lieu d'échouer
  * bruyamment à chaque événement de combat.
  *
- * Le jeu s'exécute sur le client du PORTEUR — le pipeline lit le personnage de
- * l'utilisateur courant et ses cibles — et emprunte le chemin commun à toutes
- * les cartes (`playValidatedCard`), appelé via la façade globale pour ne pas
- * fermer le cycle `engine` → `interface`.
+ * Le jeu s'exécute sur le client d'un propriétaire du PORTEUR — le pipeline
+ * pose les cibles de l'utilisateur — et emprunte le chemin commun à toutes les
+ * cartes (`playValidatedCard`), appelé via la façade globale pour ne pas fermer
+ * le cycle `engine` → `interface`.
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class PreparedCard {
@@ -62,14 +63,16 @@ export default class PreparedCard {
     }
 
     /**
-     * Indique si l'utilisateur local est dans la situation où l'on prépare une
-     * carte au lieu de la jouer : un combat est en cours et c'est le tour de son
-     * personnage — le seul moment où une carte réactive est refusée au jeu.
+     * Indique si l'on est dans la situation où un acteur PRÉPARE une carte au
+     * lieu de la jouer : un combat est en cours et c'est son tour — le seul
+     * moment où une carte réactive est refusée au jeu.
      *
-     * @returns {boolean} True si c'est le tour du personnage de l'utilisateur local.
+     * @param {object} [actor=Constants.actorCurrent] - L'acteur considéré.
+     *
+     * @returns {boolean} True si c'est le tour de cet acteur.
      */
-    static isOwnTurn() {
-        return !!game.combat && game.combat.combatant?.actor?.id === Constants.myId;
+    static isOwnTurn(actor = Constants.actorCurrent) {
+        return !!game.combat && !!actor?.id && game.combat.combatant?.actor?.id === actor.id;
     }
 
     /**
@@ -130,27 +133,37 @@ export default class PreparedCard {
     }
 
     /**
-     * Examine les cartes préparées de la main de l'utilisateur local et joue
-     * celles dont les conditions sont réunies. Ne fait RIEN pendant le tour du
-     * personnage de l'utilisateur : une carte réactive ne se déclenche jamais
-     * durant son propre tour, et aucune condition n'y est même évaluée.
+     * Examine les cartes préparées de CHAQUE acteur jouable et joue celles dont
+     * les conditions sont réunies. Ne fait RIEN pour un acteur pendant son
+     * propre tour : une carte réactive ne s'y déclenche jamais, et aucune
+     * condition n'y est même évaluée.
      *
      * @returns {Promise<void>}
      */
     static async triggerPreparedCards() {
-        if (PreparedCard.triggering || !Constants.actorCurrent || !game.combat || PreparedCard.isOwnTurn()) {
-            return;
-        }
-        const hand = TradingCards.getFirstDeck(game.user.id, HAND_TYPE, false);
-        if (!hand) {
+        if (PreparedCard.triggering || !game.combat) {
             return;
         }
         PreparedCard.triggering = true;
         try {
-            for (const card of [...hand.cards]) {
-                if (PreparedCard.isPrepared(card)) {
-                    await PreparedCard.#triggerCard(card, hand);
+            // Chaque acteur jouable est examiné pour lui-même : celui qui tient
+            // plusieurs mains a des cartes armées dans chacune, et une carte
+            // réactive ne se déclenche jamais pendant le tour de SON porteur.
+            for (const actor of ActorContext.playableActors()) {
+                if (!ActorContext.actsLocally(actor) || PreparedCard.isOwnTurn(actor)) {
+                    continue;
                 }
+                const hand = TradingCards.getFirstDeck(actor.id, HAND_TYPE, false);
+                if (!hand) {
+                    continue;
+                }
+                await ActorContext.runAs(actor, async () => {
+                    for (const card of [...hand.cards]) {
+                        if (PreparedCard.isPrepared(card)) {
+                            await PreparedCard.#triggerCard(card, hand);
+                        }
+                    }
+                });
             }
         } finally {
             PreparedCard.triggering = false;
@@ -194,7 +207,7 @@ export default class PreparedCard {
             return;
         }
 
-        const to = game.cards.get(preparation.toId) ?? TradingCards.getFirstDeck(game.user.id, PILE_TYPE, false);
+        const to = game.cards.get(preparation.toId) ?? TradingCards.getFirstDeck(Constants.myId, PILE_TYPE, false);
         if (!to) {
             return;
         }

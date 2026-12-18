@@ -119,22 +119,22 @@ export default class SpellbookWindow extends HandlebarsApplicationMixin(Applicat
     }
 
     /**
-     * Ouvre le grimoire d'un utilisateur, résolu depuis ses jeux de cartes : le
+     * Ouvre le grimoire d'un ACTEUR, résolu depuis ses jeux de cartes : le
      * grimoire ET le deck, car la fenêtre présente les exemplaires distribués
      * dans le deck. Si l'un des deux manque, rien ne s'ouvre —
      * `TradingCards.getFirstDeck` a déjà publié l'avertissement.
      *
-     * Point d'entrée unique de l'ouverture « pour un utilisateur », partagé par
-     * le bouton de la barre de main et par la macro : la résolution du couple
+     * Point d'entrée unique de l'ouverture « pour un personnage », partagé par le
+     * bouton de la barre de main et par la macro : la résolution du couple
      * grimoire/deck ne se recopie pas d'un déclencheur à l'autre.
      *
-     * @param {string} userId - L'id Foundry de l'utilisateur dont ouvrir le grimoire.
+     * @param {string} actorId - L'id Foundry de l'acteur dont ouvrir le grimoire.
      *
      * @returns {SpellbookWindow|undefined} L'instance ouverte, ou rien si le grimoire ou le deck manque.
      */
-    static openForUser(userId) {
-        const deck = TradingCards.getFirstDeck(userId, DECK_TYPE);
-        const spellBook = TradingCards.getFirstDeck(userId, SPELLBOOK_TYPE);
+    static openForActor(actorId) {
+        const deck = TradingCards.getFirstDeck(actorId, DECK_TYPE);
+        const spellBook = TradingCards.getFirstDeck(actorId, SPELLBOOK_TYPE);
         if (!spellBook || !deck) {
             return undefined;
         }

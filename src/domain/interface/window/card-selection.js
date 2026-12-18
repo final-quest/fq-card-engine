@@ -170,22 +170,22 @@ export default class CardSelection {
     }
 
     /**
-     * Résout les piles de destination d'une sélection pour un utilisateur :
+     * Résout les piles de destination d'une sélection pour un ACTEUR :
      * `discard` → sa défausse (PILE) ; `deck` → son deck ET son spellbook.
      * `getFirstDeck` publie l'avertissement localisé si une pile manque.
      *
      * @param {string} destination - `discard` ou `deck`.
-     * @param {string} userId      - L'id de l'utilisateur cible.
+     * @param {string} actorId     - L'id de l'acteur cible.
      *
      * @returns {Cards[]|null} Les piles de destination, ou null si l'une manque.
      */
-    static resolveDestinationStacks(destination, userId) {
+    static resolveDestinationStacks(destination, actorId) {
         if (destination === "discard") {
-            const pile = TradingCards.getFirstDeck(userId, PILE_TYPE);
+            const pile = TradingCards.getFirstDeck(actorId, PILE_TYPE);
             return pile ? [pile] : null;
         }
-        const deck = TradingCards.getFirstDeck(userId, DECK_TYPE);
-        const spellBook = TradingCards.getFirstDeck(userId, SPELLBOOK_TYPE);
+        const deck = TradingCards.getFirstDeck(actorId, DECK_TYPE);
+        const spellBook = TradingCards.getFirstDeck(actorId, SPELLBOOK_TYPE);
         return (deck && spellBook) ? [deck, spellBook] : null;
     }
 
@@ -390,7 +390,7 @@ export default class CardSelection {
         }
         // Piles vérifiées AVANT d'ouvrir le voile : inutile de faire choisir le
         // joueur si la destination manque (getFirstDeck a déjà averti).
-        const stacks = CardSelection.resolveDestinationStacks(destination, game.user.id);
+        const stacks = CardSelection.resolveDestinationStacks(destination, Constants.myId);
         if (!stacks) {
             return null;
         }
@@ -503,7 +503,7 @@ export default class CardSelection {
 
         let excludedNames = null;
         if (cardContent.chooseCardsExcludeDeck) {
-            const deck = TradingCards.getFirstDeck(game.user.id, DECK_TYPE);
+            const deck = TradingCards.getFirstDeck(Constants.myId, DECK_TYPE);
             if (!deck) {
                 return null;
             }
@@ -585,7 +585,7 @@ export default class CardSelection {
      * @returns {Promise<void>}
      */
     static async playGeneratedCards(cards, hand) {
-        const to = TradingCards.getFirstDeck(game.user.id, PILE_TYPE);
+        const to = TradingCards.getFirstDeck(Constants.myId, PILE_TYPE);
         for (const card of cards) {
             const initCardContents = card.system.fq.choices;
             const cardContents = ObjectUtils.deepCopy(initCardContents);

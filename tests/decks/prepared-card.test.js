@@ -14,7 +14,7 @@ vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({socket: {execute
 
 globalThis.socketlib = {registerModule: vi.fn(() => ({register: vi.fn()}))};
 
-const {mountWorld, ensureEngineLoaded} = await import("./play-harness.js");
+const {mountWorld, ensureEngineLoaded, connectHarnessUser} = await import("./play-harness.js");
 const {installDeterministicRoll} = await import("./deterministic-roll.js");
 const {default: PreparedCard} = await import("../../src/domain/engine/prepared-card.js");
 const {PREPARED_FLAG} = await import("../../src/domain/constants.js");
@@ -115,9 +115,17 @@ function mountPreparedTurn(handCards, overrides = {}) {
     mountWorld({...otherTurnWorld(), ...overrides});
     installDeterministicRoll();
 
-    const hand = {id: "prepared-hand", cards: handCards, pass: vi.fn().mockResolvedValue([])};
+    // La main appartient au PERSONNAGE : c'est elle qui le rend jouable, donc
+    // candidat au déclenchement de ses cartes armées.
+    connectHarnessUser();
+    const actor = globalThis.game.user.character;
+    const hand = {
+        id: "prepared-hand", cards: handCards, pass: vi.fn().mockResolvedValue([]),
+        system: {fq: {type: HAND_TYPE, owner: actor.id}}
+    };
     const pile = {id: worldFixture.discardPile.id};
-    vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((_userId, type) => type === HAND_TYPE ? hand : pile);
+    globalThis.game.cards = [...globalThis.game.cards, hand];
+    vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((_actorId, type) => type === HAND_TYPE ? hand : pile);
     globalThis.game.cards.get = vi.fn(id => id === pile.id ? pile : undefined);
 
     const playSpy = vi.fn().mockResolvedValue(null);

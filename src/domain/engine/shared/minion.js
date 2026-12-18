@@ -139,7 +139,7 @@ export default class Minion {
             Minion.applyStatOverrides(actorData, minion);
             Minion.stampSummoner(actorData, minion);
 
-            await socket.executeAsGM("createActorFromData", actorData, game.userId, location, position,
+            await socket.executeAsGM("createActorFromData", actorData, Constants.myId, location, position,
                 Minion.summonedInitiative(Constants.myId));
         }
     }
@@ -308,7 +308,7 @@ export default class Minion {
             ghostOfActorId: sourceActor.id ?? null
         });
 
-        await socket.executeAsGM("createActorFromData", actorData, game.userId, null,
+        await socket.executeAsGM("createActorFromData", actorData, Constants.myId, null,
             {x: tokenDocument.x, y: tokenDocument.y}, Minion.summonedInitiative(Constants.myId));
     }
 

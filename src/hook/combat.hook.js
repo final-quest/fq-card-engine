@@ -76,7 +76,6 @@ Hooks.on("combatTurnChange", async function (combat, prior, _current) {
             }
         }
         const actor = combat.combatant?.actor;
-        const user = game.users.find(user => user.character?.id === actor?.id);
         if (combat.previous.round !== 0 && actor?.system?.fq.bonus.dot) {
             // Formule typée : chaque élément passe par les résistances de l'acteur.
             const dot = await Damage.damageOverTime(actor);
@@ -88,14 +87,19 @@ Hooks.on("combatTurnChange", async function (combat, prior, _current) {
         // sauvegarde, la dissipation d'un sbire ou la sortie d'un PNJ. Le moteur ne
         // fait que constater que ce tour ne lui appartient pas.
         const turnConsumed = deathSaveSkipsTurn(actor);
-        if (!turnConsumed && combat.previous.round !== 0 && user) { // C'est le tour d'un joueur !
-            CombatTurn.resetSacrificedMinion(combatants);
-            // Un utilisateur ne devrait avoir qu'une main, une pile et un deck (FQ)
-            const deck = TradingCards.getFirstDeck(user?.id, DECK_TYPE);
-            const hand = TradingCards.getFirstDeck(user?.id, HAND_TYPE);
+        if (!turnConsumed && combat.previous.round !== 0 && actor) {
+            // Un personnage ne porte qu'une main, une pile et un deck (FQ) : c'est
+            // leur existence, et non un utilisateur attitré, qui dit que ce tour
+            // est celui d'un personnage joué aux cartes.
+            const deck = TradingCards.getFirstDeck(actor.id, DECK_TYPE, false);
+            const hand = TradingCards.getFirstDeck(actor.id, HAND_TYPE, false);
 
-            if (deck && hand && actor.system.fq.cards?.pick) {
-                await CombatTurn.drawWithRecall(user, actor, hand, deck, actor.system.fq.cards.pick);
+            if (deck && hand) {
+                CombatTurn.resetSacrificedMinion(combatants);
+                if (actor.system.fq.cards?.pick) {
+                    await CombatTurn.drawWithRecall(CombatTurn.drawingUserFor(actor), actor, hand, deck,
+                        actor.system.fq.cards.pick);
+                }
             }
         }
         await CombatTurn.deleteExpiredEffects(combat.combatant?.actor);

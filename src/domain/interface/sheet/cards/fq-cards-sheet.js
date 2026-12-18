@@ -1,11 +1,12 @@
 import {isGeneratedCard} from "../../../constants.js";
 import TradingCards, {DECK_TYPE, SPELLBOOK_TYPE} from "../../../trading/trading-cards.js";
+import {stackActor} from "../../../trading/card-stacks.js";
 import DisplayCard from "../../card-svg/display-card.js";
 
 /**
  * Feuille de configuration d'un jeu de cartes (deck / spellbook) FQ.
  * Étend `CardDeckConfig` en ajoutant un onglet « cards » personnalisé, des actions
- * FQ (suppression sans confirmation, déplacement d'une carte vers le deck du joueur)
+ * FQ (suppression sans confirmation, déplacement d'une carte vers le deck du personnage)
  * et un rafraîchissement automatique lorsqu'une carte du deck concerné change.
  *
  * @extends foundry.applications.sheets.CardDeckConfig
@@ -55,7 +56,8 @@ export default class FqCardsSheet extends foundry.applications.sheets.CardDeckCo
 
     /**
      * Enrichit le contexte de la partie « cards » : détermine si le deck affiché
-     * est le deck ou le grimoire (spellbook) du joueur courant, marque les
+     * est le deck ou le grimoire (spellbook) d'un personnage que l'utilisateur
+     * possède, marque les
      * cartes du grimoire déjà présentes en nombre maximal dans le deck
      * (`isMaxReached`), et signale les cartes générées (`isGenerated`, flag
      * `generated` — copies recyclées dans le deck, détruites en fin de combat).
@@ -70,15 +72,20 @@ export default class FqCardsSheet extends foundry.applications.sheets.CardDeckCo
     async _preparePartContext(partId, context, options) {
         const partContext = await super._preparePartContext(partId, context, options);
         if (partId === "cards") {
-            partContext.isYourDeck = (partContext?.document.system?.fq?.type === DECK_TYPE && partContext?.document.system?.fq?.owner === game.user.id);
-            partContext.isYourSpellbook = (partContext?.document.system?.fq?.type === SPELLBOOK_TYPE && partContext?.document.system?.fq?.owner === game.user.id);
+            // « Le vôtre » se juge sur l'ACTEUR propriétaire du jeu : un
+            // utilisateur peut en posséder plusieurs, chacun avec son deck et son
+            // grimoire.
+            const owner = stackActor(partContext?.document);
+            const isMine = owner?.isOwner === true;
+            partContext.isYourDeck = isMine && partContext?.document.system?.fq?.type === DECK_TYPE;
+            partContext.isYourSpellbook = isMine && partContext?.document.system?.fq?.type === SPELLBOOK_TYPE;
 
             for (const cardCtx of partContext.cards ?? []) {
                 cardCtx.isGenerated = isGeneratedCard(cardCtx);
             }
 
             if (partContext.isYourSpellbook) {
-                const deck = TradingCards.getFirstDeck(game.user.id, DECK_TYPE, false);
+                const deck = TradingCards.getFirstDeck(owner.id, DECK_TYPE, false);
                 for (const cardCtx of partContext.cards) {
                     const maxSameCard = cardCtx.system?.fq?.maxSameCard;
                     cardCtx.isMaxReached = deck && Number.isFinite(maxSameCard)
@@ -136,7 +143,8 @@ export default class FqCardsSheet extends foundry.applications.sheets.CardDeckCo
 
         const li = target.closest("[data-card-id]");
         const card = this.document.cards.get(li?.dataset.cardId);
-        let deck = TradingCards.getFirstDeck(game.user.id, DECK_TYPE, false);
+        // Le deck visé est celui du MÊME personnage que le grimoire affiché.
+        let deck = TradingCards.getFirstDeck(this.document.system?.fq?.owner, DECK_TYPE, false);
         if (!card ||! deck) return;
 
         target.classList.add("locked"); // verrou temporaire, distinct de "disabled"
@@ -203,7 +211,7 @@ export default class FqCardsSheet extends foundry.applications.sheets.CardDeckCo
      * @param {Card} card
      */
     #onDeckCardChange(card) {
-        const deck = TradingCards.getFirstDeck(game.user.id, DECK_TYPE, false);
+        const deck = TradingCards.getFirstDeck(this.document.system?.fq?.owner, DECK_TYPE, false);
         if (deck && card.parent?.id === deck.id) {
             this.render();
         }

@@ -366,9 +366,9 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
 });
 
 /**
- * Identifiants utilisateur en attente d'ouverture automatique du grimoire
+ * Identifiants d'ACTEUR en attente d'ouverture automatique du grimoire
  * (LEVEL-04, D4-04) : un `Set`, jamais un scalaire, pour que deux advancements
- * entrelacés de deux utilisateurs différents n'effacent jamais l'attente l'un
+ * entrelacés sur deux personnages différents n'effacent jamais l'attente l'un
  * de l'autre. Armé par le hook système d'avancement de dnd5e ci-dessous — un
  * hook système local au SEUL client qui a fait tourner l'`AdvancementManager`
  * jusqu'au bout, contrairement aux hooks de document CRUD (`updateItem`…)
@@ -384,19 +384,19 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
 const pendingSpellbookOpens = new Set();
 
 Hooks.on("dnd5e.advancementManagerComplete", (manager) => {
-    const user = game.users.find(u => u.character?.id === manager.actor?.id);
-    if (!user?.id) return;
-    pendingSpellbookOpens.add(user.id);
+    const actorId = manager.actor?.id;
+    if (!actorId) return;
+    pendingSpellbookOpens.add(actorId);
 });
 
-Hooks.on("fq-card-engine.deckRebuilt", (userId) => {
-    if (!pendingSpellbookOpens.has(userId)) return;
-    pendingSpellbookOpens.delete(userId);
+Hooks.on("fq-card-engine.deckRebuilt", (actorId) => {
+    if (!pendingSpellbookOpens.has(actorId)) return;
+    pendingSpellbookOpens.delete(actorId);
 
     // Sans avertissement : une reconstruction interrompue en a déjà émis un,
     // le joueur en recevrait un second pour la même cause.
-    const spellBook = TradingCards.getFirstDeck(userId, SPELLBOOK_TYPE, false);
-    const deck = TradingCards.getFirstDeck(userId, DECK_TYPE, false);
+    const spellBook = TradingCards.getFirstDeck(actorId, SPELLBOOK_TYPE, false);
+    const deck = TradingCards.getFirstDeck(actorId, DECK_TYPE, false);
     if (spellBook && deck) {
         SpellbookWindow.open(spellBook, deck);
     }

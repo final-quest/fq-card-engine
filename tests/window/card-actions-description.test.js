@@ -1,6 +1,10 @@
 import {beforeEach, describe, expect, test, vi} from "vitest";
 import {makeCard, makeChoice} from "../factories.js";
-import {PILE_TYPE} from "../../src/domain/trading/trading-cards.js";
+import {HAND_TYPE, PILE_TYPE} from "../../src/domain/trading/trading-cards.js";
+
+// Le personnage porteur de la main : le dialogue prélève sur l'ACTEUR qu'elle
+// désigne, jamais sur un personnage attitré d'utilisateur.
+const ACTOR_ID = "actor-1";
 
 // ─── Mocks des feuilles Foundry (couplées à dnd5e / DOM, hors périmètre ici) ──
 // Couture identique à tests/window/play-dialog.test.js : vi.mock est hissé PAR
@@ -99,6 +103,8 @@ function makeHand(cards, overrides = {}) {
     return {
         id: "hand-1",
         permission: CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER,
+        // La main désigne son porteur : c'est sur lui que tout le dialogue porte.
+        system: {fq: {type: HAND_TYPE, owner: ACTOR_ID}},
         cards: new Set(cards),
         ...overrides
     };
@@ -159,6 +165,8 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
             cards: [currentCards, pile],
             user: {
                 character: {
+                    id: ACTOR_ID,
+                    isOwner: true,
                     name: "Test Character",
                     img: "character.png",
                     items: [],

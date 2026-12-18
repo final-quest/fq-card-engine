@@ -25,6 +25,12 @@
 
     /* Hauteur fixe du panel (cartes + overflow) */
     --fq-panel-h: calc(var(--fq-card-h) * var(--fq-scale) + var(--fq-overflow) + 12px);
+
+    /* Échelle du pied de barre (nom et statistiques de l'acteur). Elle suit le
+       curseur de taille, mais de loin : de 0.6 à 2.6 pour les cartes, le pied ne
+       va que de 0.9 à 1.4 — les statistiques grossissent avec la main sans jamais
+       lui disputer la place. */
+    --fq-stat-scale: calc(0.75 + 0.25 * var(--fq-scale));
 }
 
 /* ── Fix WebRTC ── */

@@ -1,13 +1,19 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import HandBoard from "../../src/domain/interface/window/hand-board.js";
-import TradingCards from "../../src/domain/trading/trading-cards.js";
+import ActorContext from "../../src/domain/actor-context.js";
+import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
 
 /**
  * Couvre la logique pure de `HandBoard` testable sans DOM/jQuery (voir
  * `<execution_conventions>` des plans 01-01/02-01) : la construction des
- * données de gabarit (`buildTemplateData`), la garde en profondeur de
- * `chooseUserDialog()` (seule action du bouton d'engrenage MJ depuis D2-01),
- * la résolution paresseuse de `update()` (joueur ET MJ) et `restore()`.
+ * données de gabarit (`buildTemplateData`), la garde de `chooseActorDialog()`
+ * (seule action du bouton d'engrenage), la résolution paresseuse de `update()`
+ * et `restore()`.
+ *
+ * Les jeux de cartes appartiennent aux ACTEURS : une barre tient un personnage
+ * (`currentActor`), et sa main se résout par `system.fq.owner`. Les suites
+ * posent donc les acteurs du monde (`fromUuidSync`) et leurs mains
+ * (`game.cards`), jamais un utilisateur porteur de personnage.
  *
  * `HandBoard` n'est JAMAIS instanciée dans ce fichier (`new HandBoard(...)`
  * manipule du jQuery réel absent des mocks de `tests/setup.js`) — seules des
@@ -16,57 +22,97 @@ import TradingCards from "../../src/domain/trading/trading-cards.js";
 
 let previousPlayerLimitCardsRight;
 
+/**
+ * Déclare les acteurs du monde : `fromUuidSync` les résout par leur id, comme
+ * le fait Foundry.
+ *
+ * @param {object[]} actors - Les acteurs à poser.
+ *
+ * @returns {void}
+ */
+function givenActors(actors) {
+    globalThis.fromUuidSync = (uuid) => actors.find(a => `Actor.${a.id}` === String(uuid));
+}
+
+/**
+ * Construit une main FQ appartenant à un acteur.
+ *
+ * @param {string} actorId - L'id de l'acteur porteur.
+ * @param {string} [id]    - L'id de la main.
+ *
+ * @returns {object} Le jeu de cartes.
+ */
+function makeHand(actorId, id = "hand-" + actorId) {
+    return {id, _id: id, system: {fq: {type: HAND_TYPE, owner: actorId}}};
+}
+
 beforeEach(() => {
     previousPlayerLimitCardsRight = CONFIG.FqCardEngine.options.playerLimitCardsRight;
+    ActorContext.focus(null);
 });
 
 afterEach(() => {
     CONFIG.FqCardEngine.options.playerLimitCardsRight = previousPlayerLimitCardsRight;
+    ActorContext.focus(null);
 });
 
 describe("buildTemplateData", () => {
-    it("renvoie isGM: true quand l'utilisateur courant est MJ", () => {
-        game.user.isGM = true;
+    it("n'expose plus isGM : l'engrenage de choix du personnage est ouvert à tous", () => {
+        game.user.isGM = false;
 
         const data = HandBoard.buildTemplateData(0);
 
-        expect(data.isGM).toBe(true);
+        expect(data).toEqual({id: 0, manualActions: expect.any(Boolean)});
     });
 
-    it("distingue isGM de manualActions pour un joueur sous le réglage par défaut", () => {
+    it("renvoie manualActions: true pour un joueur sous le réglage par défaut", () => {
         game.user.isGM = false;
         CONFIG.FqCardEngine.options.playerLimitCardsRight = false;
 
-        const data = HandBoard.buildTemplateData(0);
-
-        expect(data.isGM).toBe(false);
-        expect(data.manualActions).toBe(true);
+        expect(HandBoard.buildTemplateData(0).manualActions).toBe(true);
     });
 
     it("renvoie manualActions: false pour un joueur sous droits restreints", () => {
         game.user.isGM = false;
         CONFIG.FqCardEngine.options.playerLimitCardsRight = true;
 
-        const data = HandBoard.buildTemplateData(0);
+        expect(HandBoard.buildTemplateData(0).manualActions).toBe(false);
+    });
 
-        expect(data.manualActions).toBe(false);
+    it("rend les actions manuelles au MJ malgré les droits restreints", () => {
+        game.user.isGM = true;
+        CONFIG.FqCardEngine.options.playerLimitCardsRight = true;
+
+        expect(HandBoard.buildTemplateData(0).manualActions).toBe(true);
     });
 });
 
-describe("chooseUserDialog", () => {
-    it("court-circuite avant tout accès à DialogV2 quand l'utilisateur courant n'est pas MJ (D2-12)", async () => {
-        game.user.isGM = false;
+describe("chooseActorDialog", () => {
+    it("avertit et n'ouvre rien quand l'utilisateur n'a aucun personnage jouable", async () => {
+        game.cards = [];
+        const warnSpy = vi.spyOn(ui.notifications, "warn");
 
-        await expect(HandBoard.prototype.chooseUserDialog.call({})).resolves.toBeUndefined();
+        await expect(HandBoard.prototype.chooseActorDialog.call({})).resolves.toBeUndefined();
+
+        expect(warnSpy).toHaveBeenCalledWith("FQCARDENGINE.WarningNoPlayableActor");
     });
 });
 
-describe("update — résolution paresseuse de la main (BAR-01, BAR-03, D1-06)", () => {
-    let getFirstDeckSpy;
+describe("selectableActors — les personnages possédés pourvus d'une main", () => {
+    it("ne retient que les acteurs possédés portant une main FQ", () => {
+        const mine = {id: "mine", isOwner: true};
+        const foreign = {id: "foreign", isOwner: false};
+        givenActors([mine, foreign]);
+        game.cards = [makeHand("mine"), makeHand("foreign")];
+
+        expect(HandBoard.selectableActors()).toEqual([mine]);
+    });
+});
+
+describe("update — résolution paresseuse de la main par l'ACTEUR de la barre", () => {
     let warnSpy;
 
     beforeEach(() => {
-        getFirstDeckSpy = vi.spyOn(TradingCards, "getFirstDeck");
         warnSpy = vi.spyOn(ui.notifications, "warn");
     });
 
@@ -74,163 +120,175 @@ describe("update — résolution paresseuse de la main (BAR-01, BAR-03, D1-06)",
         vi.restoreAllMocks();
     });
 
-    it("résout la main du joueur COURANT, jamais un identifiant de barre ni de flag", () => {
-        game.user.isGM = false;
-        const hand = {id: "hand-a"};
-        getFirstDeckSpy.mockReturnValue(hand);
-        const bar = {id: 3, currentUser: {_id: "un-autre"}};
+    it("résout la main de l'acteur de la barre, jamais celle d'un autre personnage", () => {
+        const mine = {id: "mine", isOwner: true};
+        givenActors([mine, {id: "other", isOwner: true}]);
+        const hand = makeHand("mine");
+        game.cards = [makeHand("other"), hand];
+        const bar = {id: 3, currentActor: mine};
 
         HandBoard.prototype.update.call(bar);
 
-        expect(getFirstDeckSpy).toHaveBeenCalledWith(game.user.id, "HAND", false);
         expect(bar.currentCards).toBe(hand);
     });
 
-    it("coupe l'avertissement : une main absente reste silencieuse", () => {
-        game.user.isGM = false;
-        getFirstDeckSpy.mockReturnValue(undefined);
+    it("sans acteur : ne résout aucune main et reste silencieuse", () => {
+        givenActors([]);
+        game.cards = [makeHand("someone")];
+        const bar = {id: 0};
 
-        HandBoard.prototype.update.call({id: 0});
+        HandBoard.prototype.update.call(bar);
 
-        expect(getFirstDeckSpy.mock.calls[0][2]).toBe(false);
+        expect(bar.currentCards).toBeUndefined();
         expect(warnSpy).not.toHaveBeenCalled();
     });
 
-    it("une main créée après coup est prise en compte au rendu suivant, sans rechargement", () => {
-        game.user.isGM = false;
-        const bar = {id: 0};
+    it("un acteur disparu du monde libère la barre plutôt que de garder sa main", () => {
+        givenActors([]);
+        game.cards = [makeHand("parti")];
+        const bar = {id: 0, currentActor: {id: "parti"}, currentCards: makeHand("parti")};
 
-        getFirstDeckSpy.mockReturnValue(undefined);
+        HandBoard.prototype.update.call(bar);
+
+        expect(bar.currentActor).toBeUndefined();
+        expect(bar.currentCards).toBeUndefined();
+    });
+
+    it("une main créée après coup est prise en compte au rendu suivant, sans rechargement", () => {
+        const mine = {id: "mine", isOwner: true};
+        givenActors([mine]);
+        game.cards = [];
+        const bar = {id: 0, currentActor: mine};
+
         HandBoard.prototype.update.call(bar);
         expect(bar.currentCards).toBeUndefined();
 
-        const hand = {id: "hand-cree-apres"};
-        getFirstDeckSpy.mockReturnValue(hand);
+        const hand = makeHand("mine", "hand-cree-apres");
+        game.cards = [hand];
         HandBoard.prototype.update.call(bar);
 
         expect(bar.currentCards).toBe(hand);
-    });
-
-    it("ne résout jamais via l'id du joueur courant pour un MJ, même avec une main déjà affichée", () => {
-        game.user.isGM = true;
-        const bar = {id: 0, currentCards: {id: "main-affichee"}};
-
-        HandBoard.prototype.update.call(bar);
-
-        expect(getFirstDeckSpy).not.toHaveBeenCalled();
     });
 
     it("une barre retirée ne résout plus rien", () => {
-        game.user.isGM = false;
-        const bar = {id: 0, _removed: true};
+        const mine = {id: "mine", isOwner: true};
+        givenActors([mine]);
+        game.cards = [makeHand("mine")];
+        const bar = {id: 0, currentActor: mine, _removed: true};
 
         HandBoard.prototype.update.call(bar);
 
-        expect(getFirstDeckSpy).not.toHaveBeenCalled();
-    });
-});
-
-describe("update — résolution paresseuse de la main côté MJ (BAR-04, D2-02)", () => {
-    let getFirstDeckSpy;
-
-    beforeEach(() => {
-        getFirstDeckSpy = vi.spyOn(TradingCards, "getFirstDeck");
-    });
-
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
-    it("sans joueur suivi : ne résout rien, la barre reste silencieusement vide (D2-04)", () => {
-        game.user.isGM = true;
-        const bar = {id: 0};
-
-        HandBoard.prototype.update.call(bar);
-
-        expect(getFirstDeckSpy).not.toHaveBeenCalled();
-        expect(bar.currentCards).toBeUndefined();
-    });
-
-    it("avec un joueur suivi : résout sa main via l'id du joueur suivi, jamais celui du MJ", () => {
-        game.user.isGM = true;
-        const hand = {id: "hand-du-joueur-suivi"};
-        getFirstDeckSpy.mockReturnValue(hand);
-        const bar = {id: 0, currentUser: {id: "user-x"}};
-
-        HandBoard.prototype.update.call(bar);
-
-        expect(getFirstDeckSpy).toHaveBeenCalledWith("user-x", "HAND", false);
-        expect(bar.currentCards).toBe(hand);
-    });
-
-    it("sans joueur suivi, sur une main résiduelle : efface l'ancienne main plutôt que de la conserver", () => {
-        game.user.isGM = true;
-        const bar = {id: 0, currentCards: {id: "ancienne-main-du-joueur-disparu"}};
-
-        HandBoard.prototype.update.call(bar);
-
-        expect(getFirstDeckSpy).not.toHaveBeenCalled();
         expect(bar.currentCards).toBeUndefined();
     });
 });
 
-describe("setUserID — un joueur suivi introuvable vide l'utilisateur courant", () => {
-    afterEach(() => {
-        vi.restoreAllMocks();
+describe("setActorID — un personnage introuvable vide l'acteur de la barre", () => {
+    it("id introuvable : vide currentActor plutôt que de conserver l'ancien personnage", () => {
+        givenActors([]);
+        const bar = {currentActor: {id: "personnage-disparu"}};
+
+        HandBoard.prototype.setActorID.call(bar, "id-introuvable");
+
+        expect(bar.currentActor).toBeUndefined();
     });
 
-    it("id introuvable : vide currentUser plutôt que de conserver l'ancien joueur suivi", () => {
-        vi.spyOn(game.users, "get").mockReturnValue(undefined);
-        const bar = {currentUser: {id: "joueur-disparu"}};
+    it("id trouvé : currentActor reçoit l'acteur du monde", () => {
+        const actor = {id: "actor-trouve", isOwner: true};
+        givenActors([actor]);
+        const bar = {currentActor: undefined};
 
-        HandBoard.prototype.setUserID.call(bar, "id-introuvable");
+        HandBoard.prototype.setActorID.call(bar, "actor-trouve");
 
-        expect(bar.currentUser).toBeUndefined();
-    });
-
-    it("id trouvé : currentUser reçoit l'utilisateur renvoyé", () => {
-        const user = {id: "user-trouve"};
-        vi.spyOn(game.users, "get").mockReturnValue(user);
-        const bar = {currentUser: undefined};
-
-        HandBoard.prototype.setUserID.call(bar, "user-trouve");
-
-        expect(bar.currentUser).toBe(user);
+        expect(bar.currentActor).toBe(actor);
     });
 });
 
-describe("restore — un joueur ne relit jamais ses flags de barre (D1-03)", () => {
+describe("restore — l'acteur de la barre vient des flags, du jouable unique, ou de rien", () => {
     afterEach(() => {
         vi.restoreAllMocks();
     });
 
-    it("pour un joueur : rafraîchit sans toucher aux flags mémorisés", () => {
-        game.user.isGM = false;
+    it("restaure l'acteur mémorisé et le désigne pour les affichages hors jeu", () => {
+        const mine = {id: "mine", isOwner: true};
+        givenActors([mine]);
+        game.cards = [makeHand("mine")];
         const bar = {
-            setUserID: vi.fn(),
-            getStoredUserID: vi.fn(),
+            id: 0,
+            setActorID: HandBoard.prototype.setActorID,
+            getStoredActorID: vi.fn(() => "mine"),
             update: vi.fn()
         };
 
         HandBoard.prototype.restore.call(bar);
 
-        expect(bar.getStoredUserID).not.toHaveBeenCalled();
-        expect(bar.setUserID).not.toHaveBeenCalled();
+        expect(bar.currentActor).toBe(mine);
+        expect(ActorContext.focusedId).toBe("mine");
         expect(bar.update).toHaveBeenCalledTimes(1);
     });
 
-    it("pour le MJ : restaure le joueur suivi depuis UserID-*, sans plus jamais lire CardsID-* (D2-03)", () => {
-        game.user.isGM = true;
+    it("abandonne un acteur mémorisé devenu injouable (main perdue, droits perdus)", () => {
+        const mine = {id: "mine", isOwner: true};
+        givenActors([mine]);
+        game.cards = []; // plus aucune main : l'acteur n'est plus jouable
         const bar = {
-            setUserID: vi.fn(),
-            getStoredUserID: vi.fn(() => "user-1"),
+            id: 0,
+            setActorID: HandBoard.prototype.setActorID,
+            getStoredActorID: vi.fn(() => "mine"),
             update: vi.fn()
         };
 
         HandBoard.prototype.restore.call(bar);
 
-        expect(bar.setUserID).toHaveBeenCalledWith("user-1");
-        expect(bar.update).toHaveBeenCalledTimes(1);
+        expect(bar.currentActor).toBeUndefined();
+    });
+
+    it("sans acteur mémorisé : adopte l'unique personnage jouable", () => {
+        const mine = {id: "mine", isOwner: true};
+        givenActors([mine]);
+        game.cards = [makeHand("mine")];
+        const bar = {
+            id: 0,
+            setActorID: HandBoard.prototype.setActorID,
+            getStoredActorID: vi.fn(() => undefined),
+            update: vi.fn()
+        };
+
+        HandBoard.prototype.restore.call(bar);
+
+        expect(bar.currentActor).toBe(mine);
+    });
+
+    it("plusieurs personnages jouables : n'en choisit aucun, le choix revient à la barre", () => {
+        const first = {id: "first", isOwner: true};
+        const second = {id: "second", isOwner: true};
+        givenActors([first, second]);
+        game.cards = [makeHand("first"), makeHand("second")];
+        const bar = {
+            id: 0,
+            setActorID: HandBoard.prototype.setActorID,
+            getStoredActorID: vi.fn(() => undefined),
+            update: vi.fn()
+        };
+
+        HandBoard.prototype.restore.call(bar);
+
+        expect(bar.currentActor).toBeUndefined();
+        expect(ActorContext.focusedId).toBeNull();
+    });
+});
+
+describe("mémorisation de l'acteur dans les flags de l'utilisateur", () => {
+    it("persiste et relit l'id sous une clé propre à la barre", () => {
+        game.user.setFlag = vi.fn();
+        game.user.getFlag = vi.fn(() => "mine");
+        globalThis.FqCardEngineModule = {...globalThis.FqCardEngineModule, moduleName: "fq-card-engine"};
+
+        HandBoard.prototype.storeActorID.call({id: 2}, "mine");
+        const stored = HandBoard.prototype.getStoredActorID.call({id: 2});
+
+        expect(game.user.setFlag).toHaveBeenCalledWith("fq-card-engine", "ActorID-2", "mine");
+        expect(game.user.getFlag).toHaveBeenCalledWith("fq-card-engine", "ActorID-2");
+        expect(stored).toBe("mine");
     });
 });
 
@@ -240,15 +298,15 @@ describe("update — garde de rendu (WR-02)", () => {
     });
 
     it("sans DOM prêt : résout quand même la main, mais ne rend pas", () => {
-        game.user.isGM = false;
-        const hand = {id: "hand-a"};
-        const spy = vi.spyOn(TradingCards, "getFirstDeck").mockReturnValue(hand);
+        const mine = {id: "mine", isOwner: true};
+        givenActors([mine]);
+        const hand = makeHand("mine");
+        game.cards = [hand];
         const renderCards = vi.fn();
-        const bar = {id: 0, renderCards};
+        const bar = {id: 0, currentActor: mine, renderCards};
 
         HandBoard.prototype.update.call(bar);
 
-        expect(spy).toHaveBeenCalled();
         expect(bar.currentCards).toBe(hand);
         expect(renderCards).not.toHaveBeenCalled();
     });

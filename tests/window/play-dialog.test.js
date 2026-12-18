@@ -1,6 +1,10 @@
 import {beforeEach, describe, expect, test, vi} from "vitest";
 import {makeCard, makeChoice} from "../factories.js";
-import {PILE_TYPE} from "../../src/domain/trading/trading-cards.js";
+import {HAND_TYPE, PILE_TYPE} from "../../src/domain/trading/trading-cards.js";
+
+// L'id du personnage porteur de la main : `playDialog` prélève sur l'ACTEUR
+// désigné par `system.fq.owner` de la main, jamais sur un personnage attitré.
+const ACTOR_ID = "actor-1";
 
 // ─── Mocks des feuilles Foundry (couplées à dnd5e / DOM, hors périmètre ici) ──
 // Couture identique à 07-01/07-02 (tests/decks/play-harness.js REQUIRED_MOCKS) :
@@ -112,6 +116,7 @@ function makeHand(cards, overrides = {}) {
     return {
         id: "hand-1",
         permission: CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER,
+        system: {fq: {type: HAND_TYPE, owner: ACTOR_ID}},
         cards: new Set(cards),
         ...overrides
     };
@@ -126,6 +131,8 @@ function makeHand(cards, overrides = {}) {
  */
 function makeCharacter(overrides = {}) {
     return {
+        id: ACTOR_ID,
+        isOwner: true,
         name: "Test Character",
         img: "character.png",
         system: {
@@ -271,7 +278,7 @@ describe("playDialog", () => {
             // que le filtre l'exclut bien via `c !== currentCards`, pas seulement
             // via son type réel (HAND).
             currentCards = makeHand([card], {
-                system: {fq: {type: PILE_TYPE}},
+                system: {fq: {type: PILE_TYPE, owner: ACTOR_ID}},
                 testUserPermission: vi.fn(() => true)
             });
             globalThis.game.cards = [currentCards, pile, pileNoPermission, deckNotPile];
@@ -456,7 +463,8 @@ describe("playDialog", () => {
     });
 
     describe("préparation d'une carte réactive", () => {
-        const MY_ACTOR_ID = "my-actor";
+        // Le porteur de la main : c'est son tour qui arme une carte réactive.
+        const MY_ACTOR_ID = ACTOR_ID;
 
         /**
          * Place le combat sur le tour du personnage de l'utilisateur — le seul

@@ -47,13 +47,18 @@ const GM_ID = "gm-user-id";
  * champs `system.fq`/`system.attributes` consommés par combat.hook.js
  * (action/zeal/bonus.dot/cards, attributes.exhaustion/hp). `actor.update`
  * est un vi.fn espionnable.
+ *
+ * `owner` désigne l'utilisateur propriétaire du personnage : c'est lui que la
+ * pioche fait agir, les jeux de cartes appartenant au personnage et non à un
+ * utilisateur attitré. Sans propriétaire, la pioche revient au MJ.
  */
-function makeCombatant({actorId = "actor-1", fq = {}, attributes = {}, effects} = {}) {
+function makeCombatant({actorId = "actor-1", fq = {}, attributes = {}, effects, owner} = {}) {
     const actor = {
         id: actorId,
         _id: actorId,
         name: actorId,
         update: vi.fn().mockResolvedValue(undefined),
+        testUserPermission: (user) => !!owner && user?.id === owner,
         system: {
             fq: {
                 action: {value: 0, max: 5},
@@ -83,6 +88,11 @@ beforeEach(() => {
     // respectivement par drawInnateCards/drawHand/combatTurnChange) : on le
     // remplace par un tableau (les méthodes natives suffisent) auquel on
     // attache `.activeGM`, comme le fait la vraie Collection Foundry.
+    // Les espions posés par un test ne doivent pas survivre au suivant : la
+    // pioche de début de tour ne dépend plus d'un utilisateur attitré, un
+    // `getFirstDeck` resté en place ferait piocher les porteurs de dégâts par
+    // tour.
+    vi.restoreAllMocks();
     game.userId = GM_ID;
     game.users = Object.assign([], {activeGM: {id: GM_ID}});
 
@@ -277,7 +287,8 @@ describe("hook/combat.hook.js", () => {
 
     describe("userConnected -> CombatTurn.drawInnateCards", () => {
         it("passe uniquement les cartes innées non piochées de chaque utilisateur, de son deck vers sa main", () => {
-            game.users = Object.assign([{id: "user-1"}], {activeGM: {id: GM_ID}});
+            // Les cartes innées se distribuent aux PERSONNAGES pourvus d'une main.
+            globalThis.fromUuidSync = () => ({id: "innate-actor"});
 
             const baseUndrawn1 = makeCard({id: "base-1", system: {fq: {isInnate: true}}, drawn: false});
             const baseUndrawn2 = makeCard({id: "base-2", system: {fq: {isInnate: true}}, drawn: false});
@@ -285,9 +296,11 @@ describe("hook/combat.hook.js", () => {
             const nonBase = makeCard({id: "other-1", system: {fq: {isInnate: false}}, drawn: false});
 
             const deck = makeDeck(DECK_TYPE, {cards: [baseUndrawn1, baseUndrawn2, baseDrawn, nonBase]});
-            const hand = makeDeck(HAND_TYPE);
+            const hand = makeDeck(HAND_TYPE, {system: {fq: {type: HAND_TYPE, owner: "innate-actor"}}});
+            game.cards = [deck, hand];
 
-            vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((userId, typeFq) => {
+            vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((actorId, typeFq) => {
+                if (actorId !== "innate-actor") return undefined;
                 if (typeFq === DECK_TYPE) return deck;
                 if (typeFq === HAND_TYPE) return hand;
                 return undefined;
@@ -300,6 +313,7 @@ describe("hook/combat.hook.js", () => {
 
         it("garde MJ : activeGM null -> avertit et n'effectue aucune opération partagée", () => {
             game.users = Object.assign([{id: "user-1"}], {activeGM: null});
+            globalThis.fromUuidSync = () => ({id: "innate-actor"});
             const deck = makeDeck(DECK_TYPE, {cards: [makeCard({id: "base-1", system: {fq: {isInnate: true}}, drawn: false})]});
             const hand = makeDeck(HAND_TYPE);
             vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((userId, typeFq) =>
@@ -384,26 +398,26 @@ describe("hook/combat.hook.js", () => {
 
         it("premier round : resetAction + resetZeal + drawHand + resetSacrificedMinion", async () => {
             const activeCombatant = makeCombatant({
-                actorId: "active-actor",
+                actorId: "active-actor", owner: "active-user",
                 fq: {action: {value: 0, max: 6}, zeal: {value: 0, max: 8, init: 3}, cards: {hand: 4, pick: 1}}
             });
             const inactiveCombatant = makeCombatant({
-                actorId: "inactive-actor",
+                actorId: "inactive-actor", owner: "inactive-user",
                 fq: {action: {value: 0, max: 6}, zeal: {value: 0, max: 8, init: 1}, cards: {hand: 2, pick: 1}}
             });
 
             game.users = Object.assign([
-                {id: "active-user", character: {id: "active-actor"}, active: true},
-                {id: "inactive-user", character: {id: "inactive-actor"}, active: false}
+                {id: "active-user", active: true},
+                {id: "inactive-user", active: false}
             ], {activeGM: {id: GM_ID}});
 
             const activeDeck = {id: "deck-active"};
             const activeHand = {id: "hand-active"};
             const inactiveDeck = {id: "deck-inactive"};
             const inactiveHand = {id: "hand-inactive"};
-            vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((userId, typeFq) => {
-                if (userId === "active-user") return typeFq === DECK_TYPE ? activeDeck : activeHand;
-                if (userId === "inactive-user") return typeFq === DECK_TYPE ? inactiveDeck : inactiveHand;
+            vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((actorId, typeFq) => {
+                if (actorId === "active-actor") return typeFq === DECK_TYPE ? activeDeck : activeHand;
+                if (actorId === "inactive-actor") return typeFq === DECK_TYPE ? inactiveDeck : inactiveHand;
                 return undefined;
             });
 
@@ -440,22 +454,22 @@ describe("hook/combat.hook.js", () => {
                 api: {deathSave: {skipsTurn: actor => Number(actor?.system?.attributes?.hp?.value) <= 0}}
             }]]);
             const deboutCombatant = makeCombatant({
-                actorId: "debout-actor",
+                actorId: "debout-actor", owner: "debout-user",
                 fq: {action: {value: 0, max: 6}, zeal: {value: 0, max: 8, init: 3}, cards: {hand: 4, pick: 1}}
             });
             const aTerreCombatant = makeCombatant({
-                actorId: "a-terre-actor",
+                actorId: "a-terre-actor", owner: "a-terre-user",
                 fq: {action: {value: 0, max: 6}, zeal: {value: 0, max: 8, init: 1}, cards: {hand: 4, pick: 1}},
                 attributes: {exhaustion: 0, hp: {value: 0, max: 12}}
             });
 
             game.users = Object.assign([
-                {id: "debout-user", character: {id: "debout-actor"}, active: true},
-                {id: "a-terre-user", character: {id: "a-terre-actor"}, active: true}
+                {id: "debout-user", active: true},
+                {id: "a-terre-user", active: true}
             ], {activeGM: {id: GM_ID}});
 
-            vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((userId, typeFq) => (
-                {id: `${typeFq === DECK_TYPE ? "deck" : "hand"}-${userId}`}
+            vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((actorId, typeFq) => (
+                {id: `${typeFq === DECK_TYPE ? "deck" : "hand"}-${actorId}`}
             ));
 
             const combat = {
@@ -469,7 +483,7 @@ describe("hook/combat.hook.js", () => {
             await getHook("combatTurnChange")(combat, {}, {});
 
             expect(socket.executeAsUser)
-                .toHaveBeenCalledWith("drawCard", "debout-user", "hand-debout-user", "deck-debout-user", 4);
+                .toHaveBeenCalledWith("drawCard", "debout-user", "hand-debout-actor", "deck-debout-actor", 4);
             expect(socket.executeAsUser).toHaveBeenCalledTimes(1);
         });
 
@@ -559,12 +573,12 @@ describe("hook/combat.hook.js", () => {
 
         it("tour d'un joueur, deck suffisant : drawPick pioche pickScore cartes", async () => {
             const combatant = makeCombatant({
-                actorId: "player-actor",
+                actorId: "player-actor", owner: "player-user",
                 fq: {cards: {hand: 2, pick: 2}},
                 attributes: {exhaustion: 0, hp: {value: 10, max: 10}}
             });
             game.users = Object.assign([
-                {id: "player-user", character: {id: "player-actor"}, active: true}
+                {id: "player-user", active: true}
             ], {activeGM: {id: GM_ID}});
 
             const deck = {id: "deck-1", availableCards: [{}, {}, {}, {}, {}]}; // 5 cartes dispo > pick(2)
@@ -591,12 +605,12 @@ describe("hook/combat.hook.js", () => {
 
         it("tour d'un joueur, deck insuffisant (mais non vide) : pioche le reste sans épuisement, message d'alerte, défausse rappelée dans le deck", async () => {
             const combatant = makeCombatant({
-                actorId: "player-actor",
+                actorId: "player-actor", owner: "player-user",
                 fq: {cards: {hand: 2, pick: 3}},
                 attributes: {exhaustion: 0, hp: {value: 10, max: 10}}
             });
             game.users = Object.assign([
-                {id: "player-user", character: {id: "player-actor"}, active: true}
+                {id: "player-user", active: true}
             ], {activeGM: {id: GM_ID}});
 
             const deck = {id: "deck-1", availableCards: [{id: "r1"}]}; // 1 carte dispo <= pick(3), mais > 0
@@ -639,12 +653,12 @@ describe("hook/combat.hook.js", () => {
 
         it("tour d'un joueur, deck vide, recyclage partiel : pioche plafonnée aux cartes recyclées", async () => {
             const combatant = makeCombatant({
-                actorId: "player-actor",
+                actorId: "player-actor", owner: "player-user",
                 fq: {cards: {hand: 2, pick: 3}},
                 attributes: {exhaustion: 0, hp: {value: 10, max: 10}}
             });
             game.users = Object.assign([
-                {id: "player-user", character: {id: "player-actor"}, active: true}
+                {id: "player-user", active: true}
             ], {activeGM: {id: GM_ID}});
 
             const deck = {id: "deck-1", availableCards: []}; // deck vide
@@ -682,12 +696,12 @@ describe("hook/combat.hook.js", () => {
 
         it("tour d'un joueur, deck vide et rien à recycler : aucune pioche, aucun épuisement", async () => {
             const combatant = makeCombatant({
-                actorId: "player-actor",
+                actorId: "player-actor", owner: "player-user",
                 fq: {cards: {hand: 2, pick: 3}},
                 attributes: {exhaustion: 0, hp: {value: 10, max: 10}}
             });
             game.users = Object.assign([
-                {id: "player-user", character: {id: "player-actor"}, active: true}
+                {id: "player-user", active: true}
             ], {activeGM: {id: GM_ID}});
 
             const deck = {id: "deck-1", availableCards: []}; // deck vide, défausses vides
@@ -722,12 +736,12 @@ describe("hook/combat.hook.js", () => {
             // reste le seul moyen d'atteindre la branche pickScore<=0 de drawPick via
             // combatTurnChange (0 est filtré par cette même garde).
             const combatant = makeCombatant({
-                actorId: "player-actor",
+                actorId: "player-actor", owner: "player-user",
                 fq: {cards: {hand: 2, pick: -1}},
                 attributes: {exhaustion: 0, hp: {value: 10, max: 10}}
             });
             game.users = Object.assign([
-                {id: "player-user", character: {id: "player-actor"}, active: true}
+                {id: "player-user", active: true}
             ], {activeGM: {id: GM_ID}});
 
             const deck = {id: "deck-1", availableCards: [{}, {}]};

@@ -2,11 +2,12 @@ import Constants, {isGeneratedCard} from "../constants.js";
 import {MAX_CLASS_LEVEL} from "../classes.js";
 import {sampleItems} from "../../core/utils/random.utils.js";
 import PackUtils from "../../core/utils/pack.utils.js";
+import {actorOf, DECK_TYPE, findStack, HAND_TYPE, PILE_TYPE, SPELLBOOK_TYPE} from "./card-stacks.js";
 
-export const DECK_TYPE = "DECK";
-export const HAND_TYPE = "HAND";
-export const PILE_TYPE = "PILE";
-export const SPELLBOOK_TYPE = "SPELLBOOK";
+// Les types FQ de jeux de cartes vivent dans `card-stacks.js`, sans dépendance :
+// le contexte d'acteur en a besoin sans pouvoir importer ce module-ci. Ils sont
+// réexportés ici, où tout le module a pris l'habitude de les lire.
+export {DECK_TYPE, HAND_TYPE, PILE_TYPE, SPELLBOOK_TYPE} from "./card-stacks.js";
 
 /**
  * Nom du deck de compendium portant les cartes neutres, communes à toutes les
@@ -27,9 +28,9 @@ export const NEUTRAL_PATTERN_DECK_NAME = "Neutral Base";
 export const STARTING_CARD_LEVEL = 1;
 
 /**
- * Exécutant de la reconstruction des decks d'un utilisateur, ou null tant
- * qu'aucun n'est enregistré (tests, ou moteur chargé sans socket) : la
- * reconstruction se fait alors sur le client local.
+ * Exécutant de la reconstruction des jeux d'un acteur, ou null tant qu'aucun
+ * n'est enregistré (tests, ou moteur chargé sans socket) : la reconstruction se
+ * fait alors sur le client local.
  *
  * @type {?function(string): Promise<void>}
  */
@@ -44,7 +45,7 @@ let rebuildRunner = null;
 let rebuiltBroadcaster = null;
 
 /**
- * Enregistre l'exécutant de la reconstruction des decks d'un utilisateur.
+ * Enregistre l'exécutant de la reconstruction des jeux d'un acteur.
  *
  * La reconstruction détruit et recrée des documents `Cards` du monde : un
  * joueur n'a pas le droit d'en créer (permission `CARDS_CREATE`), et deux
@@ -54,7 +55,7 @@ let rebuiltBroadcaster = null;
  * le hook qui possède le socket qui vient s'annoncer ici : le moteur continue
  * de n'en rien savoir.
  *
- * @param {function(string): Promise<void>} fn - L'exécutant, appelé avec l'id de l'utilisateur à reconstruire.
+ * @param {function(string): Promise<void>} fn - L'exécutant, appelé avec l'id de l'acteur à reconstruire.
  *
  * @returns {void}
  */
@@ -71,7 +72,7 @@ export function registerDeckRebuildRunner(fn) {
  * rafraîchissent (cf. `domain/interface/window/hand-board.js`), chacun chez
  * lui.
  *
- * @param {function(string): void} fn - Le diffuseur, appelé avec l'id de l'utilisateur reconstruit.
+ * @param {function(string): void} fn - Le diffuseur, appelé avec l'id de l'acteur reconstruit.
  *
  * @returns {void}
  */
@@ -82,14 +83,32 @@ export function registerDeckRebuiltBroadcaster(fn) {
 export default class TradingCards {
 
     /**
-     * Fonctions debounce indexées par userId.
-     * Garantit qu'un seul appel à deleteDeckForUser/createDeckForUser est effectué
-     * par utilisateur dans une fenêtre de 300 ms, même si updateItem est déclenché
-     * plusieurs fois simultanément (cas du multi-classe).
+     * Fonctions debounce indexées par id d'ACTEUR.
+     * Garantit qu'une seule reconstruction est menée par acteur dans une fenêtre
+     * de 300 ms, même si updateItem est déclenché plusieurs fois simultanément
+     * (cas du multi-classe).
      *
      * @type {Object<string, function>}
      */
-    static debouncedUpdateDeckByUser = {};
+    static debouncedUpdateDeckByActor = {};
+
+    /**
+     * Les droits d'un jeu de cartes FQ : ceux de l'ACTEUR auquel il appartient,
+     * recopiés tels quels.
+     *
+     * Un jeu n'est plus attribué à un utilisateur mais à un personnage : tous
+     * ceux qui possèdent le personnage jouent sa main, et eux seuls. Recopier
+     * l'`ownership` de l'acteur — y compris ses niveaux intermédiaires — fait
+     * que les droits sur les cartes suivent exactement les droits sur la fiche,
+     * sans seconde règle à tenir à jour.
+     *
+     * @param {object} [actor] - L'acteur propriétaire du jeu.
+     *
+     * @returns {object} Les droits à poser sur le document `Cards`.
+     */
+    static stackOwnership(actor) {
+        return {default: 0, ...(actor?.ownership ?? {})};
+    }
 
     /**
      * Vérifie si les cartes à créer peuvent être ajoutées au deck cible,
@@ -126,9 +145,9 @@ export default class TradingCards {
      *
      * Une classe FQ sans parent (item du répertoire du monde) n'a par construction aucun
      * porteur : elle est refusée, avec un warning, plutôt que de faire lever une erreur
-     * au hook appelant. Un personnage attitré d'aucun utilisateur est en revanche
-     * accepté : la reconstruction du deck, faute de cible, est reportée au moment où le
-     * personnage est attribué à un utilisateur (cf. {@link TradingCards.updateDeckWhenAssigned}).
+     * au hook appelant. Tout personnage porteur est en revanche accepté : les jeux
+     * appartiennent au personnage, pas à un utilisateur, et aucune attribution n'est
+     * donc attendue.
      *
      * @param {ItemData} document               - Le document item concerné par l'advancement.
      * @param {object}   [options]              - Les options du Hook appelant.
@@ -143,7 +162,7 @@ export default class TradingCards {
      */
     static checkIfCanUpdateClasses(document, options) {
         if (options?.isAdvancement && Constants.isFQClasses(document) && !document.parent?.id) {
-            ui.notifications.warn("FQCARDENGINE.NoUserForActor", {localize: true});
+            ui.notifications.warn("FQCARDENGINE.NoActorForClass", {localize: true});
             return false;
         }
         return true;
@@ -183,22 +202,22 @@ export default class TradingCards {
     }
 
     /**
-     * Gère la mise à jour du deck d'un utilisateur lors d'un changement de niveau (advancement).
+     * Gère la mise à jour des jeux d'un personnage lors d'un changement de niveau (advancement).
      *
      * Foundry déclenche `updateItem` autant de fois qu'il y a de classes sur le personnage
-     * lors d'un advancement. Pour éviter de recréer le deck N fois, un debounce par userId
-     * est maintenu dans `debouncedUpdateDeckByUser` : seul le dernier événement dans la
-     * fenêtre de 300 ms déclenche effectivement le delete + create.
-     * Plusieurs utilisateurs sont gérés indépendamment grâce au Map.
+     * lors d'un advancement. Pour éviter de recréer les jeux N fois, un debounce par id
+     * d'acteur est maintenu dans `debouncedUpdateDeckByActor` : seul le dernier événement
+     * dans la fenêtre de 300 ms déclenche effectivement le delete + create.
+     * Plusieurs personnages sont gérés indépendamment grâce au Map.
      * Les hooks CRUD de document étant rejoués sur CHAQUE client connecté, seul celui qui
      * a réellement fait la modification programme la reconstruction : deux clients qui la
      * mèneraient de front se disputeraient la suppression du grimoire (cf.
      * {@link registerDeckRebuildRunner}). La reconstruction elle-même part ensuite chez le
      * MJ, seul habilité à créer des documents `Cards`.
      * Une fois le rebuild réellement résolu, émet chez tous les clients un hook custom
-     * portant l'id de l'utilisateur : c'est l'unique signal fiable de fin de reconstruction
+     * portant l'id de l'ACTEUR : c'est l'unique signal fiable de fin de reconstruction
      * (D4-07), consommé par `src/hook/integration/dnd5e.hook.js` pour ouvrir automatiquement
-     * le grimoire du déclencheur d'un advancement (LEVEL-04) sans jamais l'ouvrir avant que
+     * le grimoire du personnage monté de niveau (LEVEL-04) sans jamais l'ouvrir avant que
      * les nouvelles cartes ne soient réellement en place.
      *
      * @example
@@ -220,93 +239,64 @@ export default class TradingCards {
         if (!options.isAdvancement || !Constants.isFQClasses(document)) return;
         if (userId !== game.user?.id) return;
 
-        const user = game.users.find(u => u.character?.id === options.parent?.id);
-        if (!user?.id) return;
+        const actorId = options.parent?.id ?? document.parent?.id;
+        if (!actorId) return;
 
-        if (!TradingCards.debouncedUpdateDeckByUser[user.id]) {
-            TradingCards.debouncedUpdateDeckByUser[user.id] = foundry.utils.debounce(async (targetUserId) => {
+        if (!TradingCards.debouncedUpdateDeckByActor[actorId]) {
+            TradingCards.debouncedUpdateDeckByActor[actorId] = foundry.utils.debounce(async (targetActorId) => {
                 // Le signal part dans tous les cas, échec compris : les
                 // consommateurs qui attendent la fin de la reconstruction
                 // resteraient sinon armés indéfiniment, sans jamais rien
                 // recevoir ni pouvoir se désarmer.
                 try {
-                    await TradingCards.rebuildDeckForUser(targetUserId);
+                    await TradingCards.rebuildDeckForActor(targetActorId);
                 } catch (err) {
                     ui.notifications.error(err.message);
                 } finally {
-                    TradingCards.signalDeckRebuilt(targetUserId);
+                    TradingCards.signalDeckRebuilt(targetActorId);
                 }
             }, 300);
         }
 
-        TradingCards.debouncedUpdateDeckByUser[user.id](user.id);
+        TradingCards.debouncedUpdateDeckByActor[actorId](actorId);
     }
 
     /**
-     * Reconstruit les decks d'un utilisateur par l'exécutant enregistré — le MJ
+     * Reconstruit les jeux d'un acteur par l'exécutant enregistré — le MJ
      * (cf. {@link registerDeckRebuildRunner}) — ou localement à défaut
      * d'exécutant.
      *
-     * @param {string} userId - L'id de l'utilisateur dont les decks sont reconstruits.
+     * @param {string} actorId - L'id de l'acteur dont les jeux sont reconstruits.
      *
      * @returns {Promise<void>}
      */
-    static async rebuildDeckForUser(userId) {
+    static async rebuildDeckForActor(actorId) {
         if (rebuildRunner) {
-            return await rebuildRunner(userId);
+            return await rebuildRunner(actorId);
         }
-        return await TradingCards.updateDeckForUser(userId);
+        return await TradingCards.updateDeckForActor(actorId);
     }
 
     /**
-     * Émet le signal de fin de reconstruction des decks d'un utilisateur : chez
-     * tous les clients si un diffuseur est enregistré (cf.
+     * Émet le signal de fin de reconstruction des jeux d'un acteur : chez tous
+     * les clients si un diffuseur est enregistré (cf.
      * {@link registerDeckRebuiltBroadcaster}), localement à défaut.
      *
-     * @param {string} userId - L'id de l'utilisateur dont les decks viennent d'être reconstruits.
+     * @param {string} actorId - L'id de l'acteur dont les jeux viennent d'être reconstruits.
      *
      * @returns {void}
      */
-    static signalDeckRebuilt(userId) {
+    static signalDeckRebuilt(actorId) {
         if (rebuiltBroadcaster) {
-            rebuiltBroadcaster(userId);
+            rebuiltBroadcaster(actorId);
             return;
         }
-        Hooks.callAll("fq-card-engine.deckRebuilt", userId);
+        Hooks.callAll("fq-card-engine.deckRebuilt", actorId);
     }
 
     /**
-     * Reconstruit le deck d'un utilisateur quand on lui attribue un personnage portant
-     * une classe FQ. Complète {@link TradingCards.checkIfCanUpdateClasses}, qui laisse
-     * monter de niveau un personnage attitré d'aucun utilisateur : son deck, sans cible
-     * jusque-là, n'a pas pu être construit. `updateUser` se déclenchant sur tous les
-     * clients, seul celui à l'origine de l'attribution reconstruit.
-     *
-     * @example
-     * Hooks.on("updateUser", (user, changed, _options, userId) => {
-     *     TradingCards.updateDeckWhenAssigned(user, changed, userId);
-     * });
-     *
-     * @param {User}   user    - L'utilisateur mis à jour.
-     * @param {object} changed - Le delta de la mise à jour.
-     * @param {string} userId  - L'id de l'utilisateur à l'origine de la mise à jour.
-     *
-     * @returns {Promise<void>}
-     */
-    static async updateDeckWhenAssigned(user, changed, userId) {
-        if (userId !== game.user?.id || !changed?.character || !user?.character) return;
-        if (Constants.userFQClasses(user).length === 0) return;
-
-        try {
-            await TradingCards.updateDeckForUser(user.id);
-        } catch (err) {
-            ui.notifications.error(err.message);
-        }
-    }
-
-    /**
-     * Met à jour l'ensemble des decks (Deck, Hand, Pile, et éventuellement Spellbook)
-     * pour un utilisateur donné, à partir des compendiums FQ.
+     * Met à jour l'ensemble des jeux (Deck, Hand, Pile, et éventuellement Spellbook)
+     * d'un ACTEUR donné, à partir des compendiums FQ.
      * Les cartes de classe se débloquent au niveau de leur classe ; les cartes du deck
      * neutre (cf. {@link NEUTRAL_PATTERN_DECK_NAME}) se débloquent au niveau global du
      * personnage — somme des niveaux de ses classes FQ — dès qu'il en a au moins une.
@@ -321,59 +311,58 @@ export default class TradingCards {
      * géré : faute de classe principale, la reconstruction s'arrête avant
      * d'arriver ici.
      *
-     * @param {string} currentUserId - L'id Foundry de l'utilisateur cible.
+     * @param {string} actorId - L'id Foundry de l'acteur cible.
      *
      * @returns {Promise<void>}
      *
      * @example
-     * await Deck.updateDeckForUser(game.user.id);
+     * await Deck.updateDeckForActor(actor.id);
      */
-    static async updateDeckForUser(currentUserId) {
-        const user = game.users.get(currentUserId);
+    static async updateDeckForActor(actorId) {
+        const actor = actorOf(actorId);
 
-        if (!user?.character?.name) {
-            if (!user.isGM) ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoOwnedCharacter"));
+        if (!actor?.name) {
+            if (!game.user?.isGM) ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoOwnedCharacter"));
             return;
         }
 
-        let ownership = {default: 0};
-        ownership[user.id] = 3;
-        const allFQClasses = Constants.userFQClasses(user);
+        const ownership = TradingCards.stackOwnership(actor);
+        const allFQClasses = Constants.actorFQClasses(actor);
         const mainClass = allFQClasses.find(c => c.system.isOriginalClass);
 
         const compendium = await PackUtils.documentsFrom("decks-pattern-fq8");
         const nameOriginDeck = mainClass?.name + " Base";
         const originDeck = compendium.find(pack => pack.name === nameOriginDeck);
         if (!mainClass || !originDeck) {
-            if (!user.isGM) ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoMainClass"));
+            if (!game.user?.isGM) ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoMainClass"));
             return;
         }
         // Create Hand if not exist
-        let hand = TradingCards.getFirstDeck(user.id, HAND_TYPE, false);
+        let hand = TradingCards.getFirstDeck(actor.id, HAND_TYPE, false);
         if (!hand) {
-            let handName = game.i18n.localize("FQCARDENGINE.HandPrefixName") + user.character.name;
+            let handName = game.i18n.localize("FQCARDENGINE.HandPrefixName") + actor.name;
             await Cards.create({
                 name: handName,
                 type: "hand",
-                system: {...originDeck?.system, fq: {type: "HAND", owner: user.id}},
+                system: {...originDeck?.system, fq: {type: "HAND", owner: actor.id}},
                 ownership
             });
         }
 
         // Create Pile if not exist
-        let pile = TradingCards.getFirstDeck(user.id, PILE_TYPE, false);
+        let pile = TradingCards.getFirstDeck(actor.id, PILE_TYPE, false);
         if (!pile) {
-            let pileName = game.i18n.localize("FQCARDENGINE.PilePrefixName") + user.character.name;
+            let pileName = game.i18n.localize("FQCARDENGINE.PilePrefixName") + actor.name;
             await Cards.create({
                 name: pileName,
                 type: "pile",
-                system: {...originDeck?.system, fq: {type: "PILE", owner: user.id}},
+                system: {...originDeck?.system, fq: {type: "PILE", owner: actor.id}},
                 ownership
             });
         }
 
         // --- Calcul des niveaux actuels par classe et recréation du spellbook ---
-        let spellBook = TradingCards.getFirstDeck(user.id, SPELLBOOK_TYPE, false);
+        let spellBook = TradingCards.getFirstDeck(actor.id, SPELLBOOK_TYPE, false);
         const oldClassLevels = spellBook?.system?.fq?.classLevels ?? {};
         const newClassLevels = {};
         allFQClasses.forEach(c => {
@@ -399,13 +388,13 @@ export default class TradingCards {
         const neutralCards = neutralDeck ? [...neutralDeck.cards] : [];
         const newGlobalLevel = Object.values(newClassLevels).reduce((sum, level) => sum + level, 0);
         allCards = allCards.concat(neutralCards.filter(c => c.system.fq.level <= newGlobalLevel));
-        let spellBookName = game.i18n.localize("FQCARDENGINE.SpellBookPrefixName") + user.character.name;
+        let spellBookName = game.i18n.localize("FQCARDENGINE.SpellBookPrefixName") + actor.name;
         spellBook = await Cards.create({
             ...originDeck,
             name: spellBookName,
             type: "deck",
             cards: [],
-            system: {...originDeck?.system, fq: {type: "SPELLBOOK", owner: user.id, classLevels: newClassLevels}},
+            system: {...originDeck?.system, fq: {type: "SPELLBOOK", owner: actor.id, classLevels: newClassLevels}},
             ownership
         });
         await TradingCards.createCardsForDeck(spellBook, allCards);
@@ -447,18 +436,18 @@ export default class TradingCards {
         }
 
         // Create deck if not exist
-        let deck = TradingCards.getFirstDeck(user.id, DECK_TYPE, false);
+        let deck = TradingCards.getFirstDeck(actor.id, DECK_TYPE, false);
         if (!deck) {
             // Cartes de départ et plancher ne sont calculés QUE sur ce chemin :
             // un deck déjà né n'y repasse jamais.
             const startingCards = TradingCards.buildStartingCards(originDeck.cards ? [...originDeck.cards] : []);
-            let deckName = game.i18n.localize("FQCARDENGINE.DeckPrefixName") + user.character.name;
+            let deckName = game.i18n.localize("FQCARDENGINE.DeckPrefixName") + actor.name;
             deck = await Cards.create({
                 ...originDeck,
                 name: deckName,
                 type: "deck",
                 cards: [],
-                system: {...originDeck?.system, fq: {type: "DECK", owner: user.id, minSize: startingCards.length}},
+                system: {...originDeck?.system, fq: {type: "DECK", owner: actor.id, minSize: startingCards.length}},
                 ownership
             });
             // Unique peuplement automatique du deck, et unique calcul de son
@@ -505,36 +494,36 @@ export default class TradingCards {
     }
 
     /**
-     * Supprime le Deck principal et le Spellbook d'un utilisateur.
-     * Le Deck n'est supprimé que si l'utilisateur est monoclasse de niveau 5 ou moins
+     * Supprime le Deck principal et le Spellbook d'un acteur.
+     * Le Deck n'est supprimé que si l'acteur est monoclasse de niveau 5 ou moins
      * (cas où il peut être reconstruit automatiquement).
      *
-     * @param {string} currentUserId - L'id Foundry de l'utilisateur cible.
+     * @param {string} actorId - L'id Foundry de l'acteur cible.
      *
      * @returns {Promise<void>}
      *
      * @example
-     * await Deck.deleteDeckForUser(game.user.id);
+     * await Deck.deleteDeckForActor(actor.id);
      */
-    static async deleteDeckForUser(currentUserId) {
-        const user = game.users.get(currentUserId);
-        if (!user?.character?.name) {
-            if (!user.isGM) ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoOwnedCharacter"));
+    static async deleteDeckForActor(actorId) {
+        const actor = actorOf(actorId);
+        if (!actor?.name) {
+            if (!game.user?.isGM) ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoOwnedCharacter"));
             return;
         }
-        const allFQClasses = Constants.userFQClasses(user);
+        const allFQClasses = Constants.actorFQClasses(actor);
         let mainClass = allFQClasses.find(c => c.system.isOriginalClass);
         if (!mainClass) {
-            if (!user.isGM) ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoMainClass"));
+            if (!game.user?.isGM) ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoMainClass"));
             return;
         }
 
-        let deck = TradingCards.getFirstDeck(user.id, DECK_TYPE, false);
+        let deck = TradingCards.getFirstDeck(actor.id, DECK_TYPE, false);
         // On ne détruit le deck que si on sait le reconstruire (niveau1 à 5, monoclasse)
         if (deck && mainClass?.system?.levels <= 5 && allFQClasses.length === 1) {
             await Cards.deleteDocuments([deck.id]);
         }
-        let spellBook = TradingCards.getFirstDeck(user.id, SPELLBOOK_TYPE, false);
+        let spellBook = TradingCards.getFirstDeck(actor.id, SPELLBOOK_TYPE, false);
         if (spellBook) {
             await Cards.deleteDocuments([spellBook.id]);
         }
@@ -634,20 +623,20 @@ export default class TradingCards {
     }
 
     /**
-     * Retourne le premier deck correspondant au type FQ et appartenant à l'utilisateur.
-     * Affiche un warning si aucun deck n'est trouvé (sauf si `warning` est false).
+     * Retourne le premier jeu correspondant au type FQ et appartenant à l'ACTEUR.
+     * Affiche un warning si aucun jeu n'est trouvé (sauf si `warning` est false).
      *
-     * @param {string}  userId   - L'id de l'utilisateur propriétaire.
-     * @param {string}  typeFq   - Le type FQ du deck (DECK, HAND, PILE, SPELLBOOK).
-     * @param {boolean} [warning=true] - Si true, affiche un warning quand le deck est absent.
+     * @param {string}  actorId  - L'id de l'acteur propriétaire.
+     * @param {string}  typeFq   - Le type FQ du jeu (DECK, HAND, PILE, SPELLBOOK).
+     * @param {boolean} [warning=true] - Si true, affiche un warning quand le jeu est absent.
      *
-     * @returns {Cards|undefined} Le premier deck trouvé, ou undefined.
+     * @returns {Cards|undefined} Le premier jeu trouvé, ou undefined.
      *
      * @example
-     * const hand = Deck.getFirstDeck(game.user.id, HAND_TYPE);
+     * const hand = Deck.getFirstDeck(actor.id, HAND_TYPE);
      */
-    static getFirstDeck(userId, typeFq, warning = true) {
-        const deck = game.cards.find(cards => cards.ownership[userId] === 3 && cards.system.fq.type === typeFq && cards.system.fq.owner === userId);
+    static getFirstDeck(actorId, typeFq, warning = true) {
+        const deck = findStack(actorId, typeFq);
         if (!deck && warning) {
             const warningKey = {
                 [HAND_TYPE]: "FQCARDENGINE.WarningHandMissingForPlayer",

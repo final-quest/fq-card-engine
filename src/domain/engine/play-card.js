@@ -285,7 +285,8 @@ export default class PlayCard {
             foundry.applications.handlebars.renderTemplate("modules/fq-card-engine/src/templates/chat-message.hbs", renderData).then(content => {
                 const messageData = {
                     speaker: {
-                        scene: game.scenes?.active?.id, actor: game.userId, token: null, alias: null,
+                        scene: game.scenes?.active?.id, actor: Constants.actorCurrent?.id ?? null,
+                        token: null, alias: null,
                     }, content: content,
                 };
                 if (cardCopy) {

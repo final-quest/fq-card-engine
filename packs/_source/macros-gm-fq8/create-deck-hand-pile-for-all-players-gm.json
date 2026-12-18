@@ -1,7 +1,7 @@
 {
   "name": "Create deck/hand/pile for all players (GM)",
   "type": "script",
-  "command": "game.users.forEach(async user => {\n   await FqCardEngineModule.updateDeckForUser(user.id);\n});\nui.notifications.info(game.i18n.localize(\"FQCARDENGINE.MacroMsgPlayerDecksCreated\"));",
+  "command": "// Les jeux de cartes appartiennent aux PERSONNAGES : on les crée pour chaque\n// personnage qu'un joueur possède, et non plus pour chaque utilisateur. Un\n// joueur qui en mène plusieurs les voit tous équipés.\nconst actors = game.actors.filter(actor => actor.type === \"character\"\n    && game.users.some(user => !user.isGM && actor.testUserPermission(user, \"OWNER\")));\nfor (const actor of actors) {\n    await FqCardEngineModule.updateDeckForActor(actor.id);\n}\nui.notifications.info(game.i18n.localize(\"FQCARDENGINE.MacroMsgPlayerDecksCreated\"));\n",
   "img": "icons/magic/symbols/squares-3d-green.webp",
   "author": "uUbINdqSmS5ll9IK",
   "scope": "global",
