@@ -210,6 +210,13 @@ Hooks.on("setup", function () {
             FqCardEngineModule.toggleCharGauges();
         });
 
+        // L'ordre des barres suit le combat : l'acteur dont c'est le tour descend
+        // en bas de la pile à chaque changement de tour, et tout le monde reprend
+        // son ordre naturel à la fin du combat.
+        for (const hook of ["updateCombat", "createCombat", "deleteCombat", "updateCombatant"]) {
+            Hooks.on(hook, () => FqCardEngineModule.sortHandBars());
+        }
+
 
         const savedScale = game.settings.get(FqCardEngineModule.moduleName, "HandScaleFloat") ?? 1.0;
         const slider = document.getElementById("fq-size-slider");

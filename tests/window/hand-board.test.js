@@ -204,6 +204,12 @@ describe("setActorID — un personnage introuvable vide l'acteur de la barre", (
 });
 
 describe("restore — l'acteur de la barre vient des flags, du jouable unique, ou de rien", () => {
+    beforeEach(() => {
+        // `restore` replace la barre dans l'ordre du combat une fois son acteur
+        // connu : la façade doit répondre.
+        globalThis.FqCardEngineModule = {...globalThis.FqCardEngineModule, sortHandBars: vi.fn()};
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
     });

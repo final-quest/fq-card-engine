@@ -17,26 +17,49 @@
     margin: 0 !important;
 }
 
-/* ── Pied de barre ──
-   Sous les cartes, une seule ligne : le nom de l'acteur et de sa main à gauche,
-   ses jauges à droite. Sa bordure, à la couleur de la classe de l'acteur,
+/* Glissement d'une barre qui change de rang dans la pile (cf. `sortHandBars`) :
+   la barre part de son ancienne place et rejoint la nouvelle, pour que l'œil
+   suive le réordonnancement au lieu de le subir. */
+.fq-hand.fq-hand--shifting {
+    transition: transform 220ms ease;
+}
+
+/* ── En-tête de barre ──
+   Au-dessus des cartes, une seule ligne : le portrait et le nom de l'acteur à
+   gauche, ses jauges à droite. Sa bordure, à la couleur de la classe de l'acteur,
    prolonge sans rupture celle de la barre latérale. Il s'efface quand ni le nom
    ni les jauges ne sont demandés — la barre n'a alors aucun ourlet vide. ── */
-.fq-hand-footer {
+.fq-hand-header {
     display: none;
     align-items: center;
     gap: 8px;
     padding: calc(2px * var(--fq-stat-scale)) 8px;
     background: var(--fq-bg-sidebar);
     border: 2px solid var(--fq-actor-color, var(--fq-border));
-    border-top: none;
-    border-radius: 0 0 7px 7px;
+    border-bottom: none;
+    border-radius: 7px 7px 0 0;
     pointer-events: all;
 }
 
-#fq-card-engine-container.show-names .fq-hand-footer,
-.fq-hand.fq-has-gauges .fq-hand-footer {
+#fq-card-engine-container.show-names .fq-hand-header,
+.fq-hand.fq-has-gauges .fq-hand-header {
     display: flex;
+}
+
+/* Portrait de l'acteur — identité et non ressource : il suit le nom, et non le
+   réglage des statistiques. Sa taille suit celle du reste de l'en-tête. */
+.fq-hand-avatar {
+    display: none;
+    width: calc(18px * var(--fq-stat-scale));
+    height: calc(18px * var(--fq-stat-scale));
+    border-radius: 50%;
+    border: 1px solid rgba(var(--fq-gold-rgb), 0.3);
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+#fq-card-engine-container.show-names .fq-hand-avatar {
+    display: block;
 }
 
 /* Nom de l'acteur et de sa main — suit le réglage d'affichage des noms. */
@@ -59,14 +82,14 @@
 
 /* ── Jauges de l'acteur de la barre ──
    Une barre, un personnage, ses propres ressources : le bloc est rendu dans le
-   pied de la barre (cf. `hand.hbs`) et réutilise les classes .fq-cg-* de la
-   toolbar, en plus compact. Il n'a ni fond ni bordure propres — c'est le pied
+   l'en-tête de la barre (cf. `hand.hbs`) et réutilise les classes .fq-cg-* de la
+   toolbar, en plus compact. Il n'a ni fond ni bordure propres — c'est l'en-tête
    qui les porte — et toutes ses tailles suivent `--fq-stat-scale`. Sa visibilité
    est pilotée en JS (réglage `ShowCharGauges` + présence d'un acteur). ── */
 .fq-hand-gauges {
     width: fit-content;
     gap: calc(5px * var(--fq-stat-scale));
-    /* Poussé à droite du pied : le nom garde le bord gauche. */
+    /* Poussé à droite de l'en-tête : le portrait et le nom gardent le bord gauche. */
     margin-left: auto;
 }
 
@@ -111,13 +134,13 @@
     font-size: calc(12px * var(--fq-stat-scale));
 }
 
-/* Ancienne classe nom — masquée par défaut, gérée par .fq-hand-footer */
+/* Ancienne classe nom — masquée par défaut, gérée par .fq-hand-header */
 .fq-card-engine-hand-name {
     display: none !important;
 }
 
 #fq-card-engine-container.show-names .fq-card-engine-hand-name {
-    display: none !important; /* géré par .fq-hand-name dans .fq-hand-footer */
+    display: none !important; /* géré par .fq-hand-name dans .fq-hand-header */
 }
 
 /* ── Panel principal ── */
@@ -129,6 +152,7 @@
     position: relative;
     width: fit-content;
     pointer-events: all;
+    border-radius: 0 0 8px 8px;
     /* Hauteur fixe — identique avec ou sans cartes */
     height: var(--fq-panel-h);
     min-height: var(--fq-panel-h);
@@ -156,15 +180,6 @@
 .fq-card-engine-settings {
     border-right: 1px solid var(--fq-border-subtle);
     border-radius: 0 0 0 7px;
-}
-
-/* Avec un pied de barre, c'est lui qui ferme le cadre : la barre latérale perd
-   son arrondi du bas pour que la bordure se prolonge sans décrochement. */
-#fq-card-engine-container.show-names .fq-hand-sidebar--left,
-#fq-card-engine-container.show-names .fq-card-engine-settings,
-.fq-hand.fq-has-gauges .fq-hand-sidebar--left,
-.fq-hand.fq-has-gauges .fq-card-engine-settings {
-    border-radius: 0;
 }
 
 /* Boutons sidebar */

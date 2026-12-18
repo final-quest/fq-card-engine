@@ -43,7 +43,6 @@ describe("CharGauges", () => {
         document.body.innerHTML = `
             <div id="fq-char-gauges-toggle"></div>
             <div class="fq-hand-gauges" style="display:none">
-                <img data-cg="avatar" />
                 <div data-cg="hp-fill"></div><span data-cg="hp-val"></span>
                 <div data-cg="action-fill"></div><span data-cg="action-val"></span>
                 <div data-cg="mana-fill"></div><span data-cg="mana-val"></span>
@@ -65,7 +64,6 @@ describe("CharGauges", () => {
             renderGauges(root, makeActor());
 
             expect(root.style.display).toBe("flex");
-            expect(root.querySelector("[data-cg='avatar']").src).toContain("avatar.png");
 
             expect(root.querySelector("[data-cg='hp-fill']").style.width).toBe("50%");
             expect(root.querySelector("[data-cg='hp-val']").textContent).toBe("30/60");

@@ -1,5 +1,82 @@
 <div id="fq-card-engine-hand-{{ id }}" class="fq-hand fq-card-engine-hand">
 
+    {{!-- En-tête de barre : sur une seule ligne, le portrait et le nom de
+          l'ACTEUR que la barre tient, puis ses ressources. Portrait et nom
+          suivent le réglage d'affichage des noms, les jauges celui des
+          statistiques ; l'en-tête disparaît quand les deux sont éteints. --}}
+    <div class="fq-hand-header">
+        {{!-- Portrait de l'acteur, HORS des jauges : il tient à son identité, pas
+              à ses ressources, et reste donc affiché quand les statistiques sont
+              masquées. Peint par `updateTitle`. --}}
+        <img class="fq-hand-avatar" data-hand="avatar" src="" alt=""/>
+        <span id="fq-card-engine-hand-name-{{ id }}" class="fq-hand-name"></span>
+        {{!-- Jauges de l'ACTEUR de cette barre : une barre, un personnage, ses
+              propres ressources. Repérées par `data-cg` et non par un id, pour que
+              plusieurs barres coexistent sans collision d'identifiants. --}}
+        <div class="fq-hand-gauges fq-char-gauges" style="display:none">
+            <div class="fq-cg-bars">
+                <div class="fq-cg-bar" title="HP">
+                    <span class="fq-cg-icon fq-gauge-hp">♥</span>
+                    <div class="fq-cg-track">
+                        <div class="fq-cg-fill fq-gauge-fill-hp" data-cg="hp-fill"></div>
+                    </div>
+                    <span class="fq-cg-val" data-cg="hp-val">–</span>
+                </div>
+                <div class="fq-cg-bar" title="Action">
+                    <span class="fq-cg-icon fq-gauge-action">⚡</span>
+                    <div class="fq-cg-track">
+                        <div class="fq-cg-fill fq-gauge-fill-action" data-cg="action-fill"></div>
+                    </div>
+                    <span class="fq-cg-val" data-cg="action-val">–</span>
+                </div>
+                <div class="fq-cg-bar" title="Mana">
+                    <span class="fq-cg-icon fq-gauge-mana">✦</span>
+                    <div class="fq-cg-track">
+                        <div class="fq-cg-fill fq-gauge-fill-mana" data-cg="mana-fill"></div>
+                    </div>
+                    <span class="fq-cg-val" data-cg="mana-val">–</span>
+                </div>
+                <div class="fq-cg-bar" title="Zeal">
+                    <span class="fq-cg-icon fq-gauge-zeal">☀</span>
+                    <div class="fq-cg-track">
+                        <div class="fq-cg-fill fq-gauge-fill-zeal" data-cg="zeal-fill"></div>
+                    </div>
+                    <span class="fq-cg-val" data-cg="zeal-val">–</span>
+                </div>
+            </div>
+            <div class="fq-cg-chips">
+                <span class="fq-cg-chip fq-gauge-critical" title="{{ localize 'FQCARDENGINE.CriticalScore' }}">
+                    <span class="fq-cg-chip-icon">💥</span>
+                    <span class="fq-cg-chip-val" data-cg="critical">–</span>
+                </span>
+                <span class="fq-cg-chip fq-gauge-evasion" title="{{ localize 'FQCARDENGINE.EvasionScore' }}">
+                    <span class="fq-cg-chip-icon">💨</span>
+                    <span class="fq-cg-chip-val" data-cg="evasion">–</span>
+                </span>
+                <span class="fq-cg-chip fq-gauge-sacrifice" data-cg-chip="sacrifice" style="display:none"
+                      title="{{ localize 'FQCARDENGINE.SacrificedMinion' }}">
+                    <span class="fq-cg-chip-icon">💀</span>
+                    <span class="fq-cg-chip-val" data-cg="sacrifice">–</span>
+                </span>
+                <span class="fq-cg-chip fq-gauge-range" data-cg-chip="range" style="display:none"
+                      title="{{ localize 'FQCARDENGINE.RangeBonus' }}">
+                    <span class="fq-cg-chip-icon">🏹</span>
+                    <span class="fq-cg-chip-val" data-cg="range">–</span>
+                </span>
+                <span class="fq-cg-chip fq-gauge-damage" data-cg-chip="damage" style="display:none"
+                      title="{{ localize 'FQCARDENGINE.DamageBonus' }}">
+                    <span class="fq-cg-chip-icon">⚔</span>
+                    <span class="fq-cg-chip-val" data-cg="damage">–</span>
+                </span>
+                <span class="fq-cg-chip fq-gauge-heal" data-cg-chip="heal" style="display:none"
+                      title="{{ localize 'FQCARDENGINE.HealBonus' }}">
+                    <span class="fq-cg-chip-icon">💚</span>
+                    <span class="fq-cg-chip-val" data-cg="heal">–</span>
+                </span>
+            </div>
+        </div>
+    </div>
+
     <div class="fq-hand-panel fq-card-engine-hand-inner">
 
         <div class="fq-hand-sidebar fq-hand-sidebar--left fq-card-engine-settings">
@@ -64,81 +141,5 @@
         <div id="fq-card-engine-card-container-{{ id }}" class="fq-card-zone fq-card-engine-card-container"></div>
 
 
-    </div>
-
-    {{!-- Pied de barre : sur une seule ligne, l'identité de l'ACTEUR que la
-          barre tient puis ses ressources. Le nom suit le réglage d'affichage
-          des noms, les jauges celui des statistiques ; le pied disparaît quand
-          les deux sont éteints. --}}
-    <div class="fq-hand-footer">
-        <span id="fq-card-engine-hand-name-{{ id }}" class="fq-hand-name"></span>
-        {{!-- Jauges de l'ACTEUR de cette barre : une barre, un personnage, ses
-              propres ressources. Repérées par `data-cg` et non par un id, pour que
-              plusieurs barres coexistent sans collision d'identifiants. --}}
-        <div class="fq-hand-gauges fq-char-gauges" style="display:none">
-            <div class="fq-cg-avatar-wrap">
-                <img class="fq-cg-avatar" data-cg="avatar" src="" alt=""/>
-            </div>
-            <div class="fq-cg-bars">
-                <div class="fq-cg-bar" title="HP">
-                    <span class="fq-cg-icon fq-gauge-hp">♥</span>
-                    <div class="fq-cg-track">
-                        <div class="fq-cg-fill fq-gauge-fill-hp" data-cg="hp-fill"></div>
-                    </div>
-                    <span class="fq-cg-val" data-cg="hp-val">–</span>
-                </div>
-                <div class="fq-cg-bar" title="Action">
-                    <span class="fq-cg-icon fq-gauge-action">⚡</span>
-                    <div class="fq-cg-track">
-                        <div class="fq-cg-fill fq-gauge-fill-action" data-cg="action-fill"></div>
-                    </div>
-                    <span class="fq-cg-val" data-cg="action-val">–</span>
-                </div>
-                <div class="fq-cg-bar" title="Mana">
-                    <span class="fq-cg-icon fq-gauge-mana">✦</span>
-                    <div class="fq-cg-track">
-                        <div class="fq-cg-fill fq-gauge-fill-mana" data-cg="mana-fill"></div>
-                    </div>
-                    <span class="fq-cg-val" data-cg="mana-val">–</span>
-                </div>
-                <div class="fq-cg-bar" title="Zeal">
-                    <span class="fq-cg-icon fq-gauge-zeal">☀</span>
-                    <div class="fq-cg-track">
-                        <div class="fq-cg-fill fq-gauge-fill-zeal" data-cg="zeal-fill"></div>
-                    </div>
-                    <span class="fq-cg-val" data-cg="zeal-val">–</span>
-                </div>
-            </div>
-            <div class="fq-cg-chips">
-                <span class="fq-cg-chip fq-gauge-critical" title="{{ localize 'FQCARDENGINE.CriticalScore' }}">
-                    <span class="fq-cg-chip-icon">💥</span>
-                    <span class="fq-cg-chip-val" data-cg="critical">–</span>
-                </span>
-                <span class="fq-cg-chip fq-gauge-evasion" title="{{ localize 'FQCARDENGINE.EvasionScore' }}">
-                    <span class="fq-cg-chip-icon">💨</span>
-                    <span class="fq-cg-chip-val" data-cg="evasion">–</span>
-                </span>
-                <span class="fq-cg-chip fq-gauge-sacrifice" data-cg-chip="sacrifice" style="display:none"
-                      title="{{ localize 'FQCARDENGINE.SacrificedMinion' }}">
-                    <span class="fq-cg-chip-icon">💀</span>
-                    <span class="fq-cg-chip-val" data-cg="sacrifice">–</span>
-                </span>
-                <span class="fq-cg-chip fq-gauge-range" data-cg-chip="range" style="display:none"
-                      title="{{ localize 'FQCARDENGINE.RangeBonus' }}">
-                    <span class="fq-cg-chip-icon">🏹</span>
-                    <span class="fq-cg-chip-val" data-cg="range">–</span>
-                </span>
-                <span class="fq-cg-chip fq-gauge-damage" data-cg-chip="damage" style="display:none"
-                      title="{{ localize 'FQCARDENGINE.DamageBonus' }}">
-                    <span class="fq-cg-chip-icon">⚔</span>
-                    <span class="fq-cg-chip-val" data-cg="damage">–</span>
-                </span>
-                <span class="fq-cg-chip fq-gauge-heal" data-cg-chip="heal" style="display:none"
-                      title="{{ localize 'FQCARDENGINE.HealBonus' }}">
-                    <span class="fq-cg-chip-icon">💚</span>
-                    <span class="fq-cg-chip-val" data-cg="heal">–</span>
-                </span>
-            </div>
-        </div>
     </div>
 </div>

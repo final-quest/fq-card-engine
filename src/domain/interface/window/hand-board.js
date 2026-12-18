@@ -413,6 +413,8 @@ export default class HandBoard {
         // affichages hors jeu (jetons d'arme d'une carte au repos).
         ActorContext.focus(this.currentActor?.id ?? null);
         this.update();
+        // La barre change d'acteur : sa place dans l'ordre du combat change avec lui.
+        FqCardEngineModule.sortHandBars();
     }
 
     /**
@@ -704,6 +706,13 @@ export default class HandBoard {
      */
     updateTitle() {
         let t = this;
+        // Le portrait de l'acteur, hors du bloc de jauges : il dit QUI tient la
+        // barre, et reste donc affiché quand les statistiques sont masquées.
+        const avatar = this.html?.[0]?.querySelector(".fq-hand-avatar");
+        if (avatar) {
+            avatar.src = this.currentActor?.img ?? "";
+            avatar.style.visibility = this.currentActor ? "" : "hidden";
+        }
         let handTitle = "";
         if (typeof this.currentCards !== "undefined") {
             handTitle = this.currentCards.name;
@@ -853,6 +862,9 @@ export default class HandBoard {
             ActorContext.focus(this.currentActor.id);
         }
         this.update();
+        // Première mise en place : la barre prend son rang dès qu'elle connaît son
+        // acteur, sans attendre un changement de tour.
+        FqCardEngineModule.sortHandBars();
     }
 
     /**

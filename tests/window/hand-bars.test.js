@@ -117,3 +117,109 @@ describe("updateHandCount", () => {
         }
     });
 });
+
+/**
+ * Couvre l'ordre des barres à l'écran : en combat, l'acteur dont c'est le tour
+ * descend tout en bas de la pile et les autres combattants s'empilent au-dessus
+ * de lui dans l'ordre du tour ; hors combat, les barres gardent l'ordre de leurs
+ * indices.
+ */
+describe("handBarRank / sortHandBars — l'ordre des barres suit le combat", () => {
+
+    /** Une barre de main minimale : un indice, un acteur, un élément de DOM. */
+    function makeBar(id, actorId) {
+        const element = document.createElement("div");
+        element.className = "fq-hand";
+        element.dataset.bar = String(id);
+        return {id, currentActor: actorId ? {id: actorId} : undefined, html: [element]};
+    }
+
+    /** Installe un combat dont les tours portent les acteurs donnés. */
+    function givenCombat(actorIds, turn) {
+        game.combat = {
+            turn,
+            turns: actorIds.map(id => ({actor: {id}}))
+        };
+    }
+
+    /** Monte les barres dans le conteneur du plateau, dans l'ordre donné. */
+    function mountBars(bars) {
+        const container = document.createElement("div");
+        container.id = "fq-card-engine-hands-container";
+        document.body.appendChild(container);
+        bars.forEach(bar => container.appendChild(bar.html[0]));
+        FqCardEngineModule.handBarList = bars;
+        FqCardEngineModule.handBarRank = HandBars.handBarRank;
+        return container;
+    }
+
+    beforeEach(() => {
+        document.body.innerHTML = "";
+        game.combat = null;
+    });
+
+    it("hors combat : toutes les barres au même palier, dans l'ordre de leurs indices", () => {
+        expect(HandBars.handBarRank(makeBar(2, "a"))).toEqual({tier: 0, order: 2});
+        expect(HandBars.handBarRank(makeBar(0, "b"))).toEqual({tier: 0, order: 0});
+    });
+
+    it("en combat : l'acteur du tour reçoit le dernier rang, celui qui suit juste au-dessus", () => {
+        givenCombat(["a", "b", "c", "d"], 1);
+
+        // Le tour est à « b » : il ferme la pile, « c » (le suivant) vient juste
+        // au-dessus, puis « d », puis « a » tout en haut.
+        expect(HandBars.handBarRank(makeBar(0, "b"))).toEqual({tier: 1, order: 3});
+        expect(HandBars.handBarRank(makeBar(1, "c"))).toEqual({tier: 1, order: 2});
+        expect(HandBars.handBarRank(makeBar(2, "d"))).toEqual({tier: 1, order: 1});
+        expect(HandBars.handBarRank(makeBar(3, "a"))).toEqual({tier: 1, order: 0});
+    });
+
+    it("un acteur qui ne combat pas, ou une barre sans acteur, reste au-dessus des combattants", () => {
+        givenCombat(["a", "b"], 0);
+
+        expect(HandBars.handBarRank(makeBar(0, "hors-combat"))).toEqual({tier: 0, order: 0});
+        expect(HandBars.handBarRank(makeBar(1, undefined))).toEqual({tier: 0, order: 1});
+    });
+
+    it("un combat qui n'a pas commencé n'a pas de tour : l'ordre naturel vaut pour tous", () => {
+        givenCombat(["a", "b"], null);
+
+        expect(HandBars.handBarRank(makeBar(0, "a"))).toEqual({tier: 0, order: 0});
+    });
+
+    it("déplace la barre de l'acteur dont c'est le tour en bas de la pile", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")];
+        const container = mountBars(bars);
+        givenCombat(["a", "b", "c"], 0);
+
+        HandBars.sortHandBars();
+
+        // Le tour est à « a » : il ferme la pile, et « b » (le suivant) passe
+        // juste au-dessus de lui.
+        expect(Array.from(container.children).map(el => el.dataset.bar)).toEqual(["2", "1", "0"]);
+    });
+
+    it("ne détache aucune barre quand l'ordre affiché est déjà le bon", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b")];
+        const container = mountBars(bars);
+        givenCombat(["a", "b"], 1);
+        const appendChild = vi.spyOn(container, "appendChild");
+
+        // Le tour est à « b », dont la barre ferme déjà la pile : rien à faire.
+        HandBars.sortHandBars();
+
+        expect(appendChild).not.toHaveBeenCalled();
+        expect(Array.from(container.children).map(el => el.dataset.bar)).toEqual(["0", "1"]);
+    });
+
+    it("ne touche à rien quand une seule barre est affichée", () => {
+        const bars = [makeBar(0, "a")];
+        const container = mountBars(bars);
+        givenCombat(["a"], 0);
+        const appendChild = vi.spyOn(container, "appendChild");
+
+        HandBars.sortHandBars();
+
+        expect(appendChild).not.toHaveBeenCalled();
+    });
+});

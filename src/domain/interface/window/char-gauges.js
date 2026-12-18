@@ -12,8 +12,10 @@ export function gaugesVisible() {
 
 /**
  * Peint les jauges d'un ACTEUR dans le bloc de jauges d'une barre de main : PV,
- * action, mana, zèle, avatar, et les pastilles secondaires (critique, esquive,
- * sacrifice, bonus de portée/dégâts/soin).
+ * action, mana, zèle, et les pastilles secondaires (critique, esquive,
+ * sacrifice, bonus de portée/dégâts/soin). Le portrait, lui, appartient à
+ * l'identité de la barre et non à ses ressources : il vit dans l'en-tête, hors de
+ * ce bloc, et c'est `HandBoard#updateTitle` qui le peint.
  *
  * Les éléments sont repérés par `data-cg` et non par un id : chaque barre porte
  * son propre jeu de jauges, et des ids fixes se marcheraient dessus dès la
@@ -36,9 +38,6 @@ export function renderGauges(root, actor) {
     if (!shown) return false;
 
     const el = (key) => root.querySelector(`[data-cg="${key}"]`);
-
-    const avatar = el("avatar");
-    if (avatar) avatar.src = actor.img ?? "";
 
     const set = (key, value, max) => {
         const pct = max > 0 ? Math.round((value / max) * 100) : 0;
