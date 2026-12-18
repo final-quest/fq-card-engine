@@ -326,6 +326,7 @@ beforeEach(() => {
         // défaut ; chaque suite peut surcharger via mockReturnValue au besoin.
         settings: {
             get: vi.fn(() => undefined),
+            set: vi.fn(),
             register: vi.fn(),
         },
         // game.socket : socle pour les appels socketlib côté GM/joueurs (voir

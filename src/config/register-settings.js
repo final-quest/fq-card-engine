@@ -257,4 +257,23 @@ export function registerSettings() {
         type: Number,
         default: 1.0,
     });
+    // Nombre de barres réellement affichées, piloté par les boutons + et − de la
+    // barre d'outils. 0 = toutes. Les barres au-delà sont masquées, non
+    // détruites : elles gardent leur acteur et reparaissent à son tour de combat.
+    game.settings.register(FqCardEngineModule.moduleName, "HandVisibleCount", {
+        scope: "client",
+        config: false,
+        type: Number,
+        default: 0,
+        onChange: () => FqCardEngineModule.sortHandBars(),
+    });
+    // Largeur visible de la pile de barres, en part de la place que l'écran lui
+    // laisse : 1 = toute la largeur, aucune troncature. Réglée par le curseur de
+    // la barre d'outils, donc hors de l'UI des settings comme la taille.
+    game.settings.register(FqCardEngineModule.moduleName, "HandViewWidth", {
+        scope: "client",
+        config: false,
+        type: Number,
+        default: 1.0,
+    });
 }

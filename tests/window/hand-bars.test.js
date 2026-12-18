@@ -34,6 +34,7 @@ beforeEach(() => {
         moduleName: MODULE_NAME,
         handBarList: [{id: 0, playerBarCount: 0, updatePlayerBarCount: vi.fn()}],
         restore: vi.fn(),
+        sortHandBars: vi.fn(),
         handMax: 10
     };
 
@@ -150,6 +151,9 @@ describe("handBarRank / sortHandBars — l'ordre des barres suit le combat", () 
         bars.forEach(bar => container.appendChild(bar.html[0]));
         FqCardEngineModule.handBarList = bars;
         FqCardEngineModule.handBarRank = HandBars.handBarRank;
+        FqCardEngineModule.handBarPriority = HandBars.handBarPriority;
+        FqCardEngineModule.visibleHandCount = HandBars.visibleHandCount;
+        FqCardEngineModule.applyHandVisibility = HandBars.applyHandVisibility;
         return container;
     }
 
@@ -221,5 +225,135 @@ describe("handBarRank / sortHandBars — l'ordre des barres suit le combat", () 
         HandBars.sortHandBars();
 
         expect(appendChild).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * Couvre l'affichage partiel des barres : + et − ne détruisent plus de main, ils
+ * en montrent ou en masquent, et la ou les barres affichées suivent le tour de
+ * combat — avec une seule barre visible, c'est celle de l'acteur qui joue.
+ */
+describe("applyHandVisibility — les barres affichées suivent le tour", () => {
+
+    /** Une barre de main minimale, avec son élément de DOM. */
+    function makeBar(id, actorId) {
+        const element = document.createElement("div");
+        element.className = "fq-hand";
+        element.dataset.bar = String(id);
+        return {
+            id,
+            currentActor: actorId ? {id: actorId} : undefined,
+            html: [element],
+            refitCardDescriptions: vi.fn(),
+        };
+    }
+
+    /** Installe un combat dont les tours portent les acteurs donnés. */
+    function givenCombat(actorIds, turn) {
+        game.combat = {turn, turns: actorIds.map(id => ({actor: {id}}))};
+    }
+
+    /** Monte les barres et règle le nombre de barres affichées. */
+    function mount(bars, visibleCount) {
+        const container = document.createElement("div");
+        container.id = "fq-card-engine-hands-container";
+        document.body.appendChild(container);
+        bars.forEach(bar => container.appendChild(bar.html[0]));
+        FqCardEngineModule.handBarList = bars;
+        FqCardEngineModule.handBarRank = HandBars.handBarRank;
+        FqCardEngineModule.handBarPriority = HandBars.handBarPriority;
+        FqCardEngineModule.visibleHandCount = HandBars.visibleHandCount;
+        FqCardEngineModule.applyHandVisibility = HandBars.applyHandVisibility;
+        game.settings.get = vi.fn((module, key) =>
+            key === "HandVisibleCount" ? visibleCount : undefined);
+        return container;
+    }
+
+    /** Les indices des barres visibles, dans l'ordre du DOM. */
+    function shown(container) {
+        return Array.from(container.children)
+            .filter(el => !el.classList.contains("fq-hand--off"))
+            .map(el => el.dataset.bar);
+    }
+
+    beforeEach(() => {
+        document.body.innerHTML = "";
+        game.combat = null;
+    });
+
+    it("une seule barre affichée : c'est celle de l'acteur dont c'est le tour", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")];
+        const container = mount(bars, 1);
+        givenCombat(["a", "b", "c"], 1);
+
+        HandBars.applyHandVisibility();
+
+        expect(shown(container)).toEqual(["1"]);
+    });
+
+    it("au tour suivant, c'est l'autre main qui s'affiche", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")];
+        const container = mount(bars, 1);
+        givenCombat(["a", "b", "c"], 1);
+        HandBars.applyHandVisibility();
+
+        game.combat.turn = 2;
+        HandBars.applyHandVisibility();
+
+        expect(shown(container)).toEqual(["2"]);
+    });
+
+    it("deux barres affichées : l'acteur du tour et celui qui joue ensuite", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")];
+        const container = mount(bars, 2);
+        givenCombat(["a", "b", "c"], 2);
+
+        HandBars.applyHandVisibility();
+
+        // Le tour est à « c » ; « a » joue juste après lui, « b » attend.
+        expect(shown(container)).toEqual(["0", "2"]);
+    });
+
+    it("la barre masquée garde son acteur et son contenu : rien n'est détruit", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b")];
+        mount(bars, 1);
+        givenCombat(["a", "b"], 0);
+
+        HandBars.applyHandVisibility();
+
+        expect(bars[1].currentActor).toEqual({id: "b"});
+        expect(bars[1].html[0].isConnected).toBe(true);
+    });
+
+    it("une barre qui reparaît réajuste les descriptions de ses cartes", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b")];
+        mount(bars, 1);
+        givenCombat(["a", "b"], 0);
+        HandBars.applyHandVisibility();
+        expect(bars[1].refitCardDescriptions).not.toHaveBeenCalled();
+
+        game.combat.turn = 1;
+        HandBars.applyHandVisibility();
+
+        expect(bars[1].refitCardDescriptions).toHaveBeenCalledTimes(1);
+    });
+
+    it("hors combat : les premières barres pourvues d'un acteur passent devant", () => {
+        const bars = [makeBar(0, undefined), makeBar(1, "b"), makeBar(2, "c")];
+        const container = mount(bars, 2);
+
+        HandBars.applyHandVisibility();
+
+        expect(shown(container)).toEqual(["1", "2"]);
+    });
+
+    it("0 ou aucune valeur : toutes les barres sont affichées", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")];
+        const container = mount(bars, 0);
+        givenCombat(["a", "b", "c"], 1);
+
+        HandBars.applyHandVisibility();
+
+        expect(shown(container)).toEqual(["0", "1", "2"]);
     });
 });

@@ -49,6 +49,21 @@
             </svg>
         </div>
 
+        {{!-- Largeur visible : borne la place prise à l'écran par la pile de
+              barres. Ce qui dépasse à droite s'efface en dégradé, et le
+              glissement horizontal au passage de la souris ramène les cartes
+              cachées. --}}
+        <div class="fq-size-control">
+            <svg viewBox="0 0 12 8" fill="none" xmlns="http://www.w3.org/2000/svg" width="12" height="8"
+                 class="fq-crop-icon">
+                <path d="M1 1V7M11 1V7M3 4H9M3 4L4.8 2.5M3 4L4.8 5.5M9 4L7.2 2.5M9 4L7.2 5.5"
+                      stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <input type="range" class="fq-size-slider" id="fq-width-slider"
+                   min="0.2" max="1" step="0.01" value="1"
+                   title="{{ localize 'FQCARDENGINE.ViewWidth'}}"/>
+        </div>
+
         <div class="fq-toolbar-sep"></div>
 
         <button class="fq-toolbar-btn fq-char-gauges-toggle" id="fq-char-gauges-toggle"

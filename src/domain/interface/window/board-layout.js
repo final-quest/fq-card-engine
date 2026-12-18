@@ -24,6 +24,53 @@ export default {
         container.style.setProperty("--fq-panel-h", panelH + "px");
 
         FqCardEngineModule.applyFan();
+        FqCardEngineModule.updateViewport();
+    },
+    /**
+     * Applique la largeur visible de la pile de barres.
+     *
+     * Le curseur donne une part de la place que l'écran laisse à la pile — et
+     * non de l'écran entier : à fond de course, rien n'est borné et la pile se
+     * comporte comme avant. En deçà, les barres plus larges que la fenêtre
+     * s'effacent en dégradé sur son bord droit (cf. `.fq-crop-w` dans
+     * `root.css`), le masque n'étant posé que si elles débordent réellement.
+     *
+     * @returns {void}
+     */
+    updateViewport: function () {
+        const container = document.getElementById("fq-card-engine-container");
+        const stack = document.getElementById("fq-card-engine-hands-container");
+        // Pile repliée : rien à mesurer, et une mesure prise sur un élément sans
+        // disposition fausserait la borne.
+        if (!container || !stack || stack.offsetParent === null) return;
+
+        const slider = document.getElementById("fq-width-slider");
+        const raw = slider ? parseFloat(slider.value) : 1;
+        const part = Number.isFinite(raw) ? Math.min(1, Math.max(0.05, raw)) : 1;
+
+        if (part >= 1) {
+            container.style.setProperty("--fq-view-w", "none");
+            container.classList.remove("fq-crop-w");
+            return;
+        }
+
+        // Place laissée par l'écran, mesurée au bord gauche de la pile : une
+        // référence stable, que ni la hauteur des barres ni la troncature elle-
+        // même ne déplacent.
+        const EDGE = 8;
+        const MIN_W = 160;
+        const left = stack.getBoundingClientRect().left;
+        const room = Math.max(MIN_W, window.innerWidth - left - EDGE);
+        const cap = room * part;
+        container.style.setProperty("--fq-view-w", `${cap.toFixed(0)}px`);
+
+        // Largeur naturelle de la pile : celle de sa barre la plus large, la
+        // pile étant bornée et ses barres pouvant la déborder.
+        const style = getComputedStyle(stack);
+        const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+        const natural = Array.from(stack.children)
+            .reduce((w, el) => Math.max(w, el.offsetWidth), 0) + pad;
+        container.classList.toggle("fq-crop-w", natural > cap + 1);
     },
     /**
      * Dispose les cartes de chaque zone en éventail : chaque carte reçoit une
@@ -124,22 +171,39 @@ export default {
         };
 
         /**
-         * Largeur des cartes qui dépassent réellement du bord droit de l'écran,
-         * mesurée décalage courant déduit : c'est la borne du glissement, si bien
-         * que la main ne peut jamais glisser plus loin que nécessaire.
+         * Abscisse au-delà de laquelle une carte n'est plus visible : le bord
+         * droit de l'écran, ou celui de la fenêtre visible quand la pile est
+         * tronquée en largeur — sans quoi le curseur de largeur rendrait les
+         * cartes cachées définitivement inatteignables.
          *
-         * @returns {number} Débordement en pixels (0 si toute la main tient à l'écran).
+         * @returns {number} Abscisse en pixels, marge de droite déduite.
+         */
+        const rightEdge = () => {
+            const container = document.getElementById("fq-card-engine-container");
+            const stack = document.getElementById("fq-card-engine-hands-container");
+            const crop = container?.classList.contains("fq-crop-w") && stack
+                ? stack.getBoundingClientRect().right
+                : Infinity;
+            return Math.min(window.innerWidth, crop) - RIGHT_MARGIN;
+        };
+
+        /**
+         * Largeur des cartes qui dépassent réellement du bord visible, mesurée
+         * décalage courant déduit : c'est la borne du glissement, si bien que la
+         * main ne peut jamais glisser plus loin que nécessaire.
+         *
+         * @returns {number} Débordement en pixels (0 si toute la main est visible).
          */
         const overflowWidth = () => {
             const right = zone.getBoundingClientRect().right - currentX;
-            return Math.max(0, right - (window.innerWidth - RIGHT_MARGIN));
+            return Math.max(0, right - rightEdge());
         };
 
         const onMove = (e) => {
             // Le panel ne bouge pas (seule la zone est translatée) : son bord
             // gauche sert d'origine stable, y compris en mode déplaçable.
             const left = panel.getBoundingClientRect().left;
-            const span = (window.innerWidth - RIGHT_MARGIN) - left;
+            const span = rightEdge() - left;
             const overflow = overflowWidth();
 
             if (overflow <= 0 || span <= 0) {

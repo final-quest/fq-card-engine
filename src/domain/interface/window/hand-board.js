@@ -888,6 +888,23 @@ export default class HandBoard {
     }
 
     /**
+     * Réajuste la taille des descriptions des cartes de la barre.
+     *
+     * À appeler quand une barre masquée reparaît : `fitDescriptionSize` ne sait
+     * rien mesurer sur un élément sans disposition, et les cartes rendues
+     * pendant que la barre était masquée garderaient sinon une police trop
+     * grande pour leur cadre.
+     *
+     * @returns {void}
+     */
+    refitCardDescriptions() {
+        const root = this.html?.[0];
+        if (root) {
+            DisplayCard.fitDescriptionSize(root);
+        }
+    }
+
+    /**
      * Retire du DOM l'élément HTML de la barre et désenregistre ses hooks de
      * synchronisation.
      *

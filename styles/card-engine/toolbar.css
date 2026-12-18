@@ -177,6 +177,16 @@
     cursor: pointer;
 }
 
+/* ── Curseur de largeur visible ──
+   Borne la place prise à l'écran par la pile de barres ; ce qui dépasse à droite
+   s'efface en dégradé. Fond de course à droite = toute la largeur, aucune
+   troncature. Même course que le curseur de taille : le pas est fin (1 %). ── */
+.fq-crop-icon {
+    opacity: 0.45;
+    flex-shrink: 0;
+    color: var(--fq-gold);
+}
+
 /* ── Séparateur de toolbar + jauges personnage ──
    (relocalisées ici depuis la fin de l'ancien fichier : elles appartiennent à la toolbar) ── */
 .fq-toolbar-sep {

@@ -131,17 +131,15 @@ Hooks.on("setup", function () {
         $(".fq-card-engine-hide-show").click(function () {
             $("#fq-card-engine-hands-container").toggleClass("hidden");
         });
+        // + et − ne font qu'afficher plus ou moins de barres : celles qu'on
+        // masque gardent leur acteur et leurs cartes, et reparaissent quand le
+        // tour de combat revient à leur acteur. Le + définit une barre de plus
+        // quand toutes sont déjà affichées.
         $(".fq-card-engine-add-bar").click(function () {
-            let value = game.settings.get(FqCardEngineModule.moduleName, "HandCount") + 1;
-            if (value < FqCardEngineModule.handMax + 1) {
-                game.settings.set(FqCardEngineModule.moduleName, "HandCount", value);
-            }
+            FqCardEngineModule.showMoreHandBars();
         });
         $(".fq-card-engine-subtract-bar").click(function () {
-            let value = game.settings.get(FqCardEngineModule.moduleName, "HandCount") - 1;
-            if (value > 0) {
-                game.settings.set(FqCardEngineModule.moduleName, "HandCount", value);
-            }
+            FqCardEngineModule.showFewerHandBars();
         });
         // Clic sur la carte d'un message de chat : affiche la carte SVG en grand,
         // à l'identique du voile de la feuille de deck. On retrouve la carte via son
@@ -223,6 +221,11 @@ Hooks.on("setup", function () {
         if (slider) {
             slider.value = savedScale;
         }
+        const savedViewWidth = game.settings.get(FqCardEngineModule.moduleName, "HandViewWidth") ?? 1.0;
+        const widthSlider = document.getElementById("fq-width-slider");
+        if (widthSlider) {
+            widthSlider.value = savedViewWidth;
+        }
         document.getElementById("fq-card-engine-container")
             ?.style.setProperty("--fq-scale", savedScale);
         FqCardEngineModule.updateSize();
@@ -239,5 +242,15 @@ Hooks.on("setup", function () {
             FqCardEngineModule.updateSize();
             FqCardEngineModule.applyFan();
         });
+
+        // Largeur visible : borne la place prise à l'écran par la pile de barres.
+        $("#fq-width-slider").on("input", function () {
+            game.settings.set(FqCardEngineModule.moduleName, "HandViewWidth", parseFloat(this.value));
+            FqCardEngineModule.updateViewport();
+        });
+
+        // La borne est exprimée en pixels de place disponible : un écran qui
+        // change de taille la périme.
+        window.addEventListener("resize", () => FqCardEngineModule.updateViewport());
     });
 });

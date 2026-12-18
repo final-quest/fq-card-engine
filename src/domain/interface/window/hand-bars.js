@@ -40,6 +40,141 @@ export default {
                 FqCardEngineModule.handBarList.pop().remove();
             }
         }
+        // Fixer le nombre de barres DÉFINIES est un geste délibéré : on repart
+        // d'un affichage complet, la barre qui vient d'être créée comprise. Les
+        // boutons + et − de la barre d'outils, eux, ne touchent qu'à l'affichage
+        // (cf. `showMoreHandBars` / `showFewerHandBars`).
+        game.settings.set(FqCardEngineModule.moduleName, "HandVisibleCount", 0);
+        FqCardEngineModule.sortHandBars();
+    },
+    /**
+     * Le nombre de barres réellement affichées, borné au nombre de barres
+     * définies. Le réglage `HandVisibleCount` vaut 0 tant que l'utilisateur n'a
+     * rien masqué : toutes les barres sont alors visibles.
+     *
+     * @returns {number} Le nombre de barres à afficher (au moins 1).
+     */
+    visibleHandCount: function () {
+        const total = FqCardEngineModule.handBarList.length;
+        const raw = Number(game.settings.get(FqCardEngineModule.moduleName, "HandVisibleCount")) || 0;
+        if (raw <= 0 || raw >= total) {
+            return total;
+        }
+        return Math.max(1, raw);
+    },
+    /**
+     * Change le nombre de barres affichées. Le réarrangement suit, déclenché
+     * par le `onChange` du réglage.
+     *
+     * @param {number} value - Le nombre de barres à afficher, ou 0 pour toutes.
+     *
+     * @returns {void}
+     */
+    setVisibleHandCount: function (value) {
+        // Le réarrangement est déclenché par le `onChange` du réglage : le faire
+        // ici en plus le ferait sur l'ancienne valeur, l'écriture étant asynchrone.
+        game.settings.set(FqCardEngineModule.moduleName, "HandVisibleCount", Math.max(0, value));
+    },
+    /**
+     * Affiche une barre de plus : la première barre masquée reparaît, et s'il
+     * n'y en a aucune, une barre de plus est définie (plafond `handMax`).
+     *
+     * @returns {void}
+     */
+    showMoreHandBars: function () {
+        const total = FqCardEngineModule.handBarList.length;
+        const shown = FqCardEngineModule.visibleHandCount();
+        if (shown < total) {
+            FqCardEngineModule.setVisibleHandCount(shown + 1);
+            return;
+        }
+        if (total >= FqCardEngineModule.handMax) {
+            return;
+        }
+        // Une barre de plus à définir : `updateHandCount` la crée et remet
+        // l'affichage à « toutes », la nouvelle barre comprise.
+        game.settings.set(FqCardEngineModule.moduleName, "HandCount", total + 1);
+    },
+    /**
+     * Affiche une barre de moins. La barre masquée n'est pas détruite : son
+     * acteur, ses cartes et ses hooks lui restent, et elle reparaît dès que le
+     * tour de combat revient à son acteur.
+     *
+     * @returns {void}
+     */
+    showFewerHandBars: function () {
+        const shown = FqCardEngineModule.visibleHandCount();
+        if (shown <= 1) {
+            return;
+        }
+        FqCardEngineModule.setVisibleHandCount(shown - 1);
+    },
+    /**
+     * Le rang d'une barre dans la file d'attente de l'affichage, en deux clés :
+     * le palier, puis l'ordre au sein du palier. Les barres de plus petit rang
+     * sont celles que l'on montre quand toutes ne tiennent pas à l'écran.
+     *
+     * En combat, une barre passe devant les autres à mesure que le tour de son
+     * acteur approche : celle de l'acteur qui joue vient en tête, puis celle du
+     * suivant, et ainsi de suite — une seule barre affichée suit donc le tour de
+     * combat. Viennent ensuite les barres dont l'acteur ne combat pas, puis
+     * celles qui n'ont pas d'acteur, dans l'ordre de leurs indices.
+     *
+     * @param {object} bar - La barre de main considérée.
+     *
+     * @returns {{tier: number, order: number}} Ses deux clés de rang, croissantes de la plus montrée à la moins montrée.
+     */
+    handBarPriority: function (bar) {
+        const id = bar?.id ?? 0;
+        const actorId = bar?.currentActor?.id;
+        if (!actorId) {
+            return {tier: 2, order: id};
+        }
+        const combat = game.combat;
+        const turns = combat?.turns ?? [];
+        const index = turns.findIndex(c => c.actor?.id === actorId);
+        if (index < 0 || typeof combat?.turn !== "number") {
+            return {tier: 1, order: id};
+        }
+        return {tier: 0, order: (index - combat.turn + turns.length) % turns.length};
+    },
+    /**
+     * Masque les barres qui dépassent le nombre affiché, en gardant celles dont
+     * le tour est le plus proche (cf. {@link handBarPriority}).
+     *
+     * Une barre masquée n'est pas détruite : elle garde son acteur, ses cartes
+     * et ses hooks, et continue de se tenir à jour — « afficher moins de mains »
+     * n'est qu'une vue, jamais une perte. Quand elle reparaît, ses descriptions
+     * sont réajustées : `fitDescriptionSize` ne mesure rien sur un élément
+     * masqué, et les cartes rendues pendant ce temps garderaient sinon une
+     * taille de police inadaptée.
+     *
+     * @returns {void}
+     */
+    applyHandVisibility: function () {
+        const bars = FqCardEngineModule.handBarList.filter(bar => bar?.html?.[0]);
+        const shown = FqCardEngineModule.visibleHandCount();
+
+        let visible = bars;
+        if (bars.length > shown) {
+            const ranked = [...bars].sort(function (a, b) {
+                const ka = FqCardEngineModule.handBarPriority(a);
+                const kb = FqCardEngineModule.handBarPriority(b);
+                return (ka.tier - kb.tier) || (ka.order - kb.order) || (a.id - b.id);
+            });
+            visible = ranked.slice(0, shown);
+        }
+
+        const keep = new Set(visible);
+        for (const bar of bars) {
+            const element = bar.html[0];
+            const hide = !keep.has(bar);
+            const wasHidden = element.classList.contains("fq-hand--off");
+            element.classList.toggle("fq-hand--off", hide);
+            if (wasHidden && !hide) {
+                bar.refitCardDescriptions?.();
+            }
+        }
     },
     /**
      * Le rang de tri d'une barre dans la pile, en deux clés : le palier, puis
@@ -82,14 +217,20 @@ export default {
      * là où il est le détacherait tout de même du document, ce qui interromprait
      * un glisser-déposer de carte en cours.
      *
+     * Décide d'abord QUI s'affiche (cf. {@link applyHandVisibility}) : les deux
+     * questions n'en font qu'une, puisque c'est le tour de combat qui tranche.
+     *
      * @returns {void}
      */
     sortHandBars: function () {
         const container = document.getElementById("fq-card-engine-hands-container");
         if (!container) return;
 
+        FqCardEngineModule.applyHandVisibility();
+
         const bars = FqCardEngineModule.handBarList
-            .filter(bar => bar?.html?.[0]?.parentElement === container);
+            .filter(bar => bar?.html?.[0]?.parentElement === container
+                && !bar.html[0].classList.contains("fq-hand--off"));
         if (bars.length < 2) return;
 
         const ranked = [...bars].sort(function (a, b) {

@@ -26,6 +26,17 @@
     /* Hauteur fixe du panel (cartes + overflow) */
     --fq-panel-h: calc(var(--fq-card-h) * var(--fq-scale) + var(--fq-overflow) + 12px);
 
+    /* Fenêtre visible de la pile de barres (curseur de largeur de la barre
+       d'outils) : largeur au-delà de laquelle les mains sont tronquées, posée en
+       pixels par `updateViewport`. `none` = curseur à fond de course, aucune
+       troncature. */
+    --fq-view-w: none;
+
+    /* Profondeur du fondu au bord tronqué, et air gardé au-dessus de la pile
+       pour la carte survolée, qui monte hors des barres. */
+    --fq-fade: 48px;
+    --fq-crop-lift: calc(70px * var(--fq-scale));
+
     /* Échelle du pied de barre (nom et statistiques de l'acteur). Elle suit le
        curseur de taille, mais de loin : de 0.6 à 2.6 pour les cartes, le pied ne
        va que de 0.9 à 1.4 — les statistiques grossissent avec la main sans jamais
@@ -79,9 +90,35 @@
     overflow: visible;
     padding-top: var(--fq-overflow);
     padding-bottom: 4px;
+    /* Borne posée par le curseur de largeur ; `none` tant qu'il est à fond. */
+    max-width: var(--fq-view-w);
+}
+
+/* ── Troncature en largeur de la pile de barres ──
+   Un masque alpha plutôt qu'une coupe : le bord tronqué s'efface en dégradé sur
+   `--fq-fade` au lieu de trancher les cartes au rasoir. Ni `overflow: hidden`
+   (qui ferait de la pile une zone de défilement) ni `clip-path` (qui ne sait pas
+   fondre). Le masque ne vaut que dans la boîte de la pile : on l'agrandit donc
+   vers le haut de `--fq-crop-lift`, marge négative à l'appui pour ne rien
+   déplacer, afin que la carte survolée — qui monte hors des barres — reste
+   entière. La classe n'est posée que lorsque les barres débordent réellement
+   (cf. `updateViewport`), si bien qu'une pile qui tient dans la fenêtre n'est
+   jamais masquée. ── */
+#fq-card-engine-container.fq-crop-w #fq-card-engine-hands-container {
+    padding-top: calc(var(--fq-overflow) + var(--fq-crop-lift));
+    margin-top: calc(-1 * var(--fq-crop-lift));
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--fq-fade)), transparent 100%);
+    mask-repeat: no-repeat;
 }
 
 
 #fq-card-engine-container.hidden #fq-card-engine-hands-container {
     display: none;
+}
+
+/* Marge gauche réservée au médaillon de portrait, qui déborde du coin supérieur
+   gauche de chaque barre (cf. `.fq-hand-avatar`) : sans elle, le mode flottant
+   — seul mode où le container est en `overflow: auto` — lui raboterait le bord. */
+#fq-card-engine-container.show-names #fq-card-engine-hands-container {
+    padding-left: calc(8px * var(--fq-stat-scale));
 }
