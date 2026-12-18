@@ -6,8 +6,7 @@
 # extraction rejoue une différence de fins de ligne sur tout le fichier.
 * text=auto eol=lf
 
-# Bases LevelDB du monde de test et médias : aucune conversion.
-tests/script/test-world/data/** -text
+# Médias : aucune conversion.
 *.png binary
 *.PNG binary
 *.webp binary

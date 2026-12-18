@@ -25,9 +25,3 @@ node_modules/
 .claude/
 
 /images/cards/draft/
-
-# Débris LevelDB des mondes de test (régénérés à chaque ouverture)
-tests/script/*/data/**/lost/
-tests/script/*/data/**/LOG
-tests/script/*/data/**/LOG.old
-tests/script/*/data/**/LOCK

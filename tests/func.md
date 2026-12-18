@@ -3,8 +3,6 @@
 `npm run build`
 `npm run build:json`
 `npm run test`
-`npm run testWorlds`
-`npm run testWorld:test`
 
 Blank World:
 
