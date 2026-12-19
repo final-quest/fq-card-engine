@@ -2,7 +2,7 @@
   "id": "fq-card-engine",
   "title": "FQ Card Engine",
   "description": "Module for Final Quest 8 Battle system with hand window for displaying cards",
-  "version": "3.0.3",
+  "version": "3.1.0",
   "license": "MIT for source code (LICENSE); Final Quest 8 game content all rights reserved (LICENSE-CONTENT)",
   "languages": [
     {
@@ -60,6 +60,7 @@
   ],
   "socket": true,
   "url": "https://github.com/final-quest/fq-card-engine",
+  "changelog": "https://github.com/final-quest/fq-card-engine/blob/final-quest-8/RELEASE.md",
   "manifest": "https://github.com/final-quest/fq-card-engine/releases/latest/download/module.json",
   "download": "https://github.com/final-quest/fq-card-engine/releases/latest/download/fq-card-engine.zip",
   "compatibility": {
@@ -129,8 +130,8 @@
         "type": "module",
         "reason": "Serves the dnd5e combat rules that left this module: death saving throws at the start of a turn, and initiative rolled on joining combat.",
         "compatibility": {
-          "minimum": "3.0.3",
-          "verified": "3.0.3"
+          "minimum": "3.1.0",
+          "verified": "3.1.0"
         }
       },
       {
@@ -138,8 +139,8 @@
         "type": "module",
         "reason": "This module restricts the movement of players' tokens.",
         "compatibility": {
-          "minimum": "3.0.3",
-          "verified": "3.0.3"
+          "minimum": "3.1.0",
+          "verified": "3.1.0"
         }
       }
     ]

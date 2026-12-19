@@ -1,6 +1,6 @@
 {
   "name": "fq-card-engine",
-  "version": "3.0.3",
+  "version": "3.1.0",
   "scripts": {
     "build": "npm run build:db",
     "build:db": "node ./utils/packs.mjs package pack",

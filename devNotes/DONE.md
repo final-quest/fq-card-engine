@@ -1,3 +1,40 @@
+v3.1.0:
+Feat :
+- Un joueur tient plusieurs personnages à la fois : le moteur ne connaît plus de « personnage de l'utilisateur », toute carte appartient à l'ACTEUR de la main dont elle sort, et chaque main prélève les ressources de SON acteur. Un utilisateur qui tient trois mains les joue tour à tour, chacune payant sur sa propre fiche
+- Ajout et retrait de barres de main ouverts à tous, un joueur à plusieurs personnages en tenant une par barre : les boutons + et − affichent une main de plus ou de moins, et la barre retirée est masquée et non détruite — elle garde son acteur et reparaît à son tour de combat
+- Chaque barre porte l'identité de son acteur : portrait et nom sur une seule ligne dans l'en-tête, puis ses propres jauges — une barre, un personnage, ses points de vie, son action, son mana et son zèle. Le portrait est hors des jauges, parce qu'il tient à l'identité du personnage et non à ses ressources, et reste donc affiché quand les statistiques sont masquées
+- L'ordre des mains suit le combat : l'acteur dont c'est le tour descend tout en bas de la pile, au plus près de ses cartes, et les autres combattants s'empilent au-dessus de lui dans l'ordre du combat, la file se lisant de bas en haut ; un acteur absent du combat reste au-dessus d'eux, dans l'ordre naturel des barres. Un combat qui n'a pas commencé n'a pas de tour courant, et l'ordre naturel vaut alors pour tous
+- Le réordonnancement est animé, chaque barre qui change de place étant d'abord replacée là où elle était puis relâchée vers sa nouvelle place (technique FLIP), afin que l'œil suive le mouvement au lieu de le subir ; et rien n'est touché quand l'ordre affiché est déjà le bon, remettre un nœud en place suffisant à interrompre un glisser-déposer de carte en cours
+- Curseur « Largeur visible » : il borne la place que la pile de barres prend à l'écran, en part de la place que l'écran lui laisse et non de l'écran entier — à fond de course rien n'est borné et la pile se comporte comme avant. En deçà, les barres plus larges que la fenêtre s'effacent en dégradé sur son bord droit, le masque n'étant posé que si elles débordent réellement
+- Le glissement horizontal qui ramène les cartes cachées s'arrête désormais au bord visible et non au bord de l'écran, si bien que le curseur de largeur ne peut jamais rendre une carte définitivement inatteignable
+- Le sélecteur de la barre d'outils désigne un personnage et non plus un joueur, et ses avertissements suivent : aucun personnage jouable (il faut posséder un personnage pourvu d'une main FQ), ou ce n'est pas le tour d'un personnage que l'on possède
+
+Fix :
+- Une attaque d'opportunité ne consomme plus de ressource. dnd5e ne livre pas la même INSTANCE d'activité aux deux bouts de la chaîne : `Activity#use` travaille sur l'activité d'un CLONE de l'objet et c'est ce clone que reçoit `preUseActivity`, alors que le jet qui suit repart de l'activité EMBARQUÉE — une table indexée par l'activité elle-même ne retrouvait donc rien, la sélection de cibles figée retombait silencieusement sur la sélection vivante, et l'attaque redevenait payante
+- Les activités sont désormais indexées par UUID, que le clonage conserve et qui distingue deux jetons NON LIÉS d'un même acteur, contrairement à l'identifiant relatif qu'une horde de squelettes partage ; une activité sans UUID retombe sur son identité d'objet. Une entrée se consomme : lue une fois, puis oubliée
+
+Chore :
+- La génération de monde aléatoire quitte le module : elle est portée par FQ Arcades, avec ses scripts, son monde de test et ses assets
+- Montée en 3.1.0 : la 3.0.3 n'a jamais été publiée et son contenu est porté par cette version
+- Version alignée sur le reste de la famille FQ : tous les modules FQ sont publiés ensemble sur le même numéro
+
+v3.0.2:
+Feat :
+- Monnaie verrouillée sous droits limités : la bourse passe en lecture seule sur la feuille, le gestionnaire de monnaie de dnd5e est retiré, et toute écriture sur system.currency est refusée — « vos droits sont limités : vous ne pouvez pas modifier votre monnaie »
+- PV de montée de niveau toujours pris à la moyenne sous droits limités : le jet est retiré et un avancement portant autre chose est refusé, en nommant la classe et le niveau
+- Multiclassing ouvert seulement à partir d'un certain niveau, annoncé sur la macro de montée de niveau
+- Macro MJ de migration des decks et des bibliothèques depuis les compendiums
+- Saison 3 épisodes 1 et 2 : nouveau contenu, et mise à jour des classes Mage Blanc et Élémentaliste
+
+Fix :
+- Correction de la limitation des droits : espèce et historique sont filtrés de la construction du personnage, à la création comme à la suppression, et le mode jeu couvre désormais toutes les feuilles d'objet
+- Approbation correcte des macros d'effets importées. Une macro de script n'est exécutable par un autre utilisateur que son auteur qu'une fois APPROUVÉE, et Foundry ne tient pour approuvée qu'une macro dont l'auteur ou l'approbateur est un utilisateur EXISTANT du monde — recopier le document du compendium tel quel y laisse un inconnu comme auteur. La copie est donc créée, ou celle déjà présente approuvée, côté MJ via la socket, et le raccourci qui évite cet aller-retour ne vaut que pour une macro présente ET exécutable
+- Signe des bonus de formule : un bonus est une ADDITION tant qu'il ne porte pas lui-même son opérateur, le « + » est donc posé devant tout bonus qui n'en commence pas un et non plus seulement devant ceux qui commencent par un chiffre. Un bonus ouvrant sur une fonction (trunc(@con/3), ceil(...), min(...)) ou sur une parenthèse était simplement accolé à la formule, que Foundry refuse de lire, et le soin ou les dégâts avortaient entièrement
+
+Chore :
+- Support de la version Foundry 14.371 et DND5E 6.1.2
+- Suppression des références à fq-npc-ai
+
 v3.0.1:
 Feat :
 - Encyclopédie des cartes : toutes les cartes des compendiums de decks, tous modules confondus, en lecture seule, groupées par classe, avec les filtres, la recherche et l'aperçu du grimoire
