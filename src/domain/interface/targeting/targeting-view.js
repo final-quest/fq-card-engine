@@ -4,6 +4,7 @@ import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import Constants from "../../constants.js";
 import RollService from "../../engine/roll/roll-service.js";
 import Geometry from "../../engine/shared/geometry.js";
+import LineOfSight from "../../engine/shared/line-of-sight.js";
 
 /**
  * View-model d'affichage du ciblage pour la "dialog-play" .
@@ -47,9 +48,16 @@ export default class TargetingView {
         // d'une zone posée à portée restent des cibles valides.
         const casterToken = TargetingPredicates.findCasterToken(Constants.actorCurrent);
         const outOfReachByToken = new Map();
+        const blockedTokens = new Set();
         if (casterToken && !isZone && !isAdjacent && !isCombat) {
             for (const entry of TargetingPredicates.findOutOfReachTargets(casterToken, tokens, minReach, maxReach)) {
                 outOfReachByToken.set(entry.target, entry.dist);
+            }
+            // Les ciblages automatiques (adjacent, combat) n'ont rien à marquer :
+            // l'acquisition a déjà écarté ce qu'un mur dérobe, et une zone se
+            // contrôle à la pose, pas cible par cible.
+            for (const target of LineOfSight.findBlockedTargets(casterToken, tokens)) {
+                blockedTokens.add(target);
             }
         }
 
@@ -67,6 +75,7 @@ export default class TargetingView {
                 hpMax,
                 hpPct: Math.round((hpValue / hpMax) * 100),
                 outOfReach: outOfReachByToken.has(t),
+                blockedByWall: blockedTokens.has(t),
                 dist,
                 hasDist: dist !== null,
                 distUnitKey: dist > 1

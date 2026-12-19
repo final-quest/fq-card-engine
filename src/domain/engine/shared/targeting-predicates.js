@@ -1,4 +1,5 @@
 import Geometry from "./geometry.js";
+import LineOfSight from "./line-of-sight.js";
 import Constants from "../../constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import ActivityMemo from "./activity-memo.js";
@@ -243,20 +244,26 @@ export default class TargetingPredicates {
      * `CombatTargeting`, qui ne diffèrent que par leur pré-filtre (tokens de la
      * scène vs. combattants d'un camp) et leur borne haute par défaut.
      *
+     * Une cible qu'un mur dérobe au lanceur n'est pas acquise : l'acquisition est
+     * automatique, personne ne la relit, et un ennemi désigné derrière une
+     * cloison ne se verrait nulle part. Le filtre ne coûte rien quand la
+     * fonctionnalité est éteinte ({@link LineOfSight.isBlocked} rend alors
+     * `false` sans rien mesurer).
+     *
      * @param {object}   casterToken     - Le document token du lanceur.
      * @param {object[]} candidates      - Les tokens déjà pré-filtrés à considérer.
      * @param {number}   minReach        - La portée minimale résolue (falsy = 0).
      * @param {number}   maxReach        - La portée maximale résolue (falsy = `fallbackMax`).
      * @param {number}   [fallbackMax=1] - La borne haute par défaut quand `maxReach` est vide.
      *
-     * @returns {object[]} Les tokens candidats dans l'anneau de portée.
+     * @returns {object[]} Les tokens candidats dans l'anneau de portée et en vue.
      */
     static tokensWithinRange(casterToken, candidates, minReach, maxReach, fallbackMax = 1) {
         const min = minReach || 0;
         const max = (maxReach || fallbackMax) + Constants.rangeBonus;
         return candidates.filter(token => {
             const dist = Geometry.distanceBetweenTokens(casterToken, token);
-            return dist >= min && dist <= max;
+            return dist >= min && dist <= max && !LineOfSight.isBlocked(casterToken, token);
         });
     }
 

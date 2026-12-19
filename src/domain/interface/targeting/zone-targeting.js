@@ -4,6 +4,7 @@ import CardEffect from "../../engine/shared/card-effect.js";
 import RollService from "../../engine/roll/roll-service.js";
 import TargetingPredicates from "../../engine/shared/targeting-predicates.js";
 import Geometry from "../../engine/shared/geometry.js";
+import LineOfSight from "../../engine/shared/line-of-sight.js";
 
 /**
  * Ciblage par zone (targetType « Zone ») : pose interactive d'une forme sur le
@@ -13,6 +14,15 @@ import Geometry from "../../engine/shared/geometry.js";
  * Le contrôle de portée s'applique à la distance lanceur → point d'origine de la
  * zone, PAS à chaque token couvert : une zone posée à portée touche aussi les
  * tokens en bordure. Toutes les méthodes sont statiques : la classe sert de namespace.
+ *
+ * Les murs, quand le réglage les arme, interviennent en DEUX temps, aux deux
+ * endroits où la zone touche la géométrie de la scène :
+ * - à la pose, le lanceur doit voir l'origine de la zone (on ne pose pas une
+ *   boule de feu dans une pièce dont on ignore le contenu) ;
+ * - à la couverture, chaque case touchée doit être vue DEPUIS L'ORIGINE de la
+ *   zone — un souffle ne contourne pas l'angle d'un couloir.
+ * La portée, elle, reste mesurée du lanceur à l'origine : les murs ne changent
+ * pas l'unité de mesure, seulement ce qui est atteignable.
  */
 export default class ZoneTargeting {
     /**
@@ -22,6 +32,7 @@ export default class ZoneTargeting {
         OK: "ok",
         CANCELLED: "cancelled",
         OUT_OF_REACH: "outOfReach",
+        BLOCKED_BY_WALL: "blockedByWall",
         NO_CASTER_TOKEN: "noCasterToken",
     });
 
@@ -250,6 +261,10 @@ export default class ZoneTargeting {
                 ui.notifications.warn(game.i18n.format("FQCARDENGINE.WarningMsgZoneOutOfReach", reach));
                 return {status: ZoneTargeting.PLACEMENT.OUT_OF_REACH, count: 0};
             }
+            if (ZoneTargeting.isZoneHiddenFromCaster(casterToken, region)) {
+                ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningMsgZoneBlockedByWall"));
+                return {status: ZoneTargeting.PLACEMENT.BLOCKED_BY_WALL, count: 0};
+            }
             const covered = ZoneTargeting.tokensCoveredByRegion(region);
             ZoneTargeting.retargetTo(covered);
             ZoneTargeting.#zonePlaced = true;
@@ -267,18 +282,63 @@ export default class ZoneTargeting {
      * ce set est peuplé de façon asynchrone par le client et reste vide juste
      * après la pose (il ne sert que de repli si `testPoint` est indisponible).
      *
+     * Un mur retranche de la zone ce qu'elle ne voit pas : une case couverte ne
+     * compte que si l'origine de la zone la voit. Un token à cheval sur la
+     * cloison reste donc touché par la case exposée, et épargné s'il n'en a
+     * aucune — la même règle « au moins une ligne libre » que le ciblage direct.
+     * Le repli `region.tokens` ne peut pas l'appliquer, faute de cases : il reste
+     * un repli, déjà sans géométrie.
+     *
      * @param {object} region - La région posée.
      *
-     * @returns {object[]} Les documents token couverts.
+     * @returns {object[]} Les documents token couverts et vus de l'origine de la zone.
      */
     static tokensCoveredByRegion(region) {
         if (typeof region?.testPoint !== "function") {
             return [...(region?.tokens ?? [])];
         }
         const half = (game.canvas?.scene?.dimensions?.size ?? 0) / 2;
+        const origin = ZoneTargeting.sightOrigin(region);
         return [...(game.canvas?.scene?.tokens ?? [])].filter(token =>
             Geometry.getAllSquaresOccupiedByToken(token.x, token.y, token.width, token.height)
-                .some(corner => region.testPoint({x: corner.x + half, y: corner.y + half, elevation: token.elevation ?? 0})));
+                .some(corner => {
+                    const center = {x: corner.x + half, y: corner.y + half};
+                    return region.testPoint({...center, elevation: token.elevation ?? 0})
+                        && !LineOfSight.isPointBlocked(origin, center);
+                }));
+    }
+
+    /**
+     * Le point d'où la zone « regarde » : le centre d'un rectangle, le centre
+     * d'un cercle, le sommet d'un cône, le départ d'une ligne. C'est la
+     * normalisation que fait déjà {@link ZoneTargeting.buildPlacementFx} pour les
+     * FX, relue ici pour n'avoir qu'une seule définition de l'origine d'une forme.
+     *
+     * Ce n'est PAS `squareOrigin`, qui ramène l'ancrage au coin de sa case pour
+     * mesurer des distances en cases entières : une ligne de vue tirée d'un coin
+     * longerait les murs qui bordent la case.
+     *
+     * @param {object} region - La région posée (sa première forme porte l'origine).
+     *
+     * @returns {{x: number, y: number}|null} Le point d'origine, ou null sans forme.
+     */
+    static sightOrigin(region) {
+        const fx = ZoneTargeting.buildPlacementFx(region?.shapes?.[0]);
+        return fx ? {x: fx.x, y: fx.y} : null;
+    }
+
+    /**
+     * La zone posée est-elle hors de vue du lanceur ? Mesurée du jeton du lanceur
+     * (cases occupées comprises) à l'origine de la zone, comme le contrôle de
+     * portée mesure sa distance.
+     *
+     * @param {object} casterToken - Le document token du lanceur.
+     * @param {object} region      - La région posée.
+     *
+     * @returns {boolean} `true` si un mur sépare le lanceur de l'origine de la zone.
+     */
+    static isZoneHiddenFromCaster(casterToken, region) {
+        return LineOfSight.isTokenBlockedFromPoint(casterToken, ZoneTargeting.sightOrigin(region));
     }
 
     /**

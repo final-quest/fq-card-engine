@@ -28,6 +28,7 @@ const TARGETING_FORM_ERROR = {
     [ResourceHandler.TARGETING_VERDICT.TOO_MANY]: "FQCARDENGINE.DialogPlayFormErrorTooManyTargets",
     [ResourceHandler.TARGETING_VERDICT.NO_CASTER_TOKEN]: "FQCARDENGINE.DialogPlayFormErrorNoTokenOnScene",
     [ResourceHandler.TARGETING_VERDICT.OUT_OF_REACH]: "FQCARDENGINE.DialogPlayFormErrorOutOfReach",
+    [ResourceHandler.TARGETING_VERDICT.BLOCKED_BY_WALL]: "FQCARDENGINE.DialogPlayFormErrorBlockedByWall",
 };
 
 // Dialogue « Jouer la carte » actuellement ouvert. Une seule instance doit

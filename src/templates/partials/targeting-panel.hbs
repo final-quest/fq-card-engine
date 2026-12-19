@@ -23,7 +23,7 @@
     {{/if}}
 
     {{#each targets}}
-        <div class="fq-play-target{{#if outOfReach}} fq-play-target--oor{{/if}}">
+        <div class="fq-play-target{{#if outOfReach}} fq-play-target--oor{{else}}{{#if blockedByWall}} fq-play-target--oor{{/if}}{{/if}}">
             <img class="fq-play-target-img" src="{{img}}" alt="{{name}}"/>
             <div class="fq-play-target-info">
                 <span class="fq-play-target-name">{{name}}</span>
@@ -31,12 +31,18 @@
                     <span class="fq-play-gauge-label fq-gauge-hp">❤</span>
                     <span class="fq-play-gauge-val">{{hpValue}}/{{hpMax}}</span>
                 </div>
-                {{!-- Distance et hors-portée sur une seule ligne : « 3 cases, hors de portée ». --}}
+                {{!-- Distance et motif de refus sur une seule ligne : « 3 cases, hors de portée »,
+                      « 3 cases, derrière un mur ». Un seul motif est annoncé : hors de portée
+                      prime, c'est celui que le joueur corrige en se déplaçant. --}}
                 {{#if hasDist}}
-                    <span class="fq-play-target-reach">{{dist}} {{localize distUnitKey}}{{#if outOfReach}}, <span class="fq-play-target-oor-label">{{localize "FQCARDENGINE.TargetingPanelOutOfReach"}}</span>{{/if}}</span>
+                    <span class="fq-play-target-reach">{{dist}} {{localize distUnitKey}}{{#if outOfReach}}, <span class="fq-play-target-oor-label">{{localize "FQCARDENGINE.TargetingPanelOutOfReach"}}</span>{{else}}{{#if blockedByWall}}, <span class="fq-play-target-oor-label">{{localize "FQCARDENGINE.TargetingPanelBlockedByWall"}}</span>{{/if}}{{/if}}</span>
                 {{else}}
                     {{#if outOfReach}}
                         <span class="fq-play-target-oor-label">{{localize "FQCARDENGINE.TargetingPanelOutOfReach"}}</span>
+                    {{else}}
+                        {{#if blockedByWall}}
+                            <span class="fq-play-target-oor-label">{{localize "FQCARDENGINE.TargetingPanelBlockedByWall"}}</span>
+                        {{/if}}
                     {{/if}}
                 {{/if}}
             </div>

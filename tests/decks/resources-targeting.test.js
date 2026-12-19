@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, test, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
 import fs from "fs";
 import path from "path";
 
@@ -20,6 +20,7 @@ const {makeHandCard} = await import("./play-harness.js");
 const CardSelection = (await import("../../src/domain/interface/window/card-selection.js")).default;
 const FormError = (await import("../../src/core/error/form-error.model.js")).default;
 const {DECKS_DIR, worldFixture, isFilled, resolveFormula, reachAllowsFixtureDistance, installMacroStub} = await import("./corpus-helpers.js");
+const LineOfSight = (await import("../../src/domain/engine/shared/line-of-sight.js")).default;
 installMacroStub();
 
 /**
@@ -581,6 +582,68 @@ describe("EXHA-04 : ciblage/portée", () => {
             expect(result.hpCalls).toHaveLength(0);
         }
     );
+
+    // Murs : la même carte, la même cible à portée, joue ou ne joue pas selon
+    // qu'un mur s'interpose. Le réglage et le backend de polygones sont pilotés
+    // par espion plutôt que montés dans le monde : c'est le VERDICT de la ligne
+    // de vue qui est sous test ici, pas la lecture du canvas (couverte par
+    // tests/engine/line-of-sight.test.js).
+    describe("EXHA-04 : murs (ligne de vue)", () => {
+        /**
+         * Arme le blocage par les murs pour la durée d'un test.
+         *
+         * @param {boolean} blocked - Vrai si tout segment doit être réputé coupé.
+         *
+         * @returns {void}
+         */
+        const spies = [];
+        const spyOnLineOfSight = (method, value) => {
+            spies.push(vi.spyOn(LineOfSight, method).mockReturnValue(value));
+        };
+        const withWalls = blocked => {
+            spyOnLineOfSight("isEnabled", true);
+            spyOnLineOfSight("isSegmentBlocked", blocked);
+        };
+
+        // Restauration ciblée (et non `restoreAllMocks`) : les doublures du
+        // harnais de jeu sont montées au chargement du fichier, une restauration
+        // globale les viderait pour les suites suivantes.
+        afterEach(() => {
+            spies.splice(0).forEach(spy => spy.mockRestore());
+        });
+
+        test("cible à portée mais derrière un mur -> garde-fou (FormError BlockedByWall), aucun hpCalls", async () => {
+            expect(reachCandidatesInRange.length).toBeGreaterThanOrEqual(1);
+            const {card, choiceIndex} = reachCandidatesInRange[0];
+            withWalls(true);
+
+            const result = await playChoice(card, choiceIndex, {world: abundantWorld()});
+
+            expect(result.threw).toBe(true);
+            expect(result.error).toBeInstanceOf(FormError);
+            expect(result.error.message).toContain("FQCARDENGINE.DialogPlayFormErrorBlockedByWall");
+            expect(result.hpCalls).toHaveLength(0);
+        });
+
+        test("même carte, même cible, aucun mur : le jeu reste accepté", async () => {
+            const {card, choiceIndex} = reachCandidatesInRange[0];
+            withWalls(false);
+
+            const result = await playChoice(card, choiceIndex, {world: abundantWorld()});
+
+            expect(result.threw).toBe(false);
+        });
+
+        test("réglage éteint : un mur partout ne change rien", async () => {
+            const {card, choiceIndex} = reachCandidatesInRange[0];
+            spyOnLineOfSight("isEnabled", false);
+            spyOnLineOfSight("isSegmentBlocked", true);
+
+            const result = await playChoice(card, choiceIndex, {world: abundantWorld()});
+
+            expect(result.threw).toBe(false);
+        });
+    });
 });
 
 /**

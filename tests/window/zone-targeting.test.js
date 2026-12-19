@@ -16,6 +16,7 @@ const {mountWorld} = await import("../decks/play-harness.js");
 const {installDeterministicRoll, resetDiceControl} = await import("../decks/deterministic-roll.js");
 const ZoneTargeting = (await import("../../src/domain/interface/targeting/zone-targeting.js")).default;
 const {makeChoice} = await import("../factories.js");
+const LineOfSight = (await import("../../src/domain/engine/shared/line-of-sight.js")).default;
 
 /**
  * Fabrique un document token de scène avec son placeable espionnable (`object.setTarget`).
@@ -388,5 +389,84 @@ describe("ZoneTargeting.placeZoneAndAcquireTargets — acquisition des cibles", 
         expect(ui.notifications.warn).toHaveBeenCalledTimes(1);
         expect(placeRegion).not.toHaveBeenCalled();
         expect(result).toEqual({status: "noCasterToken", count: 0});
+    });
+});
+
+describe("ZoneTargeting — murs (ligne de vue)", () => {
+    const spies = [];
+
+    /**
+     * Arme la ligne de vue avec un verdict de collision piloté.
+     *
+     * @param {Function} collide - (from, to) -> booléen « segment coupé ».
+     *
+     * @returns {void}
+     */
+    const withWalls = collide => {
+        spies.push(vi.spyOn(LineOfSight, "isEnabled").mockReturnValue(true));
+        spies.push(vi.spyOn(LineOfSight, "isSegmentBlocked").mockImplementation(collide));
+    };
+
+    // Restauration ciblée : les doublures du harnais sont montées au chargement
+    // du fichier, `restoreAllMocks` les viderait pour les suites suivantes.
+    afterEach(() => spies.splice(0).forEach(spy => spy.mockRestore()));
+
+    test("sightOrigin vise le centre de la forme, pas le coin de sa case", () => {
+        mountZoneWorld();
+        expect(ZoneTargeting.sightOrigin(regionLike({x: 2, y: 7}))).toEqual({x: 2, y: 7});
+
+        const rect = {shapes: [{type: "rectangle", x: 0, y: 0, width: 10, height: 10}]};
+        expect(ZoneTargeting.sightOrigin(rect)).toEqual({x: 5, y: 5});
+        expect(ZoneTargeting.sightOrigin({shapes: []})).toBeNull();
+    });
+
+    test("une case que l'origine de la zone ne voit pas est retranchée de la couverture", () => {
+        const seen = sceneToken({id: "seen", x: 0, y: 0});     // centre (2.5, 2.5)
+        const hidden = sceneToken({id: "hidden", x: 0, y: 5});  // centre (2.5, 7.5)
+        mountZoneWorld(null, [casterToken(), seen, hidden]);
+        withWalls((_from, to) => to.y === 7.5);
+
+        const region = regionLike({x: 2, y: 7}, ({x}) => x < 5);
+
+        expect(ZoneTargeting.tokensCoveredByRegion(region)).toEqual([seen]);
+    });
+
+    test("un grand jeton reste touché par sa case exposée", () => {
+        // 2×2 posé en (0,0) : cases centrées en (2.5,2.5), (2.5,7.5), (7.5,2.5), (7.5,7.5).
+        const big = sceneToken({id: "big", x: 0, y: 0, width: 2, height: 2});
+        mountZoneWorld(null, [big]);
+        withWalls((_from, to) => to.y === 7.5);
+
+        expect(ZoneTargeting.tokensCoveredByRegion(regionLike({x: 2, y: 7}, () => true))).toEqual([big]);
+    });
+
+    test("zone posée hors de vue du lanceur : avertissement, statut blockedByWall, aucune cible", async () => {
+        const enemy = sceneToken({id: "t1", x: 0, y: 5});
+        const region = regionLike({x: 2, y: 7}, () => true); // distance 1, donc à portée
+        mountZoneWorld(region, [casterToken(), enemy]);
+        withWalls(() => true);
+
+        const result = await ZoneTargeting.placeZoneAndAcquireTargets(
+            makeChoice({targetType: "Zone", zoneShape: "circle", zoneSize: "2", maxReach: "3"}));
+
+        expect(ui.notifications.warn).toHaveBeenCalledTimes(1);
+        expect(enemy.object.setTarget).not.toHaveBeenCalledWith(true, {releaseOthers: false});
+        expect(region.delete).toHaveBeenCalledTimes(1);
+        expect(result).toEqual({status: "blockedByWall", count: 0});
+        expect(ZoneTargeting.hasPlacement()).toBe(false);
+    });
+
+    test("réglage éteint : un mur partout ne retranche rien", async () => {
+        const enemy = sceneToken({id: "t1", x: 0, y: 5});
+        const region = regionLike({x: 2, y: 7}, () => true);
+        mountZoneWorld(region, [casterToken(), enemy]);
+        spies.push(vi.spyOn(LineOfSight, "isEnabled").mockReturnValue(false));
+        spies.push(vi.spyOn(LineOfSight, "isSegmentBlocked").mockReturnValue(true));
+
+        const result = await ZoneTargeting.placeZoneAndAcquireTargets(
+            makeChoice({targetType: "Zone", zoneShape: "circle", zoneSize: "2", maxReach: "3"}));
+
+        expect(enemy.object.setTarget).toHaveBeenCalledWith(true, {releaseOthers: false});
+        expect(result.status).toBe("ok");
     });
 });

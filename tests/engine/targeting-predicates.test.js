@@ -1,5 +1,7 @@
-import {beforeEach, describe, expect, test} from "vitest";
+import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
 import TargetingPredicates from "../../src/domain/engine/shared/targeting-predicates.js";
+import LineOfSight from "../../src/domain/engine/shared/line-of-sight.js";
+import Constants from "../../src/domain/constants.js";
 
 // Prédicats purs : aucun DOM, aucun ChatMessage. Les cas de comptage sont
 // totalement purs ; `findCasterToken`/`findOutOfReachTargets` lisent seulement
@@ -97,5 +99,38 @@ describe("TargetingPredicates.findOutOfReachTargets", () => {
         const out = TargetingPredicates.findOutOfReachTargets(caster, [small], 1, 1);
         expect(out).toHaveLength(1);
         expect(out[0].dist).toBe(0);
+    });
+});
+
+describe("TargetingPredicates.tokensWithinRange", () => {
+    const caster = {document: {x: 0, y: 0, width: 1, height: 1}, name: "Lanceur"};
+    const near = {document: {x: 100, y: 0, width: 1, height: 1}, name: "Proche"};
+    const far = {document: {x: 300, y: 0, width: 1, height: 1}, name: "Lointain"};
+    const spies = [];
+
+    beforeEach(() => {
+        globalThis.game = {canvas: {scene: {dimensions: {size: 100}}}};
+        // Le bonus de portée de l'acteur suppose un acteur courant complet : il est
+        // neutralisé ici, c'est l'anneau et la ligne de vue qui sont sous test.
+        spies.push(vi.spyOn(Constants, "rangeBonus", "get").mockReturnValue(0));
+    });
+
+    afterEach(() => {
+        spies.splice(0).forEach(spy => spy.mockRestore());
+    });
+
+    test("ne retient que l'anneau [min, max]", () => {
+        expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, 1)).toEqual([near]);
+        expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 2, 3)).toEqual([far]);
+    });
+
+    test("une cible qu'un mur dérobe n'est pas acquise, même à portée", () => {
+        spies.push(vi.spyOn(LineOfSight, "isBlocked").mockImplementation((_caster, token) => token === near));
+        expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, 3)).toEqual([far]);
+    });
+
+    test("réglage éteint : la ligne de vue ne retire rien", () => {
+        spies.push(vi.spyOn(LineOfSight, "isEnabled").mockReturnValue(false));
+        expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, 3)).toEqual([near, far]);
     });
 });

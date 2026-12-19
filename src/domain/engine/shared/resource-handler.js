@@ -1,4 +1,5 @@
 import TargetingPredicates from "./targeting-predicates.js";
+import LineOfSight from "./line-of-sight.js";
 import Constants from "../../constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {createWarning} from "../../../core/utils/chat.utils.js";
@@ -257,7 +258,7 @@ export default class ResourceHandler {
      * Verdicts possibles de l'évaluation du ciblage (objet gelé). Les verdicts de
      * comptage réutilisent les valeurs de `TargetingPredicates.TARGET_COUNT`
      * (source unique) pour éviter toute désynchronisation silencieuse ; s'y
-     * ajoutent les verdicts propres au ciblage (token du lanceur, portée).
+     * ajoutent les verdicts propres au ciblage (token du lanceur, portée, murs).
      */
     static TARGETING_VERDICT = Object.freeze({
         OK: TargetingPredicates.TARGET_COUNT.OK,
@@ -266,6 +267,7 @@ export default class ResourceHandler {
         TOO_MANY: TargetingPredicates.TARGET_COUNT.TOO_MANY,
         NO_CASTER_TOKEN: "noCasterToken",
         OUT_OF_REACH: "outOfReach",
+        BLOCKED_BY_WALL: "blockedByWall",
     });
 
     /**
@@ -283,24 +285,32 @@ export default class ResourceHandler {
      * @param {number} maxReach     - La portée maximale (en cases).
      * @param {string} [targetType=CardFqSystem.TARGET_TYPE_DEFAULT] - Le type de ciblage FQ.
      *
-     * @returns {{verdict: string, targets: object[], outOfReach: {target: object, dist: number}[]}}
-     *          Le verdict (`TARGETING_VERDICT`), les cibles courantes et, le cas échéant, les cibles hors portée.
+     * @returns {{verdict: string, targets: object[], outOfReach: {target: object, dist: number}[], blocked: object[]}}
+     *          Le verdict (`TARGETING_VERDICT`), les cibles courantes et, le cas échéant,
+     *          les cibles hors portée ou celles qu'un mur dérobe.
      */
     static evaluateTargeting(actor, nbTargets, minReach, maxReach, targetType = CardFqSystem.TARGET_TYPE_DEFAULT) {
         const targets = Constants.myTargets(targetType);
         const countVerdict = TargetingPredicates.evaluateTargetCount(targets.length, nbTargets);
         if (countVerdict !== TargetingPredicates.TARGET_COUNT.OK) {
-            return {verdict: countVerdict, targets, outOfReach: []};
+            return {verdict: countVerdict, targets, outOfReach: [], blocked: []};
         }
         const casterToken = TargetingPredicates.findCasterToken(actor);
         if (!casterToken) {
-            return {verdict: ResourceHandler.TARGETING_VERDICT.NO_CASTER_TOKEN, targets, outOfReach: []};
+            return {verdict: ResourceHandler.TARGETING_VERDICT.NO_CASTER_TOKEN, targets, outOfReach: [], blocked: []};
         }
         const outOfReach = TargetingPredicates.findOutOfReachTargets(casterToken, targets, minReach, maxReach);
         if (outOfReach.length > 0) {
-            return {verdict: ResourceHandler.TARGETING_VERDICT.OUT_OF_REACH, targets, outOfReach};
+            return {verdict: ResourceHandler.TARGETING_VERDICT.OUT_OF_REACH, targets, outOfReach, blocked: []};
         }
-        return {verdict: ResourceHandler.TARGETING_VERDICT.OK, targets, outOfReach: []};
+        // La portée d'abord, le mur ensuite : une cible à la fois trop loin ET
+        // derrière une cloison s'annonce d'abord trop loin, le reproche le plus
+        // utile au joueur étant celui qu'il peut corriger en se déplaçant.
+        const blocked = LineOfSight.findBlockedTargets(casterToken, targets);
+        if (blocked.length > 0) {
+            return {verdict: ResourceHandler.TARGETING_VERDICT.BLOCKED_BY_WALL, targets, outOfReach: [], blocked};
+        }
+        return {verdict: ResourceHandler.TARGETING_VERDICT.OK, targets, outOfReach: [], blocked: []};
     }
 
     /**
@@ -316,10 +326,11 @@ export default class ResourceHandler {
      * @param {number} info.minReach   - La portée minimale (message hors-portée).
      * @param {number} info.maxReach   - La portée maximale (message hors-portée).
      * @param {{target: object, dist: number}[]} [info.outOfReach] - Les cibles hors portée.
+     * @param {object[]} [info.blocked] - Les cibles qu'un mur dérobe au lanceur.
      *
      * @returns {void}
      */
-    static warnTargeting(actor, {verdict, nbTargets, minReach, maxReach, outOfReach = []}) {
+    static warnTargeting(actor, {verdict, nbTargets, minReach, maxReach, outOfReach = [], blocked = []}) {
         const V = ResourceHandler.TARGETING_VERDICT;
         if (verdict === V.NO_TARGET) {
             createWarning(game.i18n.localize("FQCARDENGINE.WarningMsgNoTarget"), {actor});
@@ -333,6 +344,12 @@ export default class ResourceHandler {
             outOfReach.forEach(({target, dist}) => {
                 createWarning(game.i18n.format("FQCARDENGINE.WarningMsgCantReachTarget", {
                     targetName: target.name, minReach, maxReach, dist
+                }), {actor: Constants.actorCurrent});
+            });
+        } else if (verdict === V.BLOCKED_BY_WALL) {
+            blocked.forEach(target => {
+                createWarning(game.i18n.format("FQCARDENGINE.WarningMsgTargetBlockedByWall", {
+                    targetName: Constants.tokenName(target) ?? target?.name
                 }), {actor: Constants.actorCurrent});
             });
         }
