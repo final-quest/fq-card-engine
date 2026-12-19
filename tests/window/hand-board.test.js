@@ -386,50 +386,39 @@ describe("cardClicked — Maj + clic gauche sacrifie la carte contre un point d'
 });
 
 /**
- * Une seule révélation de pioche à l'écran à la fois : les cartes piochées
- * pendant qu'une autre joue restent en tampon et partent ensemble ensuite.
- * Le verrou est porté par la CLASSE, toutes barres confondues.
+ * Une seule révélation de pioche à l'écran à la fois : la plus récente CHASSE
+ * celle qui s'affiche. Rien n'est mis en file d'attente — les cartes de la
+ * révélation coupée ne sont pas rejouées, elles sont déjà en main. L'écran est
+ * partagé par la CLASSE, toutes barres confondues.
  */
 describe("flushDrawReveal", () => {
     /**
-     * Construit une barre minimale dont la révélation est simulée : son tampon,
-     * son `playDrawReveal` espionné et le moyen de terminer l'animation.
+     * Construit une barre minimale dont la révélation est simulée : son tampon
+     * et son `playDrawReveal` espionné.
      *
      * @param {object[]} cards - Les cartes déjà en tampon.
      *
-     * @returns {{bar: object, played: Function, end: Function}} La barre, l'espion et la fin d'animation.
+     * @returns {{bar: object, played: Function}} La barre et l'espion.
      */
     function givenBar(cards) {
-        let end;
-        const played = vi.fn(() => new Promise(resolve => {
-            end = resolve;
-        }));
+        const played = vi.fn(() => Promise.resolve());
         const bar = {
             _drawRevealBuffer: [...cards],
             _drawRevealTimer: null,
             playDrawReveal: played,
             flushDrawReveal: HandBoard.prototype.flushDrawReveal
         };
-        return {bar, played, end: () => end()};
-    }
-
-    /**
-     * Laisse filer les continuations de promesses en attente.
-     *
-     * @returns {Promise<void>}
-     */
-    async function settle() {
-        for (let i = 0; i < 5; i++) {
-            await Promise.resolve();
-        }
+        return {bar, played};
     }
 
     beforeEach(() => {
-        HandBoard.drawRevealRunning = null;
+        HandBoard.drawRevealToken = 0;
+        HandBoard.drawRevealCancel = null;
     });
 
     afterEach(() => {
-        HandBoard.drawRevealRunning = null;
+        HandBoard.drawRevealToken = 0;
+        HandBoard.drawRevealCancel = null;
     });
 
     it("révèle le tampon et le vide", () => {
@@ -441,49 +430,122 @@ describe("flushDrawReveal", () => {
         expect(bar._drawRevealBuffer).toEqual([]);
     });
 
-    it("ne superpose pas deux révélations, même entre barres différentes", async () => {
+    it("coupe la révélation à l'écran avant de lancer la sienne", () => {
+        const cancel = vi.fn();
+        HandBoard.drawRevealCancel = cancel;
+        const {bar, played} = givenBar([{id: "c2"}]);
+
+        bar.flushDrawReveal();
+
+        expect(cancel).toHaveBeenCalled();
+        expect(played).toHaveBeenCalledWith([{id: "c2"}]);
+    });
+
+    it("ne rejoue pas les cartes de la révélation chassée, même entre barres différentes", () => {
         const first = givenBar([{id: "c1"}]);
         const second = givenBar([{id: "c2"}]);
 
         first.bar.flushDrawReveal();
         second.bar.flushDrawReveal();
 
-        expect(second.played).not.toHaveBeenCalled();
-        // Les cartes en attente ne sont pas perdues : elles restent en tampon.
-        expect(second.bar._drawRevealBuffer).toEqual([{id: "c2"}]);
-
-        first.end();
-        await settle();
-
+        // La seconde part tout de suite, sans attendre ni reprendre la première.
         expect(second.played).toHaveBeenCalledWith([{id: "c2"}]);
+        expect(first.played).toHaveBeenCalledTimes(1);
+        expect(second.played).toHaveBeenCalledTimes(1);
     });
 
-    it("groupe les cartes piochées pendant la révélation en une seule volée", async () => {
-        const {bar, played, end} = givenBar([{id: "c1"}]);
+    it("tampon vide : ne coupe rien et ne révèle rien", () => {
+        const cancel = vi.fn();
+        HandBoard.drawRevealCancel = cancel;
+        const {bar, played} = givenBar([]);
+
         bar.flushDrawReveal();
 
-        bar._drawRevealBuffer.push({id: "c2"});
-        bar.flushDrawReveal();
-        bar._drawRevealBuffer.push({id: "c3"});
-        bar.flushDrawReveal();
-        end();
-        await settle();
-
-        expect(played).toHaveBeenCalledTimes(2);
-        expect(played).toHaveBeenLastCalledWith([{id: "c2"}, {id: "c3"}]);
+        expect(played).not.toHaveBeenCalled();
+        expect(cancel).not.toHaveBeenCalled();
     });
+});
 
-    it("libère l'écran même quand la révélation échoue", async () => {
-        const broken = {
-            _drawRevealBuffer: [{id: "c1"}],
-            _drawRevealTimer: null,
-            playDrawReveal: vi.fn(() => Promise.reject(new Error("rendu impossible"))),
-            flushDrawReveal: HandBoard.prototype.flushDrawReveal
+/**
+ * L'animation elle-même : elle prend un numéro en entrant et renonce dès qu'une
+ * révélation plus récente l'a dépassée, y compris après l'attente du rendu des
+ * gabarits — sans quoi deux voiles se superposeraient.
+ */
+describe("playDrawReveal", () => {
+    let previousJQuery;
+    let previousFacade;
+
+    /**
+     * Pose le minimum dont l'animation a besoin : un jQuery qui rend un élément
+     * réel depuis le gabarit, et la façade du module sans bannière de remélange.
+     *
+     * @returns {object} Une barre minimale apte à jouer l'animation.
+     */
+    function givenAnimatableBar() {
+        globalThis.$ = (html) => {
+            const holder = document.createElement("div");
+            holder.innerHTML = String(html).trim();
+            return [holder.firstElementChild];
         };
+        globalThis.FqCardEngineModule = {
+            ...globalThis.FqCardEngineModule,
+            pendingShuffleReveal: null
+        };
+        return {
+            id: 0,
+            buildCardRenderData: () => ({}),
+            playDrawReveal: HandBoard.prototype.playDrawReveal
+        };
+    }
 
-        broken.flushDrawReveal();
-        await settle();
+    beforeEach(() => {
+        previousJQuery = globalThis.$;
+        previousFacade = globalThis.FqCardEngineModule;
+        HandBoard.drawRevealToken = 0;
+        HandBoard.drawRevealCancel = null;
+    });
 
-        expect(HandBoard.drawRevealRunning).toBeNull();
+    afterEach(() => {
+        globalThis.$ = previousJQuery;
+        globalThis.FqCardEngineModule = previousFacade;
+        HandBoard.drawRevealCancel?.();
+        HandBoard.drawRevealToken = 0;
+        HandBoard.drawRevealCancel = null;
+        document.querySelectorAll(".fq-draw-reveal-overlay").forEach(el => el.remove());
+    });
+
+    it("occupe l'écran et publie de quoi la couper", async () => {
+        const bar = givenAnimatableBar();
+
+        await bar.playDrawReveal([{id: "c1"}]);
+
+        expect(document.querySelectorAll(".fq-draw-reveal-overlay")).toHaveLength(1);
+        expect(typeof HandBoard.drawRevealCancel).toBe("function");
+
+        HandBoard.drawRevealCancel();
+
+        expect(document.querySelectorAll(".fq-draw-reveal-overlay")).toHaveLength(0);
+        expect(HandBoard.drawRevealCancel).toBeNull();
+    });
+
+    it("renonce sans rien afficher quand une révélation plus récente l'a dépassée", async () => {
+        const bar = givenAnimatableBar();
+
+        const pending = bar.playDrawReveal([{id: "c1"}]);
+        // Une autre pioche prend la main pendant le rendu asynchrone des gabarits.
+        HandBoard.drawRevealToken++;
+        await pending;
+
+        expect(document.querySelectorAll(".fq-draw-reveal-overlay")).toHaveLength(0);
+        expect(HandBoard.drawRevealCancel).toBeNull();
+    });
+
+    it("sans carte : ne touche pas à l'écran ni au numéro de révélation", async () => {
+        const bar = givenAnimatableBar();
+
+        await bar.playDrawReveal([]);
+
+        expect(HandBoard.drawRevealToken).toBe(0);
+        expect(document.querySelectorAll(".fq-draw-reveal-overlay")).toHaveLength(0);
     });
 });

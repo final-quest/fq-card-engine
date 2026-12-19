@@ -30,12 +30,22 @@ const REVEAL_BACK_CLASS = "fq-draw-reveal-back";
  */
 export default class HandBoard {
     /**
-     * La révélation de pioche en cours, toutes barres confondues, ou null : une
-     * seule peut occuper l'écran à la fois (cf. {@link HandBoard#flushDrawReveal}).
+     * Numéro de la dernière révélation de pioche lancée, toutes barres
+     * confondues. Chaque révélation retient le sien et renonce dès qu'il est
+     * dépassé : c'est lui qui désigne la plus récente
+     * (cf. {@link HandBoard#playDrawReveal}).
      *
-     * @type {Promise<void>|null}
+     * @type {number}
      */
-    static drawRevealRunning = null;
+    static drawRevealToken = 0;
+
+    /**
+     * De quoi couper net la révélation actuellement à l'écran, toutes barres
+     * confondues, ou null quand aucune ne s'affiche.
+     *
+     * @type {Function|null}
+     */
+    static drawRevealCancel = null;
 
     /**
      * Construit les données de gabarit d'une barre pour `hand.hbs` : `id` et
@@ -562,42 +572,31 @@ export default class HandBoard {
     }
 
     /**
-     * Révèle les cartes en tampon, sauf si une révélation joue déjà : une seule
-     * peut occuper l'écran à la fois (deux voiles superposés rendraient les
-     * cartes illisibles et les aspirations se marcheraient dessus). Dans ce cas
-     * les cartes restent en tampon et sont révélées ensemble à la fin de la
-     * révélation en cours — une pioche rapide, carte après carte, donne donc une
-     * seconde volée groupée plutôt qu'une file d'animations.
+     * Révèle les cartes en tampon en CHASSANT la révélation à l'écran s'il y en
+     * a une : une seule peut l'occuper à la fois (deux voiles superposés
+     * rendraient les cartes illisibles et les aspirations se marcheraient
+     * dessus), et c'est la plus récente qui gagne.
      *
-     * Le verrou est porté par la CLASSE : les barres partagent l'écran, chacune
-     * attend donc aussi celles des autres.
+     * Rien n'est mis en file d'attente : les cartes de la révélation coupée ne
+     * sont pas rejouées. Elles sont déjà en main, cette mise en scène est
+     * purement cosmétique.
+     *
+     * L'annulation est portée par la CLASSE : les barres partagent l'écran,
+     * chacune chasse donc aussi celles des autres.
      *
      * @returns {void}
      */
     flushDrawReveal() {
         const t = this;
-        if (HandBoard.drawRevealRunning) {
-            HandBoard.drawRevealRunning.then(function () {
-                if (t._drawRevealBuffer.length > 0 && !t._drawRevealTimer) {
-                    t.flushDrawReveal();
-                }
-            });
-            return;
-        }
         const cards = t._drawRevealBuffer.slice();
         t._drawRevealBuffer = [];
         if (cards.length === 0) {
             return;
         }
-        // Le verrou se lève même si la révélation échoue : une animation ratée
-        // ne doit pas condamner toutes les suivantes.
-        const release = function () {
-            if (HandBoard.drawRevealRunning === running) {
-                HandBoard.drawRevealRunning = null;
-            }
-        };
-        const running = t.playDrawReveal(cards).then(release, release);
-        HandBoard.drawRevealRunning = running;
+        if (HandBoard.drawRevealCancel) {
+            HandBoard.drawRevealCancel();
+        }
+        t.playDrawReveal(cards).catch(e => console.error("fq-card-engine | Révélation de pioche impossible", e));
     }
 
     /**
@@ -611,18 +610,16 @@ export default class HandBoard {
      *
      * @param {Card[]} cards - Les cartes réellement piochées à révéler.
      *
-     * @returns {Promise<void>} Résolue quand le voile a quitté l'écran.
+     * @returns {Promise<void>} Résolue quand le voile est monté à l'écran ; la
+     *                          suite de l'animation se déroule ensuite seule.
      */
     async playDrawReveal(cards) {
         if (!Array.isArray(cards) || cards.length === 0) {
             return;
         }
-        // Tenue quand le voile disparaît : c'est elle qui libère l'écran pour la
-        // révélation suivante (cf. flushDrawReveal).
-        let resolveDone;
-        const gone = new Promise(resolve => {
-            resolveDone = resolve;
-        });
+        // Numéro de cette révélation : toute révélation lancée après elle le
+        // dépasse et la rend caduque (cf. flushDrawReveal).
+        const token = ++HandBoard.drawRevealToken;
         const t = this;
         const count = cards.length;
 
@@ -680,6 +677,11 @@ export default class HandBoard {
             el.style.setProperty("--fq-reveal-delay", (i * 90) + "ms");
             return el;
         }));
+        // Le rendu des gabarits est asynchrone : une pioche survenue pendant ce
+        // temps a déjà pris la main, et monter ce voile-ci le superposerait au sien.
+        if (token !== HandBoard.drawRevealToken) {
+            return;
+        }
         elements.forEach(el => stage.appendChild(el));
 
         document.body.appendChild(overlay);
@@ -718,13 +720,24 @@ export default class HandBoard {
             setTimeout(() => burst.remove(), 700);
         };
 
-        // Dernière étape, d'où qu'on vienne : le voile quitte l'écran et la
-        // révélation suivante est libérée d'attendre.
+        // Dernière étape, d'où qu'on vienne : le voile quitte l'écran. L'écran
+        // n'est libéré que si c'est bien cette révélation qui l'occupe encore :
+        // une révélation chassée a déjà cédé la place à sa remplaçante.
         const close = () => {
             phase = "done";
             overlay.remove();
-            resolveDone();
+            if (HandBoard.drawRevealCancel === cancel) {
+                HandBoard.drawRevealCancel = null;
+            }
         };
+
+        // Coupe net cette révélation, minuteries comprises : c'est ce que la
+        // pioche suivante appelle pour prendre sa place à l'écran.
+        const cancel = () => {
+            clearTimers();
+            close();
+        };
+        HandBoard.drawRevealCancel = cancel;
 
         // Phase finale : accélération lumineuse vers la main puis éclat + nettoyage.
         const finish = () => {
@@ -774,8 +787,7 @@ export default class HandBoard {
         }, enterMs));
 
         // Garde-fou, hors de `timers` : quoi qu'il advienne de la machine à
-        // états, le voile finit par quitter l'écran. Une révélation restée en
-        // l'air condamnerait toutes les suivantes, qui l'attendent.
+        // états, le voile finit par quitter l'écran plutôt que d'y rester figé.
         setTimeout(() => {
             if (phase !== "done") {
                 clearTimers();
@@ -799,8 +811,6 @@ export default class HandBoard {
                 close();
             }
         });
-
-        return gone;
     }
 
     /**
