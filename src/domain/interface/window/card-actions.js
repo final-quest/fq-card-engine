@@ -503,6 +503,7 @@ export default {
             content: html,
             close: () => null,
             buttons,
+            default: "ok",
             options: {jQuery: false, height: "80%"},
         });
 

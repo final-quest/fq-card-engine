@@ -200,8 +200,11 @@ describe("playDialog", () => {
                     hasVariables: false
                 })
             );
+            // `default` désigne le bouton soumis à la touche Entrée : sans lui,
+            // Foundry soumet `undefined` et lève une TypeError.
             expect(Dialog.wait).toHaveBeenCalledWith(expect.objectContaining({
-                buttons: expect.objectContaining({ok: expect.any(Object)})
+                buttons: expect.objectContaining({ok: expect.any(Object)}),
+                default: "ok"
             }));
         });
 
