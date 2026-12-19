@@ -22,7 +22,7 @@
   "FQCARDENGINE.ViewWidth": "Largeur visible",
   "FQCARDENGINE.DisplayHandNameSettingHint": "Afficher le nom de la main au dessus de chaque mini-barre (utile si plusieurs mains sont affich\u00e9es)",
   "FQCARDENGINE.PlayerLimitCardsRightSetting": "Limitation des droits du joueur",
-  "FQCARDENGINE.PlayerLimitCardsRightSettingHint": "Limite les droits du joueur au strict minimum : cartes, et points de vie gagnés à la montée de niveau",
+  "FQCARDENGINE.PlayerLimitCardsRightSettingHint": "Limite les droits du joueur au strict minimum : cartes, nombre de mains (le réglage lui est retiré, une barre par personnage étant posée d'office ; les boutons + et − lui restent), et points de vie gagnés à la montée de niveau",
   "FQCARDENGINE.HideMessagesSetting": "Pas de message",
   "FQCARDENGINE.HideMessagesSettingHint": "D\u00e9sactive les messages quand les cartes sont d\u00e9plac\u00e9es de et vers la mini-barre",
   "FQCARDENGINE.BetterChatMessagesSetting": "Meilleur message de chat",

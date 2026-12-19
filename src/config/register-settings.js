@@ -150,10 +150,10 @@ export function registerSettings() {
         scope: "world",     // "world" = sync to db, "client" = local storage
         config: true,       // false if you dont want it to show in module config
         type: Boolean,       // Number, Boolean, String,
-        // Désactivée par défaut : la fonctionnalité rend injouables des cartes qui
-        // l'étaient jusque-là dans un monde existant, et suppose des scènes dont
-        // les murs sont posés avec soin. Choix explicite du MJ.
-        default: false,
+        // Activée par défaut : un mur qui arrête la vue arrête le ciblage, pour
+        // les joueurs comme pour les PNJ pilotés par l'IA. Le MJ dont les scènes
+        // n'ont pas de murs posés avec soin peut la désactiver.
+        default: true,
         filePicker: false,  // set true with a String `type` to use a file picker input
     });
     game.settings.register(FqCardEngineModule.moduleName, "FaceUpMode", {

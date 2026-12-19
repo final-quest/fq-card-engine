@@ -97,6 +97,13 @@ export default class HandBoard {
         foundry.applications.handlebars.renderTemplate("modules/fq-card-engine/src/templates/board/hand.hbs",
             HandBoard.buildTemplateData(this.id)
         ).then(content => {
+            // La barre a pu être retirée avant la fin de son rendu (le moteur
+            // ramène le compte d'un joueur à une barre par personnage dès
+            // l'ouverture) : la poser quand même laisserait dans le conteneur
+            // une barre fantôme, que plus rien ne retirerait.
+            if (t._removed) {
+                return;
+            }
             content = $(content);
             content.find(".fq-card-engine-settings-hand").click(function (e) {
                 t.openStackWindow(e);
@@ -182,7 +189,7 @@ export default class HandBoard {
         // n'importe quel personnage recalculerait toutes les barres de tous les
         // clients. Une barre sans acteur se rafraîchit aussi : la reconstruction
         // vient peut-être de faire naître la main qu'elle attendait pour
-        // adopter l'unique acteur jouable de l'utilisateur. La clé de `_hookIds`
+        // adopter un acteur jouable de l'utilisateur. La clé de `_hookIds`
         // DOIT être le nom de hook littéral (accès par crochets) : la boucle de
         // nettoyage de remove() appelle Hooks.off(hook, id) avec cette clé comme
         // premier argument, une clé raccourcie casserait le désenregistrement de
@@ -422,6 +429,64 @@ export default class HandBoard {
     }
 
     /**
+     * L'acteur qu'une barre adopte D'OFFICE, faute d'acteur mémorisé qu'elle
+     * puisse encore tenir.
+     *
+     * Ne sont adoptés que les personnages du GROUPE PRINCIPAL, quand le monde
+     * en désigne un (cf. `ActorContext.adoptableActors`) : les héros d'une
+     * partie passée, que leur joueur possède encore, ne viennent pas d'eux-mêmes
+     * sur ses barres. Le dialogue de choix, lui, les propose toujours.
+     *
+     * Celui qui n'a qu'un personnage à adopter n'a jamais rien à choisir : toute
+     * barre sans mémoire l'adopte, y compris une seconde barre du même
+     * personnage.
+     *
+     * Un JOUEUR qui en possède plusieurs les voit se répartir d'eux-mêmes, un
+     * par barre : la barre prend le premier de ses personnages qu'aucune AUTRE
+     * barre ne tient. « Tenir » se lit sur l'acteur courant de l'autre barre, à
+     * défaut sur ce qu'elle a mémorisé — une barre encore en train de naître
+     * n'a pas restauré le sien, et le lui prendre le ferait tenir deux fois
+     * pendant qu'un autre personnage resterait sans barre. Quand tous sont
+     * tenus, la barre reste vide : c'est une barre de trop, pas un doublon.
+     *
+     * Le MJ, lui, n'adopte rien au-delà de l'unique : il possède tous les
+     * personnages du monde, et remplir ses barres des premiers venus ne dirait
+     * rien de ce qu'il veut jouer. Ses barres se désignent — par le dialogue de
+     * choix, ou d'un coup par `setHandActors`.
+     *
+     * L'adoption n'est PAS mémorisée : elle se recalcule à chaque restauration,
+     * et retombe sur le même partage tant que les barres et les personnages ne
+     * changent pas. Un choix fait à la main, lui, l'est — et l'adoption des
+     * autres barres s'arrange autour : une barre qui retrouve dans SA mémoire
+     * un personnage qu'une autre n'avait fait qu'adopter le lui reprend (cf.
+     * `restore`).
+     *
+     * @param {object} bar - La barre qui cherche son acteur.
+     *
+     * @returns {object|undefined} L'acteur à adopter, ou rien.
+     */
+    static adoptableActor(bar) {
+        const playable = ActorContext.adoptableActors();
+        if (playable.length === 1) {
+            return playable[0];
+        }
+        if (game.user?.isGM) {
+            return undefined;
+        }
+        const held = new Set();
+        for (const other of FqCardEngineModule.handBarList ?? []) {
+            if (other === bar) {
+                continue;
+            }
+            const id = other.currentActor?.id ?? other.getStoredActorID?.();
+            if (id) {
+                held.add(id);
+            }
+        }
+        return playable.find(actor => !held.has(actor.id));
+    }
+
+    /**
      * Associe un ACTEUR à la barre, persiste son id, recalcule l'indice de barre
      * par acteur puis rafraîchit l'affichage — c'est `update()` qui résout la
      * main de l'acteur associé.
@@ -432,6 +497,8 @@ export default class HandBoard {
      */
     setActorOption(choice) {
         this.currentActor = choice ?? undefined;
+        // Un acteur désigné n'est pas une adoption : il est mémorisé.
+        this._adopted = false;
         this.storeActorID(this.currentActor?.id ?? null);
         FqCardEngineModule.updatePlayerBarCounts();
         // La barre qui vient d'être désignée devient celle que lisent les
@@ -963,8 +1030,16 @@ export default class HandBoard {
      * Restaure l'ACTEUR de la barre depuis les flags de l'utilisateur, puis
      * rafraîchit l'affichage. Un acteur mémorisé que l'utilisateur ne peut plus
      * jouer (droits retirés, main détruite) est écarté. À défaut de mémoire
-     * exploitable, la barre adopte l'unique acteur jouable de l'utilisateur :
-     * celui qui n'en a qu'un n'a jamais rien à choisir.
+     * exploitable, la barre adopte un acteur d'office (cf.
+     * {@link HandBoard.adoptableActor}) : l'unique acteur jouable de
+     * l'utilisateur, ou, pour un joueur qui en possède plusieurs, le premier
+     * qu'aucune autre barre ne tient.
+     *
+     * La MÉMOIRE prime l'adoption : quand la barre retrouve dans ses flags un
+     * personnage qu'une autre barre n'avait fait qu'adopter, celle-ci se
+     * restaure à son tour et en prend un autre. Sans cela, une barre qui
+     * renaît avec son ancien choix doublerait celle qui avait recueilli son
+     * personnage entre-temps, pendant qu'un autre resterait sans barre.
      *
      * @returns {void}
      */
@@ -973,10 +1048,14 @@ export default class HandBoard {
         if (!ActorContext.isPlayable(this.currentActor)) {
             this.currentActor = undefined;
         }
-        if (!this.currentActor) {
-            const playable = HandBoard.selectableActors();
-            if (playable.length === 1) {
-                this.currentActor = playable[0];
+        this._adopted = !this.currentActor;
+        if (this._adopted) {
+            this.currentActor = HandBoard.adoptableActor(this);
+        } else {
+            for (const other of FqCardEngineModule.handBarList ?? []) {
+                if (other !== this && other._adopted && other.currentActor?.id === this.currentActor.id) {
+                    other.restore();
+                }
             }
         }
         // La première barre pourvue d'un acteur désigne celui que lisent les
@@ -991,6 +1070,20 @@ export default class HandBoard {
     }
 
     /**
+     * Le nom du drapeau utilisateur où la barre de cet indice retient son
+     * acteur. Seul endroit qui en connaît la forme : la barre qui s'y lit et s'y
+     * écrit, et {@link module:hand-bars.setHandActors}, qui le pose pour une
+     * barre pas encore née.
+     *
+     * @param {number} id - L'indice de la barre.
+     *
+     * @returns {string} La clé du drapeau.
+     */
+    static actorFlag(id) {
+        return "ActorID-" + id;
+    }
+
+    /**
      * Persiste l'id de l'acteur de la barre dans les flags de l'utilisateur.
      *
      * @param {?string} id - L'id de l'acteur à mémoriser, ou null pour l'oublier.
@@ -998,7 +1091,7 @@ export default class HandBoard {
      * @returns {void}
      */
     storeActorID(id) {
-        game.user.setFlag(FqCardEngineModule.moduleName, "ActorID-" + this.id, id);
+        game.user.setFlag(FqCardEngineModule.moduleName, HandBoard.actorFlag(this.id), id);
     }
 
     /**
@@ -1007,7 +1100,7 @@ export default class HandBoard {
      * @returns {string|undefined} L'id mémorisé, ou undefined.
      */
     getStoredActorID() {
-        return game.user.getFlag(FqCardEngineModule.moduleName, "ActorID-" + this.id);
+        return game.user.getFlag(FqCardEngineModule.moduleName, HandBoard.actorFlag(this.id));
     }
 
     /**

@@ -67,6 +67,56 @@ export default class ActorContext {
     }
 
     /**
+     * Les identifiants des membres du GROUPE PRINCIPAL du monde — la partie
+     * que dnd5e désigne dans sa barre latérale —, ou `null` quand le monde n'en
+     * désigne aucun.
+     *
+     * Lu dans le réglage de dnd5e, celui-là même que rend `game.actors.party`.
+     *
+     * @returns {Set<string>|null} Les identifiants des membres, ou `null`.
+     */
+    static primaryPartyIds() {
+        let party;
+        try {
+            party = game.settings.get("dnd5e", "primaryParty")?.actor;
+        } catch {
+            // Réglage inconnu (système absent, version antérieure) : pas de groupe.
+            return null;
+        }
+        const members = party?.system?.members;
+        if (!members) {
+            return null;
+        }
+        if (members.ids instanceof Set) {
+            return members.ids;
+        }
+        return new Set([...members]
+            .map(member => member?.actor?.id ?? member?.actor ?? member?.id)
+            .filter(Boolean));
+    }
+
+    /**
+     * Les acteurs que les barres de main prennent D'OFFICE : ceux que
+     * l'utilisateur peut jouer ET qui sont du groupe principal.
+     *
+     * Posséder une fiche ne suffit pas : un monde garde les héros de ses parties
+     * passées, que leurs joueurs possèdent toujours, et seule la partie en
+     * cours a sa place sur les barres sans qu'on la demande. Les autres restent
+     * jouables — le dialogue de choix d'une barre les propose tous
+     * (`playableActors`) —, ils ne sont simplement plus adoptés d'eux-mêmes.
+     *
+     * Un monde SANS groupe principal ne dit rien de la partie en cours : tous
+     * les acteurs jouables sont alors retenus.
+     *
+     * @returns {object[]} Les acteurs adoptables d'office (tableau vide si aucun).
+     */
+    static adoptableActors() {
+        const playable = ActorContext.playableActors();
+        const members = ActorContext.primaryPartyIds();
+        return members ? playable.filter(actor => members.has(actor.id)) : playable;
+    }
+
+    /**
      * Indique si l'utilisateur courant peut jouer cet acteur : il en est
      * propriétaire et l'acteur porte une main FQ.
      *

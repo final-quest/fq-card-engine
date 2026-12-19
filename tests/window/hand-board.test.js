@@ -203,14 +203,18 @@ describe("setActorID — un personnage introuvable vide l'acteur de la barre", (
     });
 });
 
-describe("restore — l'acteur de la barre vient des flags, du jouable unique, ou de rien", () => {
+describe("restore — l'acteur de la barre vient des flags, d'une adoption d'office, ou de rien", () => {
+    let previousIsGM;
+
     beforeEach(() => {
         // `restore` replace la barre dans l'ordre du combat une fois son acteur
         // connu : la façade doit répondre.
-        globalThis.FqCardEngineModule = {...globalThis.FqCardEngineModule, sortHandBars: vi.fn()};
+        globalThis.FqCardEngineModule = {...globalThis.FqCardEngineModule, sortHandBars: vi.fn(), handBarList: []};
+        previousIsGM = game.user.isGM;
     });
 
     afterEach(() => {
+        game.user.isGM = previousIsGM;
         vi.restoreAllMocks();
     });
 
@@ -264,7 +268,8 @@ describe("restore — l'acteur de la barre vient des flags, du jouable unique, o
         expect(bar.currentActor).toBe(mine);
     });
 
-    it("plusieurs personnages jouables : n'en choisit aucun, le choix revient à la barre", () => {
+    it("MJ devant plusieurs personnages jouables : n'en choisit aucun, le choix revient à la barre", () => {
+        game.user.isGM = true;
         const first = {id: "first", isOwner: true};
         const second = {id: "second", isOwner: true};
         givenActors([first, second]);
@@ -280,6 +285,225 @@ describe("restore — l'acteur de la barre vient des flags, du jouable unique, o
 
         expect(bar.currentActor).toBeUndefined();
         expect(ActorContext.focusedId).toBeNull();
+    });
+});
+
+/**
+ * Couvre l'adoption d'office : un JOUEUR qui possède plusieurs personnages les
+ * voit se répartir d'eux-mêmes, un par barre, sans rien choisir. Le MJ, qui
+ * possède tous les personnages du monde, n'adopte que l'unique.
+ */
+describe("adoptableActor — un joueur a une barre par personnage", () => {
+    let previousIsGM;
+    let previousModule;
+
+    const first = {id: "first", isOwner: true};
+    const second = {id: "second", isOwner: true};
+    const third = {id: "third", isOwner: true};
+
+    /**
+     * Une barre voisine : elle tient un acteur, en a mémorisé un, ou rien.
+     *
+     * @param {object} [state]
+     * @param {object} [state.actor]  - L'acteur qu'elle tient.
+     * @param {string} [state.stored] - L'id qu'elle a mémorisé.
+     *
+     * @returns {object} La barre.
+     */
+    const neighbour = ({actor, stored} = {}) => ({currentActor: actor, getStoredActorID: () => stored});
+
+    beforeEach(() => {
+        previousIsGM = game.user.isGM;
+        previousModule = globalThis.FqCardEngineModule;
+        game.user.isGM = false;
+        givenActors([first, second, third]);
+        game.cards = [makeHand("first"), makeHand("second"), makeHand("third")];
+    });
+
+    afterEach(() => {
+        game.user.isGM = previousIsGM;
+        globalThis.FqCardEngineModule = previousModule;
+    });
+
+    it("prend le premier personnage qu'aucune autre barre ne tient", () => {
+        const bar = {};
+        globalThis.FqCardEngineModule = {...previousModule, handBarList: [neighbour({actor: first}), bar]};
+
+        expect(HandBoard.adoptableActor(bar)).toBe(second);
+    });
+
+    it("ne se compte pas elle-même parmi les barres qui tiennent", () => {
+        const bar = {currentActor: first, getStoredActorID: () => "first"};
+        globalThis.FqCardEngineModule = {...previousModule, handBarList: [bar]};
+
+        expect(HandBoard.adoptableActor(bar)).toBe(first);
+    });
+
+    it("respecte ce qu'une barre a mémorisé sans l'avoir encore restauré : elle est en train de naître", () => {
+        const bar = {};
+        globalThis.FqCardEngineModule = {...previousModule, handBarList: [bar, neighbour({stored: "first"})]};
+
+        expect(HandBoard.adoptableActor(bar)).toBe(second);
+    });
+
+    it("reste vide quand tous ses personnages sont tenus : une barre de trop, pas un doublon", () => {
+        const bar = {};
+        globalThis.FqCardEngineModule = {
+            ...previousModule,
+            handBarList: [neighbour({actor: first}), neighbour({actor: second}), neighbour({actor: third}), bar]
+        };
+
+        expect(HandBoard.adoptableActor(bar)).toBeUndefined();
+    });
+
+    it("l'unique personnage jouable est adopté par toute barre, tenu ailleurs ou non", () => {
+        game.cards = [makeHand("first")];
+        const bar = {};
+        globalThis.FqCardEngineModule = {...previousModule, handBarList: [neighbour({actor: first}), bar]};
+
+        expect(HandBoard.adoptableActor(bar)).toBe(first);
+    });
+
+    describe("le groupe principal", () => {
+        /**
+         * Désigne le groupe principal du monde, tel que dnd5e le rend.
+         *
+         * @param {object|null} members - Les membres du groupe, ou `null` pour un monde sans groupe.
+         *
+         * @returns {void}
+         */
+        function givenParty(members) {
+            vi.spyOn(game.settings, "get").mockImplementation((scope, key) => (
+                scope === "dnd5e" && key === "primaryParty" && members
+                    ? {actor: {system: {members}}}
+                    : null
+            ));
+        }
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it("ne retient que les personnages possédés ET du groupe principal", () => {
+            givenParty(Object.assign([{actor: second}, {actor: third}], {ids: new Set(["second", "third"])}));
+
+            expect(ActorContext.adoptableActors()).toEqual([second, third]);
+            // Le dialogue de choix, lui, propose toujours tout ce qui est jouable.
+            expect(HandBoard.selectableActors()).toEqual([first, second, third]);
+        });
+
+        it("lit aussi des membres rendus sans leur ensemble d'identifiants", () => {
+            givenParty([{actor: {id: "third"}}, {actor: "second"}]);
+
+            expect(ActorContext.adoptableActors()).toEqual([second, third]);
+        });
+
+        it("retient tous les personnages jouables dans un monde sans groupe principal", () => {
+            givenParty(null);
+
+            expect(ActorContext.adoptableActors()).toEqual([first, second, third]);
+        });
+
+        it("ne tombe pas quand le réglage du groupe n'existe pas", () => {
+            vi.spyOn(game.settings, "get").mockImplementation(() => {
+                throw new Error("réglage inconnu");
+            });
+
+            expect(ActorContext.adoptableActors()).toEqual([first, second, third]);
+        });
+
+        it("une barre n'adopte pas le héros d'une partie passée, que le joueur possède encore", () => {
+            givenParty(Object.assign([], {ids: new Set(["second", "third"])}));
+            const bar = {};
+            globalThis.FqCardEngineModule = {...previousModule, handBarList: [bar]};
+
+            expect(HandBoard.adoptableActor(bar)).toBe(second);
+        });
+
+        it("l'unique héros du joueur dans le groupe est adopté d'office, ses autres personnages ne comptant pas", () => {
+            givenParty(Object.assign([], {ids: new Set(["third"])}));
+            const bar = {};
+            globalThis.FqCardEngineModule = {...previousModule, handBarList: [{currentActor: third}, bar]};
+
+            expect(HandBoard.adoptableActor(bar)).toBe(third);
+        });
+
+        it("ne prend rien quand le joueur n'a aucun héros dans le groupe", () => {
+            givenParty(Object.assign([], {ids: new Set(["ailleurs"])}));
+            const bar = {};
+            globalThis.FqCardEngineModule = {...previousModule, handBarList: [bar]};
+
+            expect(HandBoard.adoptableActor(bar)).toBeUndefined();
+        });
+    });
+
+    it("ne répartit rien pour le MJ, qui possède tous les personnages du monde", () => {
+        game.user.isGM = true;
+        const bar = {};
+        globalThis.FqCardEngineModule = {...previousModule, handBarList: [bar]};
+
+        expect(HandBoard.adoptableActor(bar)).toBeUndefined();
+    });
+
+    it("restore : la mémoire prime l'adoption — la barre qui avait recueilli le personnage en prend un autre", () => {
+        const makeBar = (id, stored) => ({
+            id,
+            setActorID: HandBoard.prototype.setActorID,
+            getStoredActorID: () => stored,
+            update: vi.fn(),
+            restore: HandBoard.prototype.restore
+        });
+        // La barre 0 tient `first` par sa mémoire, la barre 1 a adopté `second`.
+        const [barA, barB] = [makeBar(0, "first"), makeBar(1, undefined)];
+        globalThis.FqCardEngineModule = {...previousModule, sortHandBars: vi.fn(), handBarList: [barA, barB]};
+        barA.restore();
+        barB.restore();
+        expect(barB.currentActor).toBe(second);
+
+        // Une barre 2 renaît avec `second` en mémoire : elle le reprend.
+        const barC = makeBar(2, "second");
+        FqCardEngineModule.handBarList.push(barC);
+        barC.restore();
+
+        expect(barC.currentActor).toBe(second);
+        expect(barB.currentActor).toBe(third);
+        expect(barA.currentActor).toBe(first);
+    });
+
+    it("restore : deux barres qui ont CHOISI le même personnage le gardent toutes deux", () => {
+        const makeBar = (id) => ({
+            id,
+            setActorID: HandBoard.prototype.setActorID,
+            getStoredActorID: () => "first",
+            update: vi.fn(),
+            restore: HandBoard.prototype.restore
+        });
+        const [barA, barB] = [makeBar(0), makeBar(1)];
+        globalThis.FqCardEngineModule = {...previousModule, sortHandBars: vi.fn(), handBarList: [barA, barB]};
+
+        barA.restore();
+        barB.restore();
+
+        expect(barA.currentActor).toBe(first);
+        expect(barB.currentActor).toBe(first);
+    });
+
+    it("restore : deux barres sans mémoire se partagent deux personnages", () => {
+        game.cards = [makeHand("first"), makeHand("second")];
+        const makeBar = (id) => ({
+            id,
+            setActorID: HandBoard.prototype.setActorID,
+            getStoredActorID: () => undefined,
+            update: vi.fn()
+        });
+        const [barA, barB] = [makeBar(0), makeBar(1)];
+        globalThis.FqCardEngineModule = {...previousModule, sortHandBars: vi.fn(), handBarList: [barA, barB]};
+
+        HandBoard.prototype.restore.call(barA);
+        HandBoard.prototype.restore.call(barB);
+
+        expect(barA.currentActor).toBe(first);
+        expect(barB.currentActor).toBe(second);
     });
 });
 

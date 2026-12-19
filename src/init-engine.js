@@ -147,6 +147,22 @@ window.FqCardEngineModule = {
     },
 
     /**
+     * Ouvre le grimoire d'un personnage DONNÉ, et non du personnage courant :
+     * l'entrée des modules qui présentent plusieurs personnages à la fois — la
+     * pause de FQ Arcades en propose un par héros du groupe — et qui n'ont pas à
+     * importer la fenêtre du moteur pour cela. Même fenêtre que le bouton de la
+     * barre de main ; avertit et n'ouvre rien si le grimoire ou le deck manque
+     * (délégué à `SpellbookWindow.openForActor`).
+     *
+     * @param {string} actorId - L'id du personnage dont ouvrir le grimoire.
+     *
+     * @returns {boolean} True si la fenêtre s'est ouverte.
+     */
+    openSpellbookForActor(actorId) {
+        return !!SpellbookWindow.openForActor(actorId);
+    },
+
+    /**
      * Entrée macro de l'encyclopédie des cartes : ouvre la fenêtre de toutes
      * les cartes publiées par les compendiums de decks, tous modules
      * confondus. Lecture seule, sans référence à un personnage — rien n'y

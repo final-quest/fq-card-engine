@@ -1,4 +1,5 @@
 import HandBoard from "../domain/interface/window/hand-board.js";
+import Constants from "../domain/constants.js";
 import FqCharacterSheet from "../domain/interface/sheet/actor/fq-character-sheet.js";
 import FqNpcSheet from "../domain/interface/sheet/actor/fq-npc-sheet.js";
 import FqItemSheet from "../domain/interface/sheet/items/fq-item-sheet.js";
@@ -110,6 +111,20 @@ Hooks.on("setup", function () {
     // première carte : chaque carte s'y réfère au lieu d'en porter sa copie.
     DisplayCard.ensureCardDefs();
 
+    // Sous « Limitation des droits du joueur », le réglage « Nombre de mains »
+    // quitte la fenêtre de configuration du joueur : le moteur lui pose une
+    // barre par personnage, et il lui reste les boutons + et − de la barre
+    // d'outils pour en afficher une de plus ou de moins. Le réglage reste écrit
+    // par le moteur et par le bouton +, qui s'en servent pour créer les barres.
+    // Le changement de la limitation recharge la page : décider ici, une fois,
+    // suffit.
+    if (Constants.isPlayerRightsLimited) {
+        const handCount = game.settings.settings.get(FqCardEngineModule.moduleName + ".HandCount");
+        if (handCount) {
+            handCount.config = false;
+        }
+    }
+
     foundry.applications.handlebars.renderTemplate(
         "modules/fq-card-engine/src/templates/board/hand-container.hbs", {}
     ).then(content => {
@@ -124,6 +139,27 @@ Hooks.on("setup", function () {
         count = Math.min(count, FqCardEngineModule.handMax);
         for (let i = 0; i < count; i++) {
             new HandBoard(i);
+        }
+        // Un joueur a une barre par personnage qu'il possède : celles qui
+        // manquent au réglage sont créées dès l'ouverture, puis à mesure qu'un
+        // personnage lui arrive — sa main vient d'être construite, ou sa fiche
+        // vient de lui être confiée.
+        FqCardEngineModule.ensurePlayableBars();
+        Hooks.on("fq-card-engine.deckRebuilt", () => FqCardEngineModule.ensurePlayableBars());
+        // Les barres ne prennent d'office que les personnages du groupe
+        // principal : elles se refont aussi quand ses membres changent, et
+        // quand le monde en désigne un autre.
+        Hooks.on("updateActor", (actor, change) => {
+            if (change?.ownership !== undefined || change?.system?.members !== undefined) {
+                FqCardEngineModule.refreshPlayableBars();
+            }
+        });
+        for (const hook of ["createSetting", "updateSetting"]) {
+            Hooks.on(hook, setting => {
+                if (setting?.key === "dnd5e.primaryParty") {
+                    FqCardEngineModule.refreshPlayableBars();
+                }
+            });
         }
         if (game.settings.get(FqCardEngineModule.moduleName, "DisplayHandName")) {
             $("#fq-card-engine-container").addClass("show-names");

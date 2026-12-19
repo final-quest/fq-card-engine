@@ -1,4 +1,6 @@
 import HandBoard from "./hand-board.js";
+import ActorContext from "../../actor-context.js";
+import {actorOf} from "../../trading/card-stacks.js";
 
 /**
  * Gestion des barres de main : ajustement du nombre de barres, synchronisation
@@ -39,6 +41,14 @@ export default {
             for (let i = 0; i < less; i++) {
                 FqCardEngineModule.handBarList.pop().remove();
             }
+            // Les barres retirées tenaient peut-être des personnages : celles
+            // qui restent sans acteur les recueillent, au lieu de rester vides
+            // à côté d'un personnage désormais sans barre.
+            for (const bar of FqCardEngineModule.handBarList) {
+                if (!bar.currentActor) {
+                    bar.restore?.();
+                }
+            }
         }
         // Fixer le nombre de barres DÉFINIES est un geste délibéré : on repart
         // d'un affichage complet, la barre qui vient d'être créée comprise. Les
@@ -46,6 +56,141 @@ export default {
         // (cf. `showMoreHandBars` / `showFewerHandBars`).
         game.settings.set(FqCardEngineModule.moduleName, "HandVisibleCount", 0);
         FqCardEngineModule.sortHandBars();
+    },
+    /**
+     * Donne à l'utilisateur COURANT une barre de main par acteur, dans l'ordre
+     * donné : autant de barres que d'acteurs (plafonné à `handMax`), chacune
+     * tenant le sien.
+     *
+     * C'est l'entrée des modules qui composent un groupe — FQ Arcades après la
+     * création d'une partie — et de quiconque veut poser d'un coup les mains de
+     * plusieurs personnages sans passer, barre après barre, par le dialogue de
+     * choix. Ce qu'il faut écrire pour cela (le drapeau de chaque barre, le
+     * réglage du nombre de barres) reste une affaire du moteur : un module
+     * voisin n'a pas à en connaître la forme.
+     *
+     * L'acteur de chaque barre est retenu AVANT de toucher au nombre de barres :
+     * une barre qui naît rend son gabarit de façon asynchrone et, le rendu fini,
+     * restaure son acteur depuis son drapeau. Désigner l'acteur après coup se
+     * ferait écraser par cette restauration, qui relirait l'acteur d'avant.
+     *
+     * Les barres déjà là sont désignées directement, sans passer par
+     * `restore()` : la main d'un personnage qui vient d'être créé peut ne pas
+     * exister encore, `restore()` l'écarterait, et la barre doit le tenir dès
+     * maintenant — elle se peuplera sur `fq-card-engine.deckRebuilt`.
+     *
+     * Une liste VIDE vaut zéro barre : c'est une demande, pas une absence de
+     * demande — l'utilisateur ne tient plus aucune main.
+     *
+     * N'écrit que chez l'utilisateur courant : ses drapeaux, son réglage client.
+     * Les barres d'un AUTRE utilisateur ne se posent pas d'ici.
+     *
+     * @param {Array<object|string>} actors - Les acteurs, ou leurs ids, dans l'ordre des barres.
+     *
+     * @returns {Promise<{bars: number, dropped: number}>} Le nombre de barres pourvues, et les acteurs laissés sans barre faute de place.
+     */
+    setHandActors: async function (actors) {
+        const wanted = (Array.isArray(actors) ? actors : [])
+            .map(entry => (typeof entry === "string" ? actorOf(entry) : entry))
+            .filter(actor => actor?.id);
+        const kept = wanted.slice(0, FqCardEngineModule.handMax);
+        const moduleName = FqCardEngineModule.moduleName;
+
+        for (const [index, actor] of kept.entries()) {
+            await game.user.setFlag(moduleName, HandBoard.actorFlag(index), actor.id);
+        }
+        // C'est le `onChange` du réglage qui crée ou retire les barres
+        // (`updateHandCount`), et lui seul s'en souvient d'une session à l'autre.
+        await game.settings.set(moduleName, "HandCount", kept.length);
+
+        let bars = 0;
+        kept.forEach(function (actor, index) {
+            const bar = FqCardEngineModule.handBarList.find(candidate => candidate?.id === index);
+            if (typeof bar?.setActorOption !== "function") {
+                return;
+            }
+            bar.setActorOption(actor);
+            bars++;
+        });
+
+        return {bars: bars, dropped: wanted.length - kept.length};
+    },
+    /**
+     * Donne à un JOUEUR autant de barres de main qu'il possède de personnages
+     * dans le groupe principal — tous ses personnages jouables, dans un monde
+     * qui n'en désigne aucun (cf. `ActorContext.adoptableActors`) —, plafonné à
+     * `handMax` : celui qui en mène trois trouve trois
+     * barres, sans avoir à cliquer + ni à choisir un personnage sur chacune. Les
+     * barres créées adoptent d'elles-mêmes, en naissant, un personnage que nulle
+     * autre ne tient (cf. `HandBoard.adoptableActor`).
+     *
+     * Ce qui compte est qu'aucun de ces personnages ne reste SANS barre : une
+     * barre où le joueur a choisi un autre personnage — un héros d'une partie
+     * passée, qu'il possède encore — est la sienne, et ne compte pas parmi
+     * celles qui peuvent en recueillir un. Il en est donc créé autant qu'il
+     * reste de personnages sans barre, les barres vides déduites.
+     *
+     * N'en RETIRE jamais, droits limités ou non : une barre de plus que de
+     * personnages est un choix du joueur — une seconde barre du même
+     * personnage, une barre d'avance —, qu'il a fait avec le bouton +, et un
+     * personnage perdu laisse sa barre vide plutôt que de la faire disparaître
+     * sous sa main.
+     *
+     * Sans effet pour le MJ : il possède tous les personnages du monde, et ses
+     * barres se désignent (dialogue de choix, `setHandActors`).
+     *
+     * @returns {number} Le nombre de barres ajoutées (0 si rien ne manquait).
+     */
+    ensurePlayableBars: function () {
+        if (game.user?.isGM) {
+            return 0;
+        }
+        const held = new Set();
+        let free = 0;
+        for (const bar of FqCardEngineModule.handBarList) {
+            // Une barre encore en train de naître n'a pas restauré son acteur :
+            // c'est ce qu'elle a mémorisé qui dit ce qu'elle tiendra.
+            const actor = bar?.currentActor ?? actorOf(bar?.getStoredActorID?.());
+            if (ActorContext.isPlayable(actor)) {
+                held.add(actor.id);
+            } else {
+                free++;
+            }
+        }
+        const unheld = ActorContext.adoptableActors().filter(actor => !held.has(actor.id)).length;
+        const defined = FqCardEngineModule.handBarList.length;
+        const wanted = Math.min(defined + unheld - free, FqCardEngineModule.handMax);
+        if (wanted <= defined) {
+            return 0;
+        }
+        // C'est le `onChange` du réglage qui crée les barres (`updateHandCount`),
+        // et lui seul s'en souvient d'une session à l'autre.
+        game.settings.set(FqCardEngineModule.moduleName, "HandCount", wanted);
+        return wanted - defined;
+    },
+    /**
+     * Ce que l'utilisateur peut jouer vient de changer — les droits sur un
+     * personnage, le groupe principal ou ses membres : les barres s'y accordent.
+     * Se restaurent la barre qui ne tient PAS un personnage jouable — vide, elle
+     * attendait peut-être celui-ci ; orpheline, elle lâche le sien — et celle
+     * qui n'avait fait qu'ADOPTER le sien, parce que ce qui est adoptable a pu
+     * changer avec le groupe : le héros de l'ancienne partie cède la place à
+     * celui de la nouvelle. Une barre dont le personnage a été CHOISI n'est pas
+     * touchée. Puis le compte des barres d'un joueur est refait.
+     *
+     * C'est ce qui fait arriver sa main chez un joueur à qui l'on vient de
+     * confier une fiche, et changer ses barres de héros quand une nouvelle
+     * partie devient le groupe principal, sans rechargement ni geste de sa part.
+     *
+     * @returns {void}
+     */
+    refreshPlayableBars: function () {
+        for (const bar of FqCardEngineModule.handBarList) {
+            if (bar?._adopted === true || !ActorContext.isPlayable(bar?.currentActor)) {
+                bar.restore?.();
+            }
+        }
+        FqCardEngineModule.ensurePlayableBars();
     },
     /**
      * Le nombre de barres réellement affichées, borné au nombre de barres

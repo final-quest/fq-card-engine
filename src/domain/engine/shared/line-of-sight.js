@@ -43,7 +43,8 @@ export default class LineOfSight {
      * Lecture défensive, pour la même raison que les attaques d'opportunité : ce
      * prédicat est évalué à chaque évaluation de ciblage, et un réglage pas
      * encore enregistré ferait lever `game.settings.get` en boucle. Une lecture
-     * impossible vaut « désactivé », qui est aussi le défaut annoncé.
+     * impossible vaut « désactivé » — bien que le réglage soit activé par
+     * défaut — pour ne jamais refuser un geste sur une lecture ratée.
      *
      * @returns {boolean} `true` si les murs bloquent le ciblage.
      */

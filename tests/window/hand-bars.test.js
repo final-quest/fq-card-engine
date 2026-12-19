@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import HandBars from "../../src/domain/interface/window/hand-bars.js";
 import HandBoard from "../../src/domain/interface/window/hand-board.js";
+import ActorContext from "../../src/domain/actor-context.js";
 
 /**
  * Couvre le clamp d'une seule barre pour un joueur non-MJ dans
@@ -16,12 +17,15 @@ import HandBoard from "../../src/domain/interface/window/hand-board.js";
 // dans `handBarList` (source d'enregistrement unique) : le mock reproduit
 // ce comportement, sans quoi un défaut qui compterait les barres deux fois
 // resterait invisible à la suite de tests.
+//
+// `actorFlag` est un statique de la vraie classe, que `setHandActors` lit pour
+// retenir l'acteur d'une barre pas encore née : le mock le porte tel quel.
 vi.mock("../../src/domain/interface/window/hand-board.js", () => ({
-    default: vi.fn(function () {
+    default: Object.assign(vi.fn(function () {
         const instance = {remove: vi.fn()};
         globalThis.FqCardEngineModule.handBarList.push(instance);
         return instance;
-    })
+    }), {actorFlag: id => "ActorID-" + id})
 }));
 
 const MODULE_NAME = "fq-card-engine";
@@ -49,9 +53,24 @@ beforeEach(() => {
 afterEach(() => {
     globalThis.FqCardEngineModule = previousModule;
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
 });
 
 describe("updateHandCount", () => {
+    it("après un retrait, les barres restées sans acteur se restaurent : elles recueillent les personnages libérés", () => {
+        const settled = {id: 0, currentActor: {id: "a"}, restore: vi.fn(), remove: vi.fn()};
+        const empty = {id: 1, restore: vi.fn(), remove: vi.fn()};
+        const gone = {id: 2, currentActor: {id: "b"}, restore: vi.fn(), remove: vi.fn()};
+        FqCardEngineModule.handBarList = [settled, empty, gone];
+
+        HandBars.updateHandCount(2);
+
+        expect(gone.remove).toHaveBeenCalledTimes(1);
+        expect(empty.restore).toHaveBeenCalledTimes(1);
+        expect(settled.restore).not.toHaveBeenCalled();
+        expect(gone.restore).not.toHaveBeenCalled();
+    });
+
     it("crée le nombre de barres demandé pour le MJ (multi-barres conservé)", () => {
         game.user.isGM = true;
         FqCardEngineModule.handBarList = [];
@@ -116,6 +135,284 @@ describe("updateHandCount", () => {
         for (const barre of barres) {
             expect(barre.remove).not.toHaveBeenCalled();
         }
+    });
+});
+
+/**
+ * Couvre `ensurePlayableBars` / `refreshPlayableBars` : un joueur a une barre
+ * par personnage qu'il possède, créée d'office, et garde + et − pour en
+ * afficher une de plus ou de moins — sous « Limitation des droits du joueur »
+ * comme sans.
+ */
+describe("ensurePlayableBars — une barre par personnage du joueur", () => {
+    let previousLimit;
+
+    /**
+     * Pose le joueur, ses personnages jouables et ses barres déjà définies.
+     *
+     * @param {object} state
+     * @param {number} state.playable         - Le nombre de personnages jouables.
+     * @param {number} state.bars             - Le nombre de barres définies.
+     * @param {boolean} [state.isGM]          - L'utilisateur est-il MJ ?
+     * @param {boolean} [state.limited]       - La limitation des droits est-elle active ?
+     *
+     * @returns {void}
+     */
+    function given({playable, bars, isGM = false, limited = false}) {
+        game.user = {isGM};
+        CONFIG.FqCardEngine.options.playerLimitCardsRight = limited;
+        vi.spyOn(ActorContext, "playableActors")
+            .mockReturnValue(Array.from({length: playable}, (_, i) => ({id: "hero" + i})));
+        FqCardEngineModule.handBarList = Array.from({length: bars}, (_, id) => ({id, restore: vi.fn()}));
+        game.settings.set = vi.fn();
+        game.settings.get = vi.fn(() => 0);
+    }
+
+    beforeEach(() => {
+        previousLimit = CONFIG.FqCardEngine.options.playerLimitCardsRight;
+    });
+
+    afterEach(() => {
+        CONFIG.FqCardEngine.options.playerLimitCardsRight = previousLimit;
+    });
+
+    it("crée les barres qui manquent au joueur", () => {
+        given({playable: 3, bars: 1});
+
+        expect(HandBars.ensurePlayableBars()).toBe(2);
+        expect(game.settings.set).toHaveBeenCalledWith(MODULE_NAME, "HandCount", 3);
+    });
+
+    it("ne touche à rien quand le joueur a déjà son compte", () => {
+        given({playable: 2, bars: 2});
+
+        expect(HandBars.ensurePlayableBars()).toBe(0);
+        expect(game.settings.set).not.toHaveBeenCalled();
+    });
+
+    it("laisse au joueur ses barres en plus, droits limités ou non : c'est son choix", () => {
+        given({playable: 1, bars: 3});
+        expect(HandBars.ensurePlayableBars()).toBe(0);
+
+        given({playable: 1, bars: 3, limited: true});
+        expect(HandBars.ensurePlayableBars()).toBe(0);
+
+        given({playable: 0, bars: 2, limited: true});
+        expect(HandBars.ensurePlayableBars()).toBe(0);
+        expect(game.settings.set).not.toHaveBeenCalled();
+    });
+
+    it("sous limitation des droits : crée quand même les barres qui manquent", () => {
+        given({playable: 3, bars: 1, limited: true});
+
+        expect(HandBars.ensurePlayableBars()).toBe(2);
+        expect(game.settings.set).toHaveBeenCalledWith(MODULE_NAME, "HandCount", 3);
+    });
+
+    it("plafonne à handMax", () => {
+        given({playable: 14, bars: 1});
+
+        HandBars.ensurePlayableBars();
+
+        expect(game.settings.set).toHaveBeenCalledWith(MODULE_NAME, "HandCount", 10);
+    });
+
+    it("ne fait rien pour le MJ, qui possède tous les personnages du monde", () => {
+        given({playable: 6, bars: 1, isGM: true});
+
+        expect(HandBars.ensurePlayableBars()).toBe(0);
+        expect(game.settings.set).not.toHaveBeenCalled();
+    });
+
+    it("crée une barre pour le héros du groupe quand la seule barre tient un personnage CHOISI hors du groupe", () => {
+        given({playable: 0, bars: 0});
+        const old = {id: "ancien"};
+        const hero = {id: "nouveau"};
+        vi.spyOn(ActorContext, "adoptableActors").mockReturnValue([hero]);
+        vi.spyOn(ActorContext, "isPlayable").mockImplementation(actor => actor === old || actor === hero);
+        FqCardEngineModule.handBarList = [{id: 0, currentActor: old}];
+
+        expect(HandBars.ensurePlayableBars()).toBe(1);
+        expect(game.settings.set).toHaveBeenCalledWith(MODULE_NAME, "HandCount", 2);
+    });
+
+    it("ne crée rien quand une barre vide peut recueillir le héros resté sans barre", () => {
+        given({playable: 0, bars: 0});
+        const old = {id: "ancien"};
+        const hero = {id: "nouveau"};
+        vi.spyOn(ActorContext, "adoptableActors").mockReturnValue([hero]);
+        vi.spyOn(ActorContext, "isPlayable").mockImplementation(actor => actor === old || actor === hero);
+        FqCardEngineModule.handBarList = [{id: 0, currentActor: old}, {id: 1}];
+
+        expect(HandBars.ensurePlayableBars()).toBe(0);
+        expect(game.settings.set).not.toHaveBeenCalled();
+    });
+
+    it("compte ce qu'une barre a mémorisé tant qu'elle n'a pas restauré son acteur", () => {
+        given({playable: 0, bars: 0});
+        const hero = {id: "nouveau", isOwner: true};
+        vi.stubGlobal("fromUuidSync", uuid => (uuid === "Actor.nouveau" ? hero : undefined));
+        vi.spyOn(ActorContext, "adoptableActors").mockReturnValue([hero]);
+        vi.spyOn(ActorContext, "isPlayable").mockImplementation(actor => actor === hero);
+        FqCardEngineModule.handBarList = [{id: 0, getStoredActorID: () => "nouveau"}];
+
+        expect(HandBars.ensurePlayableBars()).toBe(0);
+    });
+
+    it("refreshPlayableBars : une barre qui n'avait fait qu'adopter son héros se restaure, le groupe ayant pu changer", () => {
+        given({playable: 2, bars: 0});
+        const hero = {id: "ancien"};
+        vi.spyOn(ActorContext, "isPlayable").mockReturnValue(true);
+        const adopted = {id: 0, currentActor: hero, _adopted: true, restore: vi.fn()};
+        const chosen = {id: 1, currentActor: hero, _adopted: false, restore: vi.fn()};
+        FqCardEngineModule.handBarList = [adopted, chosen];
+        FqCardEngineModule.ensurePlayableBars = vi.fn();
+
+        HandBars.refreshPlayableBars();
+
+        expect(adopted.restore).toHaveBeenCalledTimes(1);
+        expect(chosen.restore).not.toHaveBeenCalled();
+    });
+
+    it("refreshPlayableBars : restaure les barres sans personnage jouable, puis refait le compte", () => {
+        given({playable: 2, bars: 0});
+        const kept = {id: "garde"};
+        const lost = {id: "perdu"};
+        vi.spyOn(ActorContext, "isPlayable").mockImplementation(actor => actor === kept);
+        const empty = {id: 0, restore: vi.fn()};
+        const orphan = {id: 1, currentActor: lost, restore: vi.fn()};
+        const settled = {id: 2, currentActor: kept, restore: vi.fn()};
+        FqCardEngineModule.handBarList = [empty, orphan, settled];
+        FqCardEngineModule.ensurePlayableBars = vi.fn();
+
+        HandBars.refreshPlayableBars();
+
+        expect(empty.restore).toHaveBeenCalledTimes(1);
+        expect(orphan.restore).toHaveBeenCalledTimes(1);
+        expect(settled.restore).not.toHaveBeenCalled();
+        expect(FqCardEngineModule.ensurePlayableBars).toHaveBeenCalledTimes(1);
+    });
+
+    it("sous limitation des droits : + et − restent au joueur", () => {
+        given({playable: 1, bars: 2, limited: true});
+        FqCardEngineModule.visibleHandCount = vi.fn(() => 2);
+        FqCardEngineModule.setVisibleHandCount = vi.fn();
+
+        HandBars.showMoreHandBars();
+        HandBars.showFewerHandBars();
+
+        expect(game.settings.set).toHaveBeenCalledWith(MODULE_NAME, "HandCount", 3);
+        expect(FqCardEngineModule.setVisibleHandCount).toHaveBeenCalledWith(1);
+    });
+
+    it("droits libres : + définit une barre de plus, − en masque une", () => {
+        given({playable: 1, bars: 2});
+        FqCardEngineModule.visibleHandCount = vi.fn(() => 2);
+        FqCardEngineModule.setVisibleHandCount = vi.fn();
+
+        HandBars.showMoreHandBars();
+        HandBars.showFewerHandBars();
+
+        expect(game.settings.set).toHaveBeenCalledWith(MODULE_NAME, "HandCount", 3);
+        expect(FqCardEngineModule.setVisibleHandCount).toHaveBeenCalledWith(1);
+    });
+});
+
+/**
+ * Couvre `setHandActors` : une barre par acteur pour l'utilisateur courant,
+ * l'acteur de chacune retenu AVANT que le réglage ne crée les barres — l'entrée
+ * des modules qui composent un groupe (FQ Arcades), qui n'ont à connaître ni le
+ * drapeau d'une barre ni le réglage du nombre de barres.
+ */
+describe("setHandActors — une barre par acteur", () => {
+    /** Ce qui s'écrit chez l'utilisateur, dans l'ordre : drapeaux et réglage. */
+    let written;
+
+    const hero = (id) => ({id, name: id});
+    const bar = (id) => ({id, setActorOption: vi.fn()});
+
+    beforeEach(() => {
+        written = [];
+        game.user = {
+            isGM: true,
+            setFlag: vi.fn(async (scope, key, value) => {
+                written.push(["flag", scope, key, value]);
+            })
+        };
+        game.settings.set = vi.fn(async (scope, key, value) => {
+            written.push(["setting", scope, key, value]);
+        });
+        FqCardEngineModule.handBarList = [bar(0), bar(1), bar(2)];
+    });
+
+    it("retient l'acteur de chaque barre avant de fixer le nombre de barres", async () => {
+        await HandBars.setHandActors([hero("a"), hero("b")]);
+
+        expect(written).toEqual([
+            ["flag", MODULE_NAME, "ActorID-0", "a"],
+            ["flag", MODULE_NAME, "ActorID-1", "b"],
+            ["setting", MODULE_NAME, "HandCount", 2]
+        ]);
+    });
+
+    it("désigne son acteur à chaque barre déjà là, dans l'ordre donné", async () => {
+        const [a, b] = [hero("a"), hero("b")];
+        const bars = FqCardEngineModule.handBarList;
+
+        const report = await HandBars.setHandActors([a, b]);
+
+        expect(bars[0].setActorOption).toHaveBeenCalledWith(a);
+        expect(bars[1].setActorOption).toHaveBeenCalledWith(b);
+        expect(bars[2].setActorOption).not.toHaveBeenCalled();
+        expect(report).toEqual({bars: 2, dropped: 0});
+    });
+
+    it("retrouve une barre à son indice, pas à son rang dans la liste", async () => {
+        const [first, second] = [bar(0), bar(1)];
+        FqCardEngineModule.handBarList = [second, first];
+        const a = hero("a");
+
+        await HandBars.setHandActors([a]);
+
+        expect(first.setActorOption).toHaveBeenCalledWith(a);
+        expect(second.setActorOption).not.toHaveBeenCalled();
+    });
+
+    it("accepte des ids comme des acteurs, et écarte ce qui n'en est pas", async () => {
+        const a = hero("a");
+        vi.stubGlobal("fromUuidSync", vi.fn((uuid) => (uuid === "Actor.a" ? a : undefined)));
+
+        const report = await HandBars.setHandActors(["a", "inconnu", null, {}]);
+
+        expect(written.at(-1)).toEqual(["setting", MODULE_NAME, "HandCount", 1]);
+        expect(FqCardEngineModule.handBarList[0].setActorOption).toHaveBeenCalledWith(a);
+        expect(report).toEqual({bars: 1, dropped: 0});
+    });
+
+    it("plafonne à handMax, et dit combien d'acteurs restent sans barre", async () => {
+        FqCardEngineModule.handMax = 2;
+
+        const report = await HandBars.setHandActors([hero("a"), hero("b"), hero("c")]);
+
+        expect(written.at(-1)).toEqual(["setting", MODULE_NAME, "HandCount", 2]);
+        expect(game.user.setFlag).toHaveBeenCalledTimes(2);
+        expect(report).toEqual({bars: 2, dropped: 1});
+    });
+
+    it("tient une liste vide pour une demande : plus aucune barre", async () => {
+        const report = await HandBars.setHandActors([]);
+
+        expect(written).toEqual([["setting", MODULE_NAME, "HandCount", 0]]);
+        expect(report).toEqual({bars: 0, dropped: 0});
+    });
+
+    it("ne compte pas une barre qui n'est pas encore née : elle se restaurera de son drapeau", async () => {
+        FqCardEngineModule.handBarList = [bar(0)];
+
+        const report = await HandBars.setHandActors([hero("a"), hero("b")]);
+
+        expect(game.user.setFlag).toHaveBeenCalledWith(MODULE_NAME, "ActorID-1", "b");
+        expect(report).toEqual({bars: 1, dropped: 0});
     });
 });
 
