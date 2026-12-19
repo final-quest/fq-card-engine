@@ -33,7 +33,7 @@
 }
 
 /* ── En-tête de barre ──
-   Au-dessus des cartes, une seule ligne : le portrait et le nom de l'acteur à
+   Sous les cartes, une seule ligne : le portrait et le nom de l'acteur à
    gauche, ses jauges à droite. Sa bordure, à la couleur de la classe de l'acteur,
    prolonge sans rupture celle de la barre latérale. Il s'efface quand ni le nom
    ni les jauges ne sont demandés — la barre n'a alors aucun ourlet vide. ── */
@@ -50,8 +50,8 @@
     padding: calc(2px * var(--fq-stat-scale)) 8px;
     background: var(--fq-bg-sidebar);
     border: 2px solid var(--fq-actor-color, var(--fq-border));
-    border-bottom: none;
-    border-radius: 7px 7px 0 0;
+    border-top: none;
+    border-radius: 0 0 7px 7px;
     pointer-events: all;
 }
 
@@ -63,8 +63,8 @@
 /* Portrait de l'acteur — identité et non ressource : il suit le nom, et non le
    réglage des statistiques.
 
-   Médaillon posé SUR le coin supérieur gauche de la barre : sorti du flux, il
-   déborde de l'en-tête vers le haut et vers la gauche, et empiète sur la
+   Médaillon posé SUR le coin inférieur gauche de la barre : sorti du flux, il
+   déborde de l'en-tête vers le bas et vers la gauche, et empiète sur la
    jonction avec le panel. Le visage du personnage devient ainsi le repère
    immédiat de la barre, au lieu d'une vignette noyée dans la ligne de texte.
    Il ne prend aucun clic (`pointer-events: none`) : les boutons de la barre
@@ -72,7 +72,7 @@
 .fq-hand-avatar {
     display: none;
     position: absolute;
-    top: calc(-6px * var(--fq-stat-scale));
+    bottom: calc(-6px * var(--fq-stat-scale));
     left: calc(-6px * var(--fq-stat-scale));
     width: calc(42px * var(--fq-stat-scale));
     height: calc(42px * var(--fq-stat-scale));
@@ -91,8 +91,9 @@
 
 /* Place réservée au médaillon dans l'en-tête — seulement quand il est affiché,
    sinon l'en-tête des jauges seules garderait un ourlet vide à gauche. La
-   hauteur minimale empêche le médaillon de recouvrir les boutons latéraux
-   lorsque l'en-tête ne porte que le nom. */
+   hauteur minimale garde le médaillon dans la bande de l'en-tête lorsque
+   celui-ci ne porte que le nom, au lieu de le laisser mordre sur les boutons
+   latéraux. */
 #fq-card-engine-container.show-names .fq-hand-header {
     padding-left: calc(42px * var(--fq-stat-scale));
     min-height: calc(30px * var(--fq-stat-scale));
@@ -189,7 +190,7 @@
     position: relative;
     width: fit-content;
     pointer-events: all;
-    border-radius: 0 0 8px 8px;
+    border-radius: 8px 8px 0 0;
     /* Hauteur fixe — identique avec ou sans cartes */
     height: var(--fq-panel-h);
     min-height: var(--fq-panel-h);
@@ -204,7 +205,7 @@
     background-image: none !important;
     border: 2px solid var(--fq-actor-color, var(--fq-border));
     border-right: none;
-    border-top: none;
+    border-bottom: none;
     width: 28px;
     flex-shrink: 0;
     align-items: center;
@@ -216,7 +217,7 @@
 .fq-hand-sidebar--left,
 .fq-card-engine-settings {
     border-right: 1px solid var(--fq-border-subtle);
-    border-radius: 0 0 0 7px;
+    border-radius: 7px 0 0 0;
 }
 
 /* Boutons sidebar */

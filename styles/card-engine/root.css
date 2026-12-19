@@ -116,9 +116,10 @@
     display: none;
 }
 
-/* Marge gauche réservée au médaillon de portrait, qui déborde du coin supérieur
-   gauche de chaque barre (cf. `.fq-hand-avatar`) : sans elle, le mode flottant
+/* Marges réservées au médaillon de portrait, qui déborde du coin inférieur
+   gauche de chaque barre (cf. `.fq-hand-avatar`) : sans elles, le mode flottant
    — seul mode où le container est en `overflow: auto` — lui raboterait le bord. */
 #fq-card-engine-container.show-names #fq-card-engine-hands-container {
     padding-left: calc(8px * var(--fq-stat-scale));
+    padding-bottom: calc(8px * var(--fq-stat-scale));
 }
