@@ -165,3 +165,49 @@ describe("CombatTurn.drawWithRecall — remélange de la défausse quand le deck
         expect(socket.executeAsUser).not.toHaveBeenCalled();
     });
 });
+
+/**
+ * `TradingCards.drawCard` : passage obligé de toute pioche aléatoire (appel direct
+ * ou via socket). Le garde du score nul y est vital — `Cards#draw` de Foundry
+ * découpe le vivier mélangé avec `slice(-number)`, et `slice(-0)` rend le tableau
+ * ENTIER : une main de départ ou un score de pioche à 0 vidait le deck dans la main.
+ */
+describe("TradingCards.drawCard — garde du score de pioche", () => {
+    const makeStacks = () => {
+        const hand = {id: "hand-1", draw: vi.fn()};
+        const deck = {id: "deck-1"};
+        globalThis.game = {cards: {get: id => (id === "hand-1" ? hand : deck)}};
+        return {hand, deck};
+    };
+
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        vi.clearAllMocks();
+    });
+
+    it("score à 0 : aucune pioche, le deck reste intact", async () => {
+        const {hand} = makeStacks();
+
+        await TradingCards.drawCard("hand-1", "deck-1", 0);
+
+        expect(hand.draw).not.toHaveBeenCalled();
+    });
+
+    it("score négatif ou illisible : aucune pioche", async () => {
+        const {hand} = makeStacks();
+
+        await TradingCards.drawCard("hand-1", "deck-1", -2);
+        await TradingCards.drawCard("hand-1", "deck-1", "XXX");
+        await TradingCards.drawCard("hand-1", "deck-1", undefined);
+
+        expect(hand.draw).not.toHaveBeenCalled();
+    });
+
+    it("score positif : pioche du nombre demandé, en tirage aléatoire", async () => {
+        const {hand, deck} = makeStacks();
+
+        await TradingCards.drawCard("hand-1", "deck-1", "3");
+
+        expect(hand.draw).toHaveBeenCalledWith(deck, 3, {chatNotification: false, how: 2});
+    });
+});

@@ -750,6 +750,12 @@ export default class TradingCards {
      * effectivement transférées, ce qui permet d'enchaîner sans course une
      * seconde pioche après recyclage de la défausse.
      *
+     * Un score nul ou négatif ne pioche RIEN. Le garde est indispensable : en mode
+     * de tirage aléatoire, `Cards#draw` de Foundry découpe le vivier mélangé avec
+     * `slice(-number)`, et `slice(-0)` vaut `slice(0)` — un score de 0 ferait donc
+     * passer TOUT le deck dans la main (personnage dont la main de départ ou le
+     * score de pioche vaut 0).
+     *
      * @param {string} handId    - L'id du jeu de type « hand » qui reçoit les cartes.
      * @param {string} deckId    - L'id du deck source.
      * @param {number} drawScore - Le nombre de cartes à piocher.
@@ -757,9 +763,13 @@ export default class TradingCards {
      * @returns {Promise<void>}
      */
     static async drawCard(handId, deckId, drawScore) {
+        const score = Number(drawScore);
+        if (!(score > 0)) {
+            return;
+        }
         const hand = game.cards.get(handId);
         const deck = game.cards.get(deckId);
-        await hand.draw(deck, drawScore, {
+        await hand.draw(deck, score, {
             chatNotification: false, how: 2
         });
     }
