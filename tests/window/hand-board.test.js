@@ -317,3 +317,70 @@ describe("update — garde de rendu (WR-02)", () => {
         expect(renderCards).not.toHaveBeenCalled();
     });
 });
+
+describe("cardClicked — Maj + clic gauche sacrifie la carte contre un point d'action", () => {
+    const CARD_ID = "card-1";
+    let previousJQuery;
+    let previousFacade;
+
+    /**
+     * Prépare une barre cliquable : un jQuery minimal qui rend l'id de la carte
+     * depuis `data-card-id`, et une façade espionnée.
+     *
+     * @param {boolean} enabled - True si le réglage de monde est actif.
+     *
+     * @returns {object} La barre et sa carte.
+     */
+    function givenClickableBar(enabled) {
+        const card = {id: CARD_ID};
+        globalThis.$ = () => ({closest: () => ({data: () => CARD_ID})});
+        globalThis.FqCardEngineModule = {
+            ...globalThis.FqCardEngineModule,
+            moduleName: "fq-card-engine",
+            cardClicked: vi.fn(),
+            discardForAction: vi.fn()
+        };
+        game.settings.get = vi.fn((_mod, key) => key === "DiscardForAction" ? enabled : undefined);
+        return {
+            card,
+            bar: {id: 2, currentActor: {id: "mine"}, currentCards: {cards: {get: () => card}}}
+        };
+    }
+
+    beforeEach(() => {
+        previousJQuery = globalThis.$;
+        previousFacade = globalThis.FqCardEngineModule;
+    });
+
+    afterEach(() => {
+        globalThis.$ = previousJQuery;
+        globalThis.FqCardEngineModule = previousFacade;
+    });
+
+    it("sacrifie la carte de SA barre quand le réglage est actif", async () => {
+        const {bar, card} = givenClickableBar(true);
+
+        await HandBoard.prototype.cardClicked.call(bar, {target: {}, shiftKey: true});
+
+        expect(FqCardEngineModule.discardForAction).toHaveBeenCalledWith(bar.currentCards, card, 2);
+        expect(FqCardEngineModule.cardClicked).not.toHaveBeenCalled();
+    });
+
+    it("réglage éteint : Maj + clic reste un clic ordinaire", async () => {
+        const {bar, card} = givenClickableBar(false);
+
+        await HandBoard.prototype.cardClicked.call(bar, {target: {}, shiftKey: true});
+
+        expect(FqCardEngineModule.cardClicked).toHaveBeenCalledWith(bar.currentCards, card);
+        expect(FqCardEngineModule.discardForAction).not.toHaveBeenCalled();
+    });
+
+    it("sans Maj : le clic joue la carte, réglage actif ou non", async () => {
+        const {bar, card} = givenClickableBar(true);
+
+        await HandBoard.prototype.cardClicked.call(bar, {target: {}, shiftKey: false});
+
+        expect(FqCardEngineModule.cardClicked).toHaveBeenCalledWith(bar.currentCards, card);
+        expect(FqCardEngineModule.discardForAction).not.toHaveBeenCalled();
+    });
+});

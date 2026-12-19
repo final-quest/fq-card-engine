@@ -3,6 +3,7 @@ import ActorContext from "../../actor-context.js";
 import DisplayCard from "../card-svg/display-card.js";
 import CardCondition, {REACTIVE_READY_HOOKS} from "../../engine/shared/card-condition.js";
 import PreparedCard from "../../engine/prepared-card.js";
+import DiscardForAction from "../../engine/discard-for-action.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
@@ -809,6 +810,10 @@ export default class HandBoard {
      * Gestionnaire de clic sur une carte : retrouve la carte via son `data-card-id`
      * et délègue le comportement à `FqCardEngineModule.cardClicked`.
      *
+     * Maj + clic gauche SACRIFIE la carte contre un point d'action, quand le MJ a
+     * ouvert la fonctionnalité dans son monde. Le modificateur n'est lu que dans
+     * ce cas : réglage éteint, Maj + clic reste un clic ordinaire.
+     *
      * @param {Event} e - L'événement de clic.
      *
      * @returns {Promise<void>}
@@ -819,6 +824,9 @@ export default class HandBoard {
         // La barre cliquée devient celle que lisent les affichages hors jeu : le
         // dialogue, lui, tient son acteur de la main elle-même.
         ActorContext.focus(this.currentActor?.id ?? null);
+        if (e.shiftKey && DiscardForAction.isEnabled) {
+            return FqCardEngineModule.discardForAction(this.currentCards, card, this.id);
+        }
         FqCardEngineModule.cardClicked(this.currentCards, card);
     }
 

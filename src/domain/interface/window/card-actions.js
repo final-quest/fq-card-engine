@@ -13,6 +13,8 @@ import CardEffect from "../../engine/shared/card-effect.js";
 import ResourceHandler from "../../engine/shared/resource-handler.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import PreparedCard from "../../engine/prepared-card.js";
+import DiscardForAction from "../../engine/discard-for-action.js";
+import CardDestruction from "./card-destruction.js";
 import {PILE_TYPE, stackActor} from "../../trading/card-stacks.js";
 import ActorContext from "../../actor-context.js";
 
@@ -76,6 +78,33 @@ export default {
             return ui.notifications.warn(game.i18n.localize("FQCARDENGINE.NoPermission"));
         }
         card.flip();
+    },
+
+    /**
+     * Sacrifie une carte de la main contre un point d'action (Maj + clic gauche,
+     * réglage de monde `DiscardForAction`) : vérifie le geste, anéantit la carte
+     * à l'écran, puis la défausse et rend le point d'action.
+     *
+     * Le verdict tombe AVANT l'animation : un geste refusé n'anéantit rien, et
+     * l'écriture n'a lieu qu'une fois la carte consumée — l'animation ne joue
+     * donc jamais sur une carte qui reste en main.
+     *
+     * @param {Cards}  currentCards - La main dont la carte sort.
+     * @param {Card}   card         - La carte sacrifiée.
+     * @param {number} [barId]      - L'identifiant de la barre qui l'affiche (pour l'animation).
+     *
+     * @returns {Promise<void>}
+     */
+    discardForAction: async function (currentCards, card, barId) {
+        if (!DiscardForAction.verify(currentCards, card)) {
+            return;
+        }
+        await CardDestruction.play(card.id, barId);
+        if (!await DiscardForAction.discard(currentCards, card)) {
+            // Carte finalement restée en main (pile absente, transfert refusé) :
+            // elle doit réapparaître, sans attendre un rendu sans rapport.
+            CardDestruction.restore(card.id, barId);
+        }
     },
 
     /**

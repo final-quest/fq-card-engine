@@ -1,5 +1,6 @@
 Update 3.1.0:
     Feat:
+        - Sacrifice a card for an action point (world setting, off by default): in combat and on their own turn, Shift + left click on a card in hand flips it over, burns it away and sends it to the discard pile, giving 1 action point back to its holder. No confirmation, and the same cards a discard cost accepts — neither an ephemeral card nor one already played for the round
         - A player holds several characters at once: the engine no longer knows of a "user's character", every card belongs to the ACTOR whose hand it comes from, and each hand spends the resources of ITS OWN actor. One user holding three hands plays them one after the other, each paying from its own sheet
         - Hands are added and removed from the toolbar by anyone, a player with several characters holding one per bar: the + and − buttons show one hand more or one hand less, and a hidden bar is masked and not destroyed — it keeps its actor and comes back on that actor's combat turn
         - Each bar carries the identity of its actor: portrait and name on a single line in the header, then that actor's own gauges — one bar, one character, its own hit points, action, mana and zeal. The portrait sits outside the gauges, since it belongs to the character and not to their resources, and stays visible when the statistics are hidden

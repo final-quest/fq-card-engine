@@ -52,6 +52,7 @@
     "styles/card-engine/utilities.css",
     "styles/card-engine/dialog-play.css",
     "styles/card-engine/draw-reveal.css",
+    "styles/card-engine/card-destruction.css",
     "styles/card-engine/card-selection.css",
     "styles/card-engine/spellbook-window.css",
     "styles/card-engine/encyclopedia-window.css",

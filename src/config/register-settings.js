@@ -1,4 +1,5 @@
 import {OPPORTUNITY_ATTACK_SETTING} from "../domain/engine/reaction/opportunity-attack.js";
+import {DISCARD_FOR_ACTION_SETTING} from "../domain/engine/discard-for-action.js";
 
 /**
  * Multiplicateurs de vitesse proposés pour la fenêtre de résultat. Une liste de
@@ -128,6 +129,17 @@ export function registerSettings() {
         type: Boolean,       // Number, Boolean, String,
         // Désactivée par défaut : la fonctionnalité change les règles de combat
         // d'un monde existant, elle doit être un choix explicite du MJ.
+        default: false,
+        filePicker: false,  // set true with a String `type` to use a file picker input
+    });
+    game.settings.register(FqCardEngineModule.moduleName, DISCARD_FOR_ACTION_SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.DiscardForActionSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.DiscardForActionSettingHint"),
+        scope: "world",     // "world" = sync to db, "client" = local storage
+        config: true,       // false if you dont want it to show in module config
+        type: Boolean,       // Number, Boolean, String,
+        // Désactivée par défaut : la fonctionnalité change l'économie d'un tour
+        // de combat, elle doit être un choix explicite du MJ.
         default: false,
         filePicker: false,  // set true with a String `type` to use a file picker input
     });

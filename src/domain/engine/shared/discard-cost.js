@@ -49,12 +49,29 @@ export default class DiscardCost {
      */
     static eligibleCards(card) {
         const hand = card?.parent;
-        return [...(hand?.cards ?? [])].filter(candidate => {
-            if (candidate.id === card?.id || CardFqSystem.hasEphemeralChoice(candidate)) {
-                return false;
-            }
-            return !(candidate.system?.fq?.choices ?? []).some(choice => choice?.hasBeenPlayed);
-        });
+        return [...(hand?.cards ?? [])].filter(candidate =>
+            candidate.id !== card?.id && DiscardCost.isDiscardable(candidate));
+    }
+
+    /**
+     * Indique si une carte de la main peut partir à la défausse sans être jouée :
+     * ni carte éphémère (sa seule sortie de la main est le jeu, qui la détruit),
+     * ni carte épuisée pour le round (passif déjà posé, charge consommée) — qui
+     * ne quitte la main que par son propre chemin.
+     *
+     * Définition unique de « cette carte est défaussable », partagée par le coût
+     * en défausse (cf. {@link DiscardCost.eligibleCards}) et par le sacrifice
+     * d'une carte contre un point d'action (`DiscardForAction`).
+     *
+     * @param {Card} [candidate] - La carte examinée.
+     *
+     * @returns {boolean} True si la carte peut être défaussée.
+     */
+    static isDiscardable(candidate) {
+        if (!candidate || CardFqSystem.hasEphemeralChoice(candidate)) {
+            return false;
+        }
+        return !(candidate.system?.fq?.choices ?? []).some(choice => choice?.hasBeenPlayed);
     }
 
     /**
