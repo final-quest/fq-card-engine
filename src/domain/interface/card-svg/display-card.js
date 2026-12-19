@@ -295,7 +295,7 @@ export default class DisplayCard {
      * @returns {string|undefined} Le chemin de l'image, ou undefined si indisponible.
      */
     static getImgFromCard(c, faceIndex = c.face) {
-        let img = c.back.img;
+        let img = c.back?.img;
         if (faceIndex != null) {
             if (!c.faces) {
                 img = undefined;

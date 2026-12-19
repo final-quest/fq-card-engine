@@ -384,3 +384,106 @@ describe("cardClicked — Maj + clic gauche sacrifie la carte contre un point d'
         expect(FqCardEngineModule.discardForAction).not.toHaveBeenCalled();
     });
 });
+
+/**
+ * Une seule révélation de pioche à l'écran à la fois : les cartes piochées
+ * pendant qu'une autre joue restent en tampon et partent ensemble ensuite.
+ * Le verrou est porté par la CLASSE, toutes barres confondues.
+ */
+describe("flushDrawReveal", () => {
+    /**
+     * Construit une barre minimale dont la révélation est simulée : son tampon,
+     * son `playDrawReveal` espionné et le moyen de terminer l'animation.
+     *
+     * @param {object[]} cards - Les cartes déjà en tampon.
+     *
+     * @returns {{bar: object, played: Function, end: Function}} La barre, l'espion et la fin d'animation.
+     */
+    function givenBar(cards) {
+        let end;
+        const played = vi.fn(() => new Promise(resolve => {
+            end = resolve;
+        }));
+        const bar = {
+            _drawRevealBuffer: [...cards],
+            _drawRevealTimer: null,
+            playDrawReveal: played,
+            flushDrawReveal: HandBoard.prototype.flushDrawReveal
+        };
+        return {bar, played, end: () => end()};
+    }
+
+    /**
+     * Laisse filer les continuations de promesses en attente.
+     *
+     * @returns {Promise<void>}
+     */
+    async function settle() {
+        for (let i = 0; i < 5; i++) {
+            await Promise.resolve();
+        }
+    }
+
+    beforeEach(() => {
+        HandBoard.drawRevealRunning = null;
+    });
+
+    afterEach(() => {
+        HandBoard.drawRevealRunning = null;
+    });
+
+    it("révèle le tampon et le vide", () => {
+        const {bar, played} = givenBar([{id: "c1"}, {id: "c2"}]);
+
+        bar.flushDrawReveal();
+
+        expect(played).toHaveBeenCalledWith([{id: "c1"}, {id: "c2"}]);
+        expect(bar._drawRevealBuffer).toEqual([]);
+    });
+
+    it("ne superpose pas deux révélations, même entre barres différentes", async () => {
+        const first = givenBar([{id: "c1"}]);
+        const second = givenBar([{id: "c2"}]);
+
+        first.bar.flushDrawReveal();
+        second.bar.flushDrawReveal();
+
+        expect(second.played).not.toHaveBeenCalled();
+        // Les cartes en attente ne sont pas perdues : elles restent en tampon.
+        expect(second.bar._drawRevealBuffer).toEqual([{id: "c2"}]);
+
+        first.end();
+        await settle();
+
+        expect(second.played).toHaveBeenCalledWith([{id: "c2"}]);
+    });
+
+    it("groupe les cartes piochées pendant la révélation en une seule volée", async () => {
+        const {bar, played, end} = givenBar([{id: "c1"}]);
+        bar.flushDrawReveal();
+
+        bar._drawRevealBuffer.push({id: "c2"});
+        bar.flushDrawReveal();
+        bar._drawRevealBuffer.push({id: "c3"});
+        bar.flushDrawReveal();
+        end();
+        await settle();
+
+        expect(played).toHaveBeenCalledTimes(2);
+        expect(played).toHaveBeenLastCalledWith([{id: "c2"}, {id: "c3"}]);
+    });
+
+    it("libère l'écran même quand la révélation échoue", async () => {
+        const broken = {
+            _drawRevealBuffer: [{id: "c1"}],
+            _drawRevealTimer: null,
+            playDrawReveal: vi.fn(() => Promise.reject(new Error("rendu impossible"))),
+            flushDrawReveal: HandBoard.prototype.flushDrawReveal
+        };
+
+        broken.flushDrawReveal();
+        await settle();
+
+        expect(HandBoard.drawRevealRunning).toBeNull();
+    });
+});

@@ -1,6 +1,13 @@
+import {unwrapCardFaces, wrapCardFaces} from "./card-flip.js";
+
 // Classe posée sur la carte pendant son anéantissement : elle porte à la fois
 // l'animation et la neutralisation du survol (cf. card-destruction.css).
 const DESTROYING_CLASS = "fq-card--destroying";
+
+// Structure de retournement montée le temps de l'animation : l'enveloppeur qui
+// pivote, et la face de dos qu'il révèle à mi-parcours.
+const FLIP_CLASS = "fq-card-destroy-flip";
+const BACK_CLASS = "fq-card-destroy-back";
 
 // Durée de l'animation, en millisecondes. Doit rester calée sur celle de
 // `@keyframes fq-card-destroy` (styles/card-engine/card-destruction.css) : elle
@@ -10,7 +17,8 @@ const DESTROY_DURATION_MS = 760;
 
 /**
  * Anéantissement visuel d'une carte de la main : elle se retourne sur elle-même
- * puis se consume sur place, avant que la défausse ne l'emporte réellement.
+ * — montrant son DOS, et non sa face en miroir — puis se consume sur place,
+ * avant que la défausse ne l'emporte réellement.
  *
  * Purement cosmétique et LOCAL au client qui agit : l'animation précède
  * l'écriture, et c'est le rendu de la main (hook `deleteCard`/`updateCard`) qui
@@ -25,16 +33,18 @@ export default class CardDestruction {
      * barre non rendue, contexte sans DOM), elle rend la main immédiatement :
      * l'absence d'animation ne doit jamais retenir la défausse.
      *
-     * @param {string} cardId  - L'id de la carte à anéantir.
-     * @param {number} [barId] - L'identifiant de la barre qui l'affiche ; à défaut, toutes les barres.
+     * @param {string} cardId   - L'id de la carte à anéantir.
+     * @param {number} [barId]  - L'identifiant de la barre qui l'affiche ; à défaut, toutes les barres.
+     * @param {string} [backImg] - L'image de dos de la carte ; à défaut, le dos reste uni.
      *
      * @returns {Promise<void>} Résolue à la fin de l'animation.
      */
-    static play(cardId, barId) {
+    static play(cardId, barId, backImg) {
         const element = CardDestruction.#find(cardId, barId);
         if (!element) {
             return Promise.resolve();
         }
+        wrapCardFaces(element, {flipClass: FLIP_CLASS, backClass: BACK_CLASS, backImg});
         element.classList.add(DESTROYING_CLASS);
         return new Promise(resolve => {
             // La première des deux arrivées gagne : l'animation réellement
@@ -57,7 +67,9 @@ export default class CardDestruction {
     /**
      * Rend à la carte son aspect normal : l'animation se fige sur son dernier
      * état (`forwards`), une carte anéantie mais finalement restée en main
-     * resterait donc invisible jusqu'au prochain rendu de la barre.
+     * resterait donc invisible jusqu'au prochain rendu de la barre. La structure
+     * de retournement est défaite avec elle, pour que la carte retrouve le
+     * balisage que le prochain rendu attend.
      *
      * @param {string} cardId  - L'id de la carte à rétablir.
      * @param {number} [barId] - L'identifiant de la barre qui l'affiche.
@@ -65,7 +77,12 @@ export default class CardDestruction {
      * @returns {void}
      */
     static restore(cardId, barId) {
-        CardDestruction.#find(cardId, barId)?.classList.remove(DESTROYING_CLASS);
+        const element = CardDestruction.#find(cardId, barId);
+        if (!element) {
+            return;
+        }
+        element.classList.remove(DESTROYING_CLASS);
+        unwrapCardFaces(element, {flipClass: FLIP_CLASS});
     }
 
     /**

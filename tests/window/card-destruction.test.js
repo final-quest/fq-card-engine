@@ -23,6 +23,9 @@ function givenCardInBar(barId, cardId) {
     const card = document.createElement("div");
     card.className = "fq-card-engine-card";
     card.dataset.cardId = cardId;
+    const inner = document.createElement("div");
+    inner.className = "fq-card-inner";
+    card.appendChild(inner);
     container.appendChild(card);
     document.body.appendChild(container);
     return card;
@@ -58,6 +61,26 @@ describe("play", () => {
         await expect(running).resolves.toBeUndefined();
     });
 
+    it("monte le dos de la carte derrière sa face, pour que le demi-tour le montre", () => {
+        const card = givenCardInBar(0, "c1");
+
+        CardDestruction.play("c1", 0, "dos.webp");
+
+        const flip = card.querySelector(".fq-card-destroy-flip");
+        const back = flip.querySelector(".fq-card-destroy-back");
+        // La face avant passe sous l'enveloppeur : c'est lui, et lui seul, qui pivote.
+        expect(flip.querySelector(".fq-card-inner")).not.toBeNull();
+        expect(back.style.backgroundImage).toContain("dos.webp");
+    });
+
+    it("monte un dos uni quand l'image de dos est inconnue", () => {
+        const card = givenCardInBar(0, "c1");
+
+        CardDestruction.play("c1", 0);
+
+        expect(card.querySelector(".fq-card-destroy-back").style.backgroundImage).toBe("");
+    });
+
     it("ne retient rien quand la carte n'est pas à l'écran", async () => {
         await expect(CardDestruction.play("absente", 0)).resolves.toBeUndefined();
     });
@@ -83,6 +106,21 @@ describe("restore", () => {
         CardDestruction.restore("c1", 0);
 
         expect(card.classList.contains(DESTROYING_CLASS)).toBe(false);
+    });
+
+    it("défait la structure de retournement et rend sa face à la carte", async () => {
+        const card = givenCardInBar(0, "c1");
+
+        const running = CardDestruction.play("c1", 0, "dos.webp");
+        card.dispatchEvent(new Event("animationend"));
+        await running;
+        CardDestruction.restore("c1", 0);
+
+        expect(card.querySelector(".fq-card-destroy-flip")).toBeNull();
+        expect(card.querySelector(".fq-card-destroy-back")).toBeNull();
+        // La face avant est de nouveau fille directe de la carte, comme le
+        // prochain rendu de la barre l'attend.
+        expect(card.firstElementChild?.className).toBe("fq-card-inner");
     });
 
     it("ne lève rien sur une carte absente", () => {

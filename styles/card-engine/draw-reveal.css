@@ -233,6 +233,57 @@
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   Retournement : les cartes arrivent dos visible, puis dévoilent leur face.
+
+   Le demi-tour vit sur un enveloppeur dédié (posé en JS, card-flip.js) et non
+   sur la carte : celle-ci porte un `filter` (halo, aspiration), qui aplatirait
+   l'espace 3D de ses deux faces — le demi-tour montrerait alors la face avant
+   EN MIROIR au lieu du dos.
+   ══════════════════════════════════════════════════════════════════════════ */
+.fq-draw-reveal-flipper {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+    transform: perspective(1100px) rotateY(180deg);
+}
+
+/* Seule la face tournée vers le joueur est peinte. Le `filter` de la face avant
+   est neutralisé : un filtre la sortirait de l'espace 3D de l'enveloppeur. */
+.fq-draw-reveal-flipper > .fq-card-inner,
+.fq-draw-reveal-back {
+    backface-visibility: hidden;
+}
+
+.fq-draw-reveal-flipper > .fq-card-inner {
+    filter: none;
+}
+
+.fq-draw-reveal-back {
+    position: absolute;
+    inset: 0;
+    border-radius: 5px;
+    background-color: rgba(var(--fq-ink-rgb), 0.97);
+    background-size: cover;
+    background-position: center;
+    transform: rotateY(180deg);
+}
+
+.fq-draw-reveal-overlay.fq-draw-reveal-flipped .fq-draw-reveal-flipper {
+    animation: fq-draw-reveal-flip 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    /* Même cadence que l'entrée : les cartes se retournent dans leur ordre d'arrivée. */
+    animation-delay: var(--fq-reveal-delay, 0ms);
+}
+
+@keyframes fq-draw-reveal-flip {
+    0% {
+        transform: perspective(1100px) rotateY(180deg);
+    }
+    100% {
+        transform: perspective(1100px) rotateY(0deg);
+    }
+}
+
 /* ── Halo lumineux qui éclot autour de chaque carte à son apparition ──
    Via un pseudo-élément (derrière la carte) pour ne PAS verrouiller le
    `filter` des cartes, sinon l'illumination/aspiration ne s'appliqueraient plus
@@ -277,6 +328,7 @@
 @media (prefers-reduced-motion: reduce) {
     .fq-draw-reveal-overlay,
     .fq-draw-reveal-stage,
+    .fq-draw-reveal-flipper,
     .fq-draw-reveal-card {
         transition-duration: 0.01ms !important;
         animation-duration: 0.01ms !important;

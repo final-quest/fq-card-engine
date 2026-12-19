@@ -7,11 +7,17 @@ import DiscardForAction from "../../engine/discard-for-action.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
+import {wrapCardFaces} from "./card-flip.js";
 import {renderGauges} from "./char-gauges.js";
 import {fqClassColor} from "../../classes.js";
 import Constants from "../../constants.js";
 
 const GENERATED_GLOW_DURATION_MS = 24000;
+
+// Classes de la structure de retournement des cartes révélées à la pioche
+// (styles/card-engine/draw-reveal.css).
+const REVEAL_FLIP_CLASS = "fq-draw-reveal-flipper";
+const REVEAL_BACK_CLASS = "fq-draw-reveal-back";
 
 /**
  * Représente une barre de main affichée à l'écran (le module peut en gérer
@@ -23,6 +29,14 @@ const GENERATED_GLOW_DURATION_MS = 24000;
  * l'utilisateur.
  */
 export default class HandBoard {
+    /**
+     * La révélation de pioche en cours, toutes barres confondues, ou null : une
+     * seule peut occuper l'écran à la fois (cf. {@link HandBoard#flushDrawReveal}).
+     *
+     * @type {Promise<void>|null}
+     */
+    static drawRevealRunning = null;
+
     /**
      * Construit les données de gabarit d'une barre pour `hand.hbs` : `id` et
      * `manualActions` (droits étendus sur les cartes — reprise inchangée de
@@ -542,29 +556,73 @@ export default class HandBoard {
         t._drawRevealBuffer.push(card);
         clearTimeout(t._drawRevealTimer);
         t._drawRevealTimer = setTimeout(function () {
-            const cards = t._drawRevealBuffer.slice();
-            t._drawRevealBuffer = [];
             t._drawRevealTimer = null;
-            t.playDrawReveal(cards);
+            t.flushDrawReveal();
         }, 80);
     }
 
     /**
+     * Révèle les cartes en tampon, sauf si une révélation joue déjà : une seule
+     * peut occuper l'écran à la fois (deux voiles superposés rendraient les
+     * cartes illisibles et les aspirations se marcheraient dessus). Dans ce cas
+     * les cartes restent en tampon et sont révélées ensemble à la fin de la
+     * révélation en cours — une pioche rapide, carte après carte, donne donc une
+     * seconde volée groupée plutôt qu'une file d'animations.
+     *
+     * Le verrou est porté par la CLASSE : les barres partagent l'écran, chacune
+     * attend donc aussi celles des autres.
+     *
+     * @returns {void}
+     */
+    flushDrawReveal() {
+        const t = this;
+        if (HandBoard.drawRevealRunning) {
+            HandBoard.drawRevealRunning.then(function () {
+                if (t._drawRevealBuffer.length > 0 && !t._drawRevealTimer) {
+                    t.flushDrawReveal();
+                }
+            });
+            return;
+        }
+        const cards = t._drawRevealBuffer.slice();
+        t._drawRevealBuffer = [];
+        if (cards.length === 0) {
+            return;
+        }
+        // Le verrou se lève même si la révélation échoue : une animation ratée
+        // ne doit pas condamner toutes les suivantes.
+        const release = function () {
+            if (HandBoard.drawRevealRunning === running) {
+                HandBoard.drawRevealRunning = null;
+            }
+        };
+        const running = t.playDrawReveal(cards).then(release, release);
+        HandBoard.drawRevealRunning = running;
+    }
+
+    /**
      * Joue une animation cosmétique de révélation des cartes piochées : un voile
-     * noir plein écran apparaît, les cartes sont révélées face avant (rendues via
-     * le même gabarit `card.hbs` que la main), maintenues brièvement, puis
-     * « aspirées » vers la barre de main de cette barre avant que le voile ne se
-     * dissolve. Purement local et cosmétique — aucun impact sur le moteur, aucun
-     * socket. Un clic n'importe où accélère/passe l'animation.
+     * noir plein écran apparaît, les cartes arrivent DOS VISIBLE, se retournent
+     * d'elles-mêmes pour dévoiler leur face (rendue via le même gabarit `card.hbs`
+     * que la main), sont maintenues brièvement, puis « aspirées » vers la barre de
+     * main de cette barre avant que le voile ne se dissolve. Purement local et
+     * cosmétique — aucun impact sur le moteur, aucun socket. Un clic n'importe où
+     * accélère/passe l'animation.
      *
      * @param {Card[]} cards - Les cartes réellement piochées à révéler.
      *
-     * @returns {Promise<void>}
+     * @returns {Promise<void>} Résolue quand le voile a quitté l'écran.
      */
     async playDrawReveal(cards) {
         if (!Array.isArray(cards) || cards.length === 0) {
             return;
         }
+        // Tenue quand le voile disparaît : c'est elle qui libère l'écran pour la
+        // révélation suivante (cf. flushDrawReveal).
+        let resolveDone;
+        const gone = new Promise(resolve => {
+            resolveDone = resolve;
+        });
         const t = this;
         const count = cards.length;
 
@@ -602,13 +660,20 @@ export default class HandBoard {
         const scale = Math.max(1.6, Math.min(scaleByHeight, scaleByWidth, 5));
         stage.style.setProperty("--fq-scale", scale);
 
-        // Rend chaque carte piochée face avant, à l'identique de la main.
+        // Rend chaque carte piochée face avant, à l'identique de la main, puis
+        // monte sa structure de retournement : c'est le dos qui est montré
+        // d'abord, la face n'arrive qu'au demi-tour.
         const elements = await Promise.all(cards.map(async (c, i) => {
             const renderData = t.buildCardRenderData(c, {forceFace: true});
             const html = await foundry.applications.handlebars.renderTemplate(
                 "modules/fq-card-engine/src/templates/board/card.hbs", renderData);
             const el = $(html)[0];
             el.classList.add("fq-draw-reveal-card");
+            wrapCardFaces(el, {
+                flipClass: REVEAL_FLIP_CLASS,
+                backClass: REVEAL_BACK_CLASS,
+                backImg: DisplayCard.getImgFromCard(c, null)
+            });
             // Léger éventail : rotation centrée autour du milieu de la volée.
             const rot = (i - (count - 1) / 2) * 5;
             el.style.setProperty("--fq-reveal-rot", rot + "deg");
@@ -623,7 +688,8 @@ export default class HandBoard {
         void overlay.offsetWidth;
         overlay.classList.add("fq-draw-reveal-in");
 
-        // Machine à états : enter → charge (illumination immobile) → out (aspiration) → done.
+        // Machine à états : enter (dos) → flip (retournement) → charge
+        // (illumination immobile) → out (aspiration) → done.
         let phase = "enter";
         const timers = [];
         const clearTimers = () => {
@@ -652,6 +718,14 @@ export default class HandBoard {
             setTimeout(() => burst.remove(), 700);
         };
 
+        // Dernière étape, d'où qu'on vienne : le voile quitte l'écran et la
+        // révélation suivante est libérée d'attendre.
+        const close = () => {
+            phase = "done";
+            overlay.remove();
+            resolveDone();
+        };
+
         // Phase finale : accélération lumineuse vers la main puis éclat + nettoyage.
         const finish = () => {
             if (phase === "out" || phase === "done") {
@@ -662,15 +736,25 @@ export default class HandBoard {
             const {hx, hy} = aimAtHand();
             overlay.classList.add("fq-draw-reveal-out");
             timers.push(setTimeout(() => burstAt(hx, hy), 430));
-            timers.push(setTimeout(() => {
-                phase = "done";
-                overlay.remove();
-            }, 900));
+            timers.push(setTimeout(close, 900));
+        };
+
+        // Retournement : les cartes, jusque-là dos visible, dévoilent leur face.
+        // L'instant de départ est retenu pour qu'un clic ne réclame plus que le
+        // temps de retournement RESTANT avant d'enchaîner.
+        let flipStartedAt = 0;
+        const flip = () => {
+            if (phase !== "enter") {
+                return;
+            }
+            phase = "flip";
+            flipStartedAt = Date.now();
+            overlay.classList.add("fq-draw-reveal-flipped");
         };
 
         // Illumination : les cartes restent immobiles et s'éclairent avant le lancement.
         const charge = (chargeMs) => {
-            if (phase !== "enter") {
+            if (phase !== "enter" && phase !== "flip") {
                 return;
             }
             phase = "charge";
@@ -678,24 +762,45 @@ export default class HandBoard {
             timers.push(setTimeout(finish, chargeMs));
         };
 
-        // Durées : maintien plus long quand il y a plus de cartes (plafonné).
+        // Durées : le retournement démarre une fois toutes les cartes arrivées,
+        // le maintien ne court qu'ensuite (plus long quand il y a plus de cartes,
+        // plafonné) — c'est là que la face est lisible.
         const enterMs = 500 + count * 90;
+        const flipMs = 560 + count * 90;
         const holdMs = Math.min(1500 + count * 400, 3800);
-        timers.push(setTimeout(() => charge(400), enterMs + holdMs));
+        timers.push(setTimeout(() => {
+            flip();
+            timers.push(setTimeout(() => charge(400), flipMs + holdMs));
+        }, enterMs));
 
-        // Clic = accélère : illumination courte puis aspiration, ou fin immédiate.
-        overlay.addEventListener("click", () => {
-            if (phase === "enter") {
+        // Garde-fou, hors de `timers` : quoi qu'il advienne de la machine à
+        // états, le voile finit par quitter l'écran. Une révélation restée en
+        // l'air condamnerait toutes les suivantes, qui l'attendent.
+        setTimeout(() => {
+            if (phase !== "done") {
                 clearTimers();
-                charge(140);
+                close();
+            }
+        }, enterMs + flipMs + holdMs + 2000);
+
+        // Clic = accélère : retournement sans attendre le maintien, illumination
+        // courte puis aspiration, ou fin immédiate.
+        overlay.addEventListener("click", () => {
+            if (phase === "enter" || phase === "flip") {
+                const started = flipStartedAt;
+                clearTimers();
+                flip();
+                const rest = started ? Math.max(0, flipMs - (Date.now() - started)) : flipMs;
+                timers.push(setTimeout(() => charge(140), rest));
             } else if (phase === "charge") {
                 finish();
             } else {
                 clearTimers();
-                phase = "done";
-                overlay.remove();
+                close();
             }
         });
+
+        return gone;
     }
 
     /**

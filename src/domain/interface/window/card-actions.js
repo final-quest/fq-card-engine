@@ -99,7 +99,9 @@ export default {
         if (!DiscardForAction.verify(currentCards, card)) {
             return;
         }
-        await CardDestruction.play(card.id, barId);
+        // L'image de dos accompagne l'ordre : c'est elle que l'animation montre
+        // au demi-tour (`getImgFromCard` avec une face nulle = le dos).
+        await CardDestruction.play(card.id, barId, DisplayCard.getImgFromCard(card, null));
         if (!await DiscardForAction.discard(currentCards, card)) {
             // Carte finalement restée en main (pile absente, transfert refusé) :
             // elle doit réapparaître, sans attendre un rendu sans rapport.
