@@ -2224,7 +2224,7 @@
               "xmax": "",
               "ymin": "",
               "ymax": "",
-              "xvalue": "SCRIPT:game.user.character.system.attributes.movement.speeds.walk/game.canvas.scene.grid.distance",
+              "xvalue": "SCRIPT:FqCardEngineModule.cst.actorCurrent.system.attributes.movement.speeds.walk/game.canvas.scene.grid.distance",
               "yvalue": "",
               "applyEffectsFormulas": [
                 {
@@ -4410,7 +4410,7 @@
               "destroyFromDiscard": "",
               "duplicateFromHand": "",
               "customEvals": [],
-              "executeEval": "const uid = game.user.id;\nconst book = game.cards.find(c => c.ownership[uid] === 3 && c.system?.fq?.type === \"SPELLBOOK\" && c.system?.fq?.owner === uid);\nconst names = [...new Set([...(book?.cards ?? [])].filter(c => c.system?.fq?.class === \"trapper\" && (c.system?.fq?.choices ?? []).some(x => x.reactive)).map(c => c.name))];\ncardContent.chooseCardsList = names.map(n => `fq-card-engine.decks-pattern-fq8.Trapper Base.${n}`).join(\",\");",
+              "executeEval": "const aid = FqCardEngineModule.cst.myId;\nconst book = game.cards.find(c => c.system?.fq?.type === \"SPELLBOOK\" && c.system?.fq?.owner === aid);\nconst names = [...new Set([...(book?.cards ?? [])].filter(c => c.system?.fq?.class === \"trapper\" && (c.system?.fq?.choices ?? []).some(x => x.reactive)).map(c => c.name))];\ncardContent.chooseCardsList = names.map(n => `fq-card-engine.decks-pattern-fq8.Trapper Base.${n}`).join(\",\");",
               "sound": "",
               "visual": {
                 "path": "",
@@ -4515,7 +4515,7 @@
               "chooseCardsExcludeDeck": false,
               "chooseCardsPlayNow": false,
               "minionsOnZone": false,
-              "executeEval": "const uid = game.user.id;\nconst book = game.cards.find(c => c.ownership[uid] === 3 && c.system?.fq?.type === \"SPELLBOOK\" && c.system?.fq?.owner === uid);\nconst names = [...new Set([...(book?.cards ?? [])].filter(c => c.system?.fq?.class === \"trapper\" && (c.system?.fq?.choices ?? []).some(x => (x.minions ?? []).some(m => m.type === \"beast\"))).map(c => c.name))];\ncardContent.chooseCardsList = names.map(n => `fq-card-engine.decks-pattern-fq8.Trapper Base.${n}`).join(\",\");",
+              "executeEval": "const aid = FqCardEngineModule.cst.myId;\nconst book = game.cards.find(c => c.system?.fq?.type === \"SPELLBOOK\" && c.system?.fq?.owner === aid);\nconst names = [...new Set([...(book?.cards ?? [])].filter(c => c.system?.fq?.class === \"trapper\" && (c.system?.fq?.choices ?? []).some(x => (x.minions ?? []).some(m => m.type === \"beast\"))).map(c => c.name))];\ncardContent.chooseCardsList = names.map(n => `fq-card-engine.decks-pattern-fq8.Trapper Base.${n}`).join(\",\");",
               "sound": "",
               "visual": {
                 "path": "jb2a.magic_signs.circle.02.conjuration.intro.yellow",
