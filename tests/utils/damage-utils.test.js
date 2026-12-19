@@ -303,8 +303,12 @@ describe("Damage", () => {
             const newActor = {_id: "newActorId", prototypeToken: {name: "Token"}};
             Actor.create = vi.fn().mockResolvedValue(newActor);
             const createTokenMock = vi.fn().mockResolvedValue([{id: "tokenId", actorId: "newActorId"}]);
-            game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: createTokenMock}};
-            game.canvas.scene.tokens = [{actorId: "userCharacterId", x: 10, y: 10}];
+            game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: createTokenMock,
+                tokens: [{actorId: "userCharacterId", x: 10, y: 10}]}};
+            // La scène AFFICHÉE par le MJ porte un autre jeton du même acteur, ailleurs :
+            // un acteur a un jeton par scène visitée, et celui-ci ne doit jamais servir
+            // de référence — le sbire naîtrait près d'une position passée de l'invocateur.
+            game.canvas.scene.tokens = [{actorId: "userCharacterId", x: 900, y: 400}];
             const createCombatantMock = vi.fn().mockResolvedValue();
             game.combat = {createEmbeddedDocuments: createCombatantMock};
 
@@ -328,10 +332,10 @@ describe("Damage", () => {
             const newActor = {_id: "newActorId3", prototypeToken: {name: "Token"}};
             Actor.create = vi.fn().mockResolvedValue(newActor);
             const createTokenMock = vi.fn().mockResolvedValue([{id: "tokenId3", actorId: "newActorId3"}]);
-            game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: createTokenMock}};
-            // Le token du lanceur reste en (10,10) : si la position imposée était ignorée,
+            game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: createTokenMock,
+                tokens: [{actorId: "userCharacterId", x: 10, y: 10}]}};
+            // Le token du lanceur est en (10,10) : si la position imposée était ignorée,
             // le sbire apparaîtrait là plutôt que sur la case de la zone.
-            game.canvas.scene.tokens = [{actorId: "userCharacterId", x: 10, y: 10}];
             game.users = {...game.users, get: vi.fn().mockReturnValue({character: {id: "userCharacterId"}})};
             game.combat = undefined;
 
@@ -346,8 +350,8 @@ describe("Damage", () => {
             const newActor = {_id: "newActorId2", prototypeToken: {}};
             Actor.create = vi.fn().mockResolvedValue(newActor);
             const createTokenMock = vi.fn().mockResolvedValue([{id: "tokenId2", actorId: "newActorId2"}]);
-            game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: createTokenMock}};
-            game.canvas.scene.tokens = [{actorId: "userCharacterId", x: 10, y: 10}];
+            game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: createTokenMock,
+                tokens: [{actorId: "userCharacterId", x: 10, y: 10}]}};
             game.combat = undefined;
 
             await Damage.createActorFromData({name: "Minion"}, "userCharacterId", "left");

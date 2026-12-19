@@ -751,7 +751,7 @@ export default class Damage {
         await Actor.create(actorData).then(async newActor => {
             // Ajouter le jeton à la scène active
             const scene = game.scenes.active;
-            const casterToken = Constants.actorToken(summonerId);
+            const casterToken = scene.tokens.find(t => t.actorId === summonerId);
 
             const tokenData = {
                 ...newActor.prototypeToken,
