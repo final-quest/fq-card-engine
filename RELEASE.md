@@ -1,0 +1,292 @@
+Update 3.1.0:
+    Feat:
+        - A player holds several characters at once: the engine no longer knows of a "user's character", every card belongs to the ACTOR whose hand it comes from, and each hand spends the resources of ITS OWN actor. One user holding three hands plays them one after the other, each paying from its own sheet
+        - Hands are added and removed from the toolbar by anyone, a player with several characters holding one per bar: the + and − buttons show one hand more or one hand less, and a hidden bar is masked and not destroyed — it keeps its actor and comes back on that actor's combat turn
+        - Each bar carries the identity of its actor: portrait and name on a single line in the header, then that actor's own gauges — one bar, one character, its own hit points, action, mana and zeal. The portrait sits outside the gauges, since it belongs to the character and not to their resources, and stays visible when the statistics are hidden
+        - Hand order follows the combat: the actor whose turn it is goes down to the very bottom of the stack, closest to their cards, and the other combatants stack above them in turn order, the queue being read from bottom to top; an actor outside the fight stays above them all, in the natural order of the bars. A combat that has not started yet has no current turn, and the natural order holds for everyone
+        - The reordering is animated, each bar that changes place being put back where it was and then released towards its new one (FLIP technique), so the eye follows the movement instead of suffering it; and nothing is touched when the displayed order is already the right one, re-attaching a node being enough to interrupt a card drag in progress
+        - "Visible width" slider: it bounds the room the stack of bars takes on screen, as a share of the room the screen leaves it and not of the whole screen — at the end of its travel nothing is bounded and the stack behaves as before. Below that, the bars wider than the window fade out in a gradient on its right edge, the mask being laid only when they really overflow
+        - The horizontal slide that brings the hidden cards back now stops at the visible edge rather than at the screen edge, so the width slider can never put a card permanently out of reach
+        - The toolbar's picker now names a character and no longer a player, and its warnings follow: no playable character (you must own a character with an FQ hand), or it is not the turn of a character you own
+    Fix:
+        - An opportunity attack no longer consumes a resource. dnd5e does not hand the same activity INSTANCE to both ends of the chain: `Activity#use` works on an activity of a CLONE of the item and that clone is what `preUseActivity` receives, while the roll that follows starts again from the EMBEDDED activity — so a map indexed by the activity itself found nothing, the frozen target selection silently fell back to the live one, and the attack became payable again
+        - Activities are now indexed by UUID, which cloning keeps and which tells apart two UNLINKED tokens of the same actor, unlike the relative id a horde of skeletons shares; an activity without a UUID falls back to its object identity. An entry is consumed: read once, then forgotten
+    Chore:
+        - Random world generation left the module: it is now carried by FQ Arcades, with its scripts, its test world and its assets
+        - Version bump to 3.1.0: the 3.0.3 work was never published and its content is carried by this release
+        - Version following the rest of the FQ family: every FQ module is published together on the same number
+
+Update 3.0.2:
+    Feat:
+        - Currency locked under limited rights: money becomes read-only on the sheet, the dnd5e money manager is removed, and any write on system.currency is refused — "your rights are limited: you cannot change your money"
+        - Level-up hit points always taken as the average under limited rights: the roll is removed and an advancement carrying anything else is refused, naming the class and the level
+        - Multiclassing only from a given level onwards, announced on the level-up macro
+        - GM macro to migrate decks and libraries from the compendiums
+        - Season 3, episodes 1 and 2: new content, and the White Mage and Elementalist classes updated
+    Fix:
+        - Limited rights fixed: species and background are filtered out of the character build, at creation as at deletion, and the play mode now covers every item sheet
+        - Imported effect macros are approved properly. A script macro is only executable by a user other than its author once APPROVED, and Foundry only holds as approved a macro whose author or approver is an EXISTING user of the world — copying the compendium document as it stands leaves a stranger behind as its author. The copy is therefore created, or the existing one approved, by the GM through the socket, and the shortcut that avoids that round trip only applies to a macro already present AND executable
+        - Sign of the formula bonuses: a bonus is an ADDITION as long as it does not carry its own operator, so the "+" is now written in front of every bonus that does not open one and no longer only in front of those starting with a digit. A bonus opening on a function (trunc(@con/3), ceil(...), min(...)) or on a parenthesis was simply stuck onto the formula, which Foundry refuses to read, and the healing or the damage aborted entirely
+    Chore:
+        - Foundry 14.371 and dnd5e 6.1.2 supported
+        - References to fq-npc-ai removed
+
+Update 3.0.1:
+    Feat:
+        - Card encyclopedia: every card of the deck compendiums, all modules together, read-only, grouped by class, with the spellbook's filters, search and preview
+        - A badge on the cards that no level-up unlocks (generated cards, runes)
+        - Player macros to open one's library and one's character sheet
+        - GM macro to bring decks and libraries back in line with the compendiums: libraries are rebuilt, and every deck card is realigned on the pattern of the same name without touching the player's own composition
+        - New effect flag: a shield falls once the temporary hit points it grants have been spent (Magic Breastplate, Zen Meditation)
+        - A choice's hit points are applied after its effects, so the gain is written above the bare maximum instead of being clipped to it
+        - Card warnings are doubled with a Foundry notification: the chat alone is covered by the play dialog, the selection veil and the result window
+        - The token HUD reopens on a right click on someone else's tokens, reduced to the targeting button alone
+        - "FQ cost" column on the NPC sheet: inventory, spells and features
+        - New card condition: every target is a player character holding a hand (cards that hand a card to an ally)
+    Fix:
+        - The golden rule of rounding up is respected on damage: a single rounding in the whole chain, once the FQ step and the trait coefficients have been brought together
+        - Level-up hit points: the free input field of the dnd5e advancement flow becomes read-only for a player with limited rights, and an advancement carrying a value outside the hit die's range is cancelled
+        - Library rebuild led by a single client: whoever made the change schedules it, the GM runs it, and the end signal reaches everyone
+        - A card that generates cards no longer plays itself automatically once generated
+        - A generated card with several choices or an X/Y variable stays in hand, and an unreadable draw score is reported
+        - The proposed-cards inset no longer holds back the rest of the card: the result and the damage are shown during the choice
+        - Generated cards that make you draw now aim at the player's deck and become playable again
+        - Compendiums are read once per card played, and no longer once per card proposed
+        - SVG identifiers: shared definitions are mounted only once in the page and each render suffixes its illustration pattern, so two cards sharing an illustration no longer steal each other's texture when a filter hides one of them
+        - NPC sheet: creature size was no longer saved
+        - Class level capped at 12 in random world generation
+    Chore:
+        - Foundry 14.369 and dnd5e 6.0.6 supported
+        - The GM's audio volume setting was added and then removed: it leaves for Eizh Assets
+        - MAX_CLASS_LEVEL moved to classes.js so the Node scripts can read it outside Foundry
+        - Test worlds updated
+
+Update 3.0.0:
+    Feat:
+        - The equipped weapon's damage is added to the cards that call for it
+        - Option to bypass the attack and damage dialogs (no armour class)
+        - Shortcut macro to roll the current combatant's weapon damage
+        - When the deck runs out, the discard pile is shuffled back in
+        - Formulas simplified on the cards themselves, with tooltips
+        - "JSON after use" removed, replaced by generated cards
+        - Cards generated into the hand, with a choice offered to the player
+        - Generated cards can be deleted from the discard pile
+        - Cards of the hand can be duplicated
+        - A card can be taken back from the discard pile into the hand (all of them, or a given list)
+        - A card can be taken back from the deck into the hand (all of them, or a given list)
+        - Ephemeral cards: playing the card destroys it for good
+        - Classes and tokens of the Runic Warrior and the Weapon Master created
+        - First cards of the Runic Warrior and the Weapon Master
+        - A bonus score added to every kind of card
+        - rwak and mwak taken into account in damage rolls without an attack
+        - Reactive cards highlighted while they can be used
+        - Area targeting (circle, cone, rectangle, line): the area is laid on the canvas from the play dialog, and the tokens it covers become the targets
+        - Targeting of every adjacent token
+        - Targeting of every ally, targeting of every enemy
+        - FX handling for the areas
+        - Macro and HUD to use the first equipped ranged weapon
+        - Chat messages put the stress on the final result
+        - Opportunity attacks with the first equipped weapon and automatic damage
+        - End-of-turn macro
+        - Rationalised effects (earth, air, fire, curse, poison and the rest) alongside the dnd5e conditions
+        - Base cards become innate and can be deleted
+        - Fatigue deals damage every time the discard pile is shuffled back into the deck, the Runic Warrior holding a card to protect themself from it
+        - Spellbook design reworked
+        - Neutral cards become common cards, added to the spellbooks automatically at the right levels
+        - Minions can be placed in an area rather than on an adjacent square
+        - Maximum number of familiars per type, and buffs for familiars
+        - A target's distance shown in the play dialog and while targeting
+        - "Auto" cards played on every turn (the White Mage's auras)
+        - Reactive cards can be prepared during one's turn
+        - Option: roll death saving throws automatically and delete dead tokens
+        - Every deck of every class reworked up to level 10 (or 12)
+        - New spell and card result window
+        - dnd5e armour class handled (a bend in reality: half damage)
+        - Saving throws handled
+        - Resistances, immunities and absorptions handled
+        - The level 1 cards of the main class set the minimum number of cards for a deck
+        - Cards can create tiles carrying walls (Frost Wall)
+        - Player rights cut to the minimum (card drag and drop, item editing, retrieval from a compendium)
+        - FQ costs added on items and spells
+        - No more discard score, but a UI to discard cards
+    Fix:
+        - OpenDeck button in the player's hand fixed
+        - Cards sorted by level then by name in the decks, the broken button removed
+        - Limiting player rights no longer takes away targeting and movement choice on the tokens
+        - A token's coordinates in the engine are reduced to the square holding the token's centre
+        - The damage flicker sometimes made the token invisible
+        - The damage flicker no longer writes opacity onto the token document
+    Chore:
+        - Foundry 14.366, 14.367, 14.368 and dnd5e 6.0.x supported
+        - Visuals dropped in favour of JB2A alone
+
+Update 2.0.2:
+    Feat:
+        - Card draw animation
+        - The card is shown on a click in the decks and libraries
+        - Consolidated chat message (choice and results), a click giving the SVG card
+        - Card choices localised and translated into French
+        - Specific resources (critical, discard and the rest) shown in the hand or in the play dialog
+        - Targeting possible from the play dialog, with targeting errors reported before the card is played
+        - Effect dispelling implemented
+        - X and Y value errors (overflows) blocking before the card is played, from the play dialog
+    Fix:
+        - Card back shown correctly in the play dialog
+        - The create-deck macro uses the FQ owner
+        - FX shown after the dice are rolled
+        - Frost aura fixed
+        - The GM's "create all decks" macro stops opening every deck
+        - No animation when drawing base cards
+        - When applyEffectsFormulas.formula is 1, the roll is skipped and the card validated at once
+        - The play dialog closes when another one opens (a targeting problem)
+        - FQ resources are consumed at the right moment when rolling weapon damage
+        - No more "S" shown in the bubbles
+        - Several cards fixed: Solar Strike, Circle Attack, Secret Weapons, Curse, Elemental Magic, Tornado, Earth Fracture
+        - Variable font size in the bubbles
+        - Effect expiry fixed
+        - Temporary or forced modifiers displayed as visible
+    Chore:
+        - CSS split again and dead rules removed
+        - Architecture refactored, pending technical debt listed
+        - Every colour turned into a CSS variable
+        - "FQ Restrain Movement" added as a recommended module
+        - Dead code and useless dependencies removed, a pass of simplification and factoring
+
+Update 2.0.1:
+    Feat:
+        - Default card illustration, and the FQ logo on the pause screen
+        - Decks generated on the fly from the cards matching the classes and levels (half the maximum by default), and no longer from generated decks
+        - An arrow shortcut to move a card from the spellbook to the deck, the cards already dealt into the deck being greyed out
+        - Dice So Nice supported: simultaneous dice rolls
+    Fix:
+        - fr.json and en.json translations fixed
+        - Wrong control of the Y variables fixed
+        - Attribute modifiers wrongly translated into French fixed (@for becoming @str)
+        - The hand is no longer added to the container when player rights are limited
+        - The v13 to v14 breaking change on the EffectChangeData structure fixed for the cards
+        - Damage counted twice when temporary hit points absorb all of it fixed
+        - A failed xyvalue evaluation no longer crashes and returns 0 instead
+    Chore:
+        - Unit test coverage above 50%, and above 80% for the utility methods
+        - Non-regression tests on every card of the game
+        - Methods fully documented
+        - Card viewer no longer recommended
+        - package.json dependency versions updated and pinned
+
+Update 2.0.0:
+    Feat:
+        - Player hand UI reworked
+        - FQ resources added to the player's hand
+        - Play dialog UI reworked
+        - FQ resources and targets added to the play dialog
+        - FQ resources shown directly in the play dialog and in the hand container
+        - Cards generated dynamically as an SVG from the FQ card form
+        - Each card carries a class, which changes its texture
+        - Every card localised (French and English)
+        - Every playable card's illustration reworked
+        - New FX handling (with JB2A) and original sounds, several per damage type
+        - A passive spell can only be played once per turn
+        - A base card does not necessarily stay in hand, coupled with replayable
+        - GM macro to generate a deck holding every card
+    Fix:
+        - Creation of a single deck per player, holding the cards of their classes, fixed
+        - Minion summoning fixed
+        - Several cards fixed: Enchanted Whip, Rock Throw, Shadow Spell
+    Chore:
+        - Version bump to 14.365
+        - FQ templates and objects refactored onto the dnd5e objects (character sheets) and the Foundry ones (card and decks)
+        - Classes and static methods refactored down to the strict minimum
+        - Migration to Vitest
+
+Update 1.1.1:
+    Fix:
+        - Players can no longer play their weapons outside their turn
+        - When xvalue or yvalue is set on currentDrop, it is cleared for the character
+        - game.actors.get dropped to avoid decorrelation: only token ids are used for the targets
+        - Charge fixed: .from() is deprecated, .copySprite() is used instead, and the GM's targets are taken
+        - Missing effect messages added back for the Guardian and the Elementalist
+        - Open/Create Deck macros fixed
+        - Base cards in generated decks fixed
+    Chore:
+        - Version bump to 13.350
+
+Update 1.1:
+    Feat:
+        - Class advancements handled, multiclassing included
+        - Weapons added to the starter heroes
+        - Level 6, 7 and base cards implemented
+        - Card Viewer driven so that it only shows up for the player on a draw
+        - Constants exposed at the root of FqCardEngineModule
+        - Assets directory removed and handled directly in the module for everything base spells need
+        - Several royalty-free sounds per damage type
+        - Optional modules for special effects handled (Sequencer, JB2A, DAE, Card Viewer)
+        - Invulnerability handled
+        - Cards usable outside combat that are never discarded (one or two per class, plus the commons, which appear with an attribute level)
+        - Two new classes implemented: Guardian and Witch
+        - A passive spell that sacrifices skeletons, and a dedicated bar for them
+        - Special targeting handled: skeletons
+        - Limited player rights
+        - Maximum count and levels of the cards shown in the decks
+        - Cards tagged, with their maximum count
+        - Players can no longer edit or add cards in their deck
+        - Drag and drop forbidden except from a deck to a library
+        - A card of a library can go nowhere but into the deck
+        - When a card goes from a library to a deck, a new one is created in its place, unless the maximum count is exceeded
+        - A library is built from the pattern and no longer from level 5
+        - Players prevented from editing or deleting the cards of a deck or a library
+        - Level-up automated up to level 5 (through the macro)
+        - Special animations handled for some cards
+        - currentDrop usable outside combat, with no card dropped
+        - A card creation form, rather than a string turned into JSON
+        - Familiars fixed so that they use their own attacks
+        - Long-standing bug on passive and replayable cards fixed
+    Chore:
+        - First test pass
+        - Generated cards no longer committed
+        - The Python script that generated the cards dropped
+
+Update 1.0:
+    Feat:
+        - Card use protected when the player controls no token
+    Chore:
+        - Foundry v12 supported
+
+Earlier work, before the versioned releases:
+    Season 1:
+        - A discard score to spend, reset at every round
+        - Further consumptions added to Foundry's passive spells, the discard among them
+        - Cards that only need to be revealed (see the White Mage): the card is not discarded, but its effects are applied
+        - Range handled for cards and passive spells
+        - An effect applied directly to the player
+        - An effect applied directly to the player's target
+        - Fatigue and rests handled
+        - Effects launched from the cards
+        - Macros launched from the items
+        - Every D&D item implemented for the loot
+        - Movement limited per turn, familiars excepted
+    Season 2:
+        - Chat messages added for the rests
+        - Rests give back the whole of the maximum hit points and of the maximum temporary ones
+        - Items no longer give maximum hit points, but maximum temporary ones
+        - Duplicating a card forces the new one to take as its origin the deck it was duplicated from
+        - Every card effect resets at the end of the combat
+        - Passive and reusable cards handled, with a different cost on their first use
+        - A passive card can only be played once per turn
+        - The D&D spells available to each class defined
+        - Specific code can be implemented inside a card
+        - Global damage and healing bonuses handled
+        - Special conditions to cast a spell handled, with a macro embedded in the JSON (the target is cursed, carries a burn, and so on)
+        - DOTs and HOTs handled at the start of the turn, the Elementalist being rewritten for them
+        - Simplified version of the characters up to level 5
+        - Common cards of level 6
+        - Each card can carry its own code and its own constraints
+        - Familiars and servants created dynamically
+        - Most of the cards' particular conditions checked, the target that has taken damage excepted
+        - Five classes implemented up to level 5
+        - Sound effects added per damage type
+        - Typed damage (fire, cold, acid and the rest)
+        - Random draw fixed
+        - Music split and added per region
+        - Five base spells for every character: Draw, Sheathe, Run, Shove or Grapple (macros)
+    Season 0:
+        - Foundry v9 supported
