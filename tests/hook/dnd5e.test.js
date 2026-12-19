@@ -486,6 +486,48 @@ describe("integration/dnd5e", () => {
             expect(report.header.tag).toContain("FQCARDENGINE.ChatMessagePartOpportunityAttack");
         });
 
+        it("attaque d'opportunité : gratuite même quand dnd5e change d'instance d'activité entre l'usage et le jet", async () => {
+            // dnd5e ne livre pas la même instance aux deux bouts de la chaîne :
+            // `Activity#use` travaille sur une activité d'un CLONE de l'objet — c'est
+            // elle que reçoit `preUseActivity` — alors que le jet qui suit repart de
+            // l'activité embarquée. Les deux ne partagent que leur UUID.
+            const reactant = {actorId: "actor-1", id: "token-2"};
+            const fuyard = {actorId: "actor-2", id: "token-fuyard"};
+            game.canvas = {scene: {tokens: [reactant, fuyard]}};
+            game.system = {grid: {distance: 5}};
+
+            const preUse = getHook("dnd5e.preUseActivity");
+            const rollDamage = getHook("dnd5e.rollDamageV2");
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(ResourceHandler, "applyHpModification").mockImplementation(() => {});
+            vi.spyOn(Damage, "addCriticalEvasionToDamage").mockResolvedValue([]);
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+
+            const actor = {id: "actor-1", system: {fq: {bonus: {damage: ""}}}};
+            const uuid = "Actor.actor-1.Item.arme.Activity.atk";
+            const activityOf = () => ({
+                uuid, actor, type: "attack", range: {value: 0, reach: 5}, target: {},
+                item: {actor, name: "Épée", system: {fq: {action: -10}}}
+            });
+            const used = activityOf();
+            const rolled = activityOf();
+
+            // Ce que fait `strike`, puis l'usage de dnd5e.
+            OpportunityAttack.pending = {
+                actorId: "actor-1", sourceTokenId: "token-2", targetTokenId: "token-fuyard"};
+            preUse(used, {}, {}, {});
+            OpportunityAttack.pending = null;
+
+            await rollDamage([{formula: "2d6", total: 7, options: {type: "slashing"}}], {subject: rolled});
+
+            expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
+            expect(ResourceHandler.applyHpModification).not.toHaveBeenCalled();
+            expect(Fx.handleSpecialEffect).toHaveBeenCalledWith(
+                expect.objectContaining({forcedTargets: [fuyard]}), expect.any(Array), reactant, "slashing",
+                [fuyard]);
+        });
+
         it("garde le type de dégâts pour les FX même quand l'acteur a un bonus", async () => {
             const hook = getHook("dnd5e.rollDamageV2");
             vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});

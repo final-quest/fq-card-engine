@@ -4,6 +4,7 @@ import ReactionBudget from "./reaction-budget.js";
 import ConditionProbe from "../roll/condition-probe.js";
 import WeaponDamage from "../roll/weapon-damage.js";
 import TargetingPredicates from "../shared/targeting-predicates.js";
+import ActivityMemo from "../shared/activity-memo.js";
 
 /**
  * Clé du réglage de monde qui active la fonctionnalité. Exportée pour que
@@ -75,12 +76,13 @@ export default class OpportunityAttack {
      * aucune dépendance à un ordre d'exécution. Le token réactant voyage par le même
      * chemin, pour la même raison.
      *
-     * `WeakMap` : une activité oubliée n'empêche pas sa collecte, aucune fuite
-     * possible même si un usage est annulé avant tout jet de dégâts.
+     * L'indexation est déléguée à `ActivityMemo` : dnd5e ne livre pas la même
+     * INSTANCE d'activité à l'usage et au jet, et l'identité d'objet ne peut donc
+     * pas servir de clé.
      *
-     * @type {WeakMap<object, object>}
+     * @type {ActivityMemo}
      */
-    static #contextByActivity = new WeakMap();
+    static #contextByActivity = new ActivityMemo();
 
     /**
      * Mémorise le contexte imposé de l'attaque d'opportunité en cours pour une
@@ -95,7 +97,7 @@ export default class OpportunityAttack {
         if (!context) {
             return null;
         }
-        OpportunityAttack.#contextByActivity.set(activity, context);
+        OpportunityAttack.#contextByActivity.remember(activity, context);
         return context;
     }
 
@@ -108,12 +110,7 @@ export default class OpportunityAttack {
      * @returns {?{source: object, target: object}} Le contexte imposé, ou `null` si l'activité n'en porte pas.
      */
     static consumeContextFor(activity) {
-        if (!activity || !OpportunityAttack.#contextByActivity.has(activity)) {
-            return null;
-        }
-        const context = OpportunityAttack.#contextByActivity.get(activity);
-        OpportunityAttack.#contextByActivity.delete(activity);
-        return context;
+        return OpportunityAttack.#contextByActivity.consume(activity);
     }
 
     /**

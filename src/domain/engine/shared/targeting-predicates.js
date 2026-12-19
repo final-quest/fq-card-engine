@@ -1,6 +1,7 @@
 import Geometry from "./geometry.js";
 import Constants from "../../constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
+import ActivityMemo from "./activity-memo.js";
 
 /**
  * Prédicats purs de ciblage, extraits de `ResourceHandler.checkIfCanCardCanReachTargets`
@@ -27,12 +28,13 @@ export default class TargetingPredicates {
      * est synchrone et précède tous les jets) et consommée à la résolution. Même
      * mécanisme, et pour la même raison, que le contexte d'attaque d'opportunité.
      *
-     * `WeakMap` : une activité oubliée n'empêche pas sa collecte, aucune fuite
-     * possible même si un usage est annulé avant tout jet.
+     * L'indexation est déléguée à `ActivityMemo` : dnd5e ne livre pas la même
+     * INSTANCE d'activité à l'usage et au jet, et l'identité d'objet ne peut donc
+     * pas servir de clé.
      *
-     * @type {WeakMap<object, object[]>}
+     * @type {ActivityMemo}
      */
-    static #targetsByActivity = new WeakMap();
+    static #targetsByActivity = new ActivityMemo();
 
     /**
      * Fige la sélection de cibles courante pour l'activité donnée.
@@ -45,7 +47,7 @@ export default class TargetingPredicates {
         if (!activity) {
             return;
         }
-        TargetingPredicates.#targetsByActivity.set(activity, Constants.currentTargets);
+        TargetingPredicates.#targetsByActivity.remember(activity, Constants.currentTargets);
     }
 
     /**
@@ -57,12 +59,7 @@ export default class TargetingPredicates {
      * @returns {?object[]} Les cibles figées, ou `null` si aucune ne l'a été.
      */
     static consumeTargetsFor(activity) {
-        if (!activity || !TargetingPredicates.#targetsByActivity.has(activity)) {
-            return null;
-        }
-        const targets = TargetingPredicates.#targetsByActivity.get(activity);
-        TargetingPredicates.#targetsByActivity.delete(activity);
-        return targets;
+        return TargetingPredicates.#targetsByActivity.consume(activity);
     }
 
     /**
