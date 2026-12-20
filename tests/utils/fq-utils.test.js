@@ -948,6 +948,31 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             expect(ActiveEffect.implementation.create).not.toHaveBeenCalled();
         });
 
+        it("soin différé posé sur soi pendant son tour : il expire en fin de tour, après son tic", async () => {
+            const savedCombat = game.combat;
+            game.combat = {started: true, combatant: {actor: Constants.actorCurrent}};
+            const applyEffectsFormulas = {
+                // Le Roll simulé rend 10 : la formule d’effets tombe sur l’effet « 10 ».
+                formula: "1d20", title: "Expansive Healing",
+                effects: [{
+                    result: "10", self: true, messages: [],
+                    data: [{
+                        name: "Expansive Healing",
+                        changes: [{key: "system.fq.bonus.dot", value: "-(6+2*(@wis))", type: "add", priority: null}],
+                        duration: {value: "1", units: "rounds"}
+                    }]
+                }]
+            };
+
+            const {pending} = await CardEffect.playApplyEffectsFormulas(applyEffectsFormulas, makeChoice());
+            await CardEffect.applyPendingEffects(pending);
+
+            expect(ActiveEffect.implementation.create).toHaveBeenCalledWith(
+                expect.objectContaining({duration: expect.objectContaining({units: "rounds", expiry: "turnEnd"})}),
+                {parent: Constants.actorCurrent});
+            game.combat = savedCombat;
+        });
+
         it("les cibles sont figées à la résolution, jamais relues au moment d'appliquer", async () => {
             const applyEffectsFormulas = {
                 formula: "1d20",

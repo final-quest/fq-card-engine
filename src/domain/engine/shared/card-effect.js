@@ -2,6 +2,7 @@ import ResourceHandler from "./resource-handler.js";
 import Damage from "../roll/damage.js";
 import RollReport from "../roll/roll-report.js";
 import SideRoll from "../roll/side-roll.js";
+import EffectExpiry from "./effect-expiry.js";
 import ResultChatLog from "../roll/result-chat-log.js";
 import {presentResult} from "../roll/result-presenter.js";
 import RollService from "../roll/roll-service.js";
@@ -1014,10 +1015,12 @@ export default class CardEffect {
             for (const effectData of effects) {
                 if (toTargets) {
                     for (const target of targets) {
-                        await socket.executeAsGM("addEffectForTarget", effectData, target.id);
+                        await socket.executeAsGM("addEffectForTarget",
+                            EffectExpiry.forCarrier(effectData, target.actor), target.id);
                     }
                 } else {
-                    await ActiveEffect.implementation.create(effectData, {parent: Constants.actorCurrent});
+                    await ActiveEffect.implementation.create(
+                        EffectExpiry.forCarrier(effectData, Constants.actorCurrent), {parent: Constants.actorCurrent});
                 }
             }
         }
