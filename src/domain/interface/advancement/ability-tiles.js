@@ -1,6 +1,6 @@
 import {ABILITIES, ABILITY_CHOICE} from "../../abilities.js";
 import {buildAbilityTiles} from "../../engine/shared/level-up-advice.js";
-import {FocusMemory, formatSigned, readFlowDeck, sourceNote} from "./level-up-deck.js";
+import {FocusMemory, formatSigned, readFlowDeck, sourceNote, whenInPage} from "./level-up-deck.js";
 
 /**
  * Écran en tuiles de l'amélioration de caractéristiques à la montée de niveau.
@@ -38,6 +38,9 @@ export default class AbilityTiles {
 
     /** Classe posée sur le flux pendant la préparation des tuiles. */
     static PENDING_CLASS = "fq-level-up-pending";
+
+    /** L'en-tête qui réunit le libellé de dnd5e et les pastilles. */
+    static HEAD_CLASS = "fq-tile-head";
 
     /** Ce que le module ajoute à la page, pour pouvoir tout retirer. */
     static ADDED_SELECTOR = ".fq-level-up-intro, .fq-tile-badges, .fq-tile-score, .fq-tile-notes";
@@ -112,8 +115,10 @@ export default class AbilityTiles {
             const html = await foundry.applications.handlebars.renderTemplate(
                 AbilityTiles.TEMPLATE, AbilityTiles.viewData(tiles, sourceNote(source, summary)));
 
-            // Un nouveau rendu a pu remplacer la liste pendant l'attente.
-            if (!list.isConnected) {
+            // Un nouveau rendu du flux a pu remplacer la liste pendant l'attente.
+            // La liste se cherche dans le flux et non dans la page, où dnd5e
+            // n'insère le flux qu'après l'avoir rendu (cf. `whenInPage`).
+            if (!element.contains(list)) {
                 return;
             }
             AbilityTiles.install(flow, element, list, rows, html);
@@ -205,7 +210,7 @@ export default class AbilityTiles {
             return game.i18n.localize("FQCARDENGINE.LevelUpAbilityNoCards");
         }
         return game.i18n.format("FQCARDENGINE.LevelUpAbilityCards", {
-            count: tile.cards,
+            count: tile.copies,
             total: tile.total,
             uses: tile.uses.map(use => game.i18n.localize(AbilityTiles.USE_KEYS[use])).join(", ")
         });
@@ -247,6 +252,7 @@ export default class AbilityTiles {
                 input.tabIndex = -1;
                 input.setAttribute("aria-hidden", "true");
             }
+            row.prepend(AbilityTiles.#head(row, extra));
             row.append(...extra.children);
         }
 
@@ -266,10 +272,12 @@ export default class AbilityTiles {
         }, true);
         element.classList.add(AbilityTiles.ACTIVE_CLASS);
 
-        AbilityTiles.#focus.restore(flow, (score, step) =>
-            list.querySelector(`li[data-score="${score}"] ${AbilityTiles.STEP_SELECTORS[step]}`));
-        // La fenêtre se cale sur la hauteur de son contenu, qui vient de changer.
-        flow.manager?.setPosition?.();
+        whenInPage(element, () => {
+            AbilityTiles.#focus.restore(flow, (score, step) =>
+                list.querySelector(`li[data-score="${score}"] ${AbilityTiles.STEP_SELECTORS[step]}`));
+            // La fenêtre se cale sur la hauteur de son contenu, qui vient de changer.
+            flow.manager?.setPosition?.();
+        });
     }
 
     /**
@@ -280,6 +288,16 @@ export default class AbilityTiles {
      */
     static restore(element) {
         element.classList.remove(AbilityTiles.ACTIVE_CLASS);
+        // Le libellé de dnd5e retrouve sa place de premier enfant de la ligne,
+        // celle de l'en-tête qui l'accueillait.
+        element.querySelectorAll(`${AbilityTiles.ROW_SELECTOR} > .${AbilityTiles.HEAD_CLASS}`).forEach(head => {
+            const label = head.querySelector(":scope > label");
+            if (label) {
+                head.replaceWith(label);
+            } else {
+                head.remove();
+            }
+        });
         element.querySelectorAll(AbilityTiles.ADDED_SELECTOR).forEach(node => node.remove());
         element.querySelectorAll(".fq-tiles").forEach(node => node.classList.remove("fq-tiles"));
         element.querySelectorAll(".fq-tile").forEach(node => node.classList.remove("fq-tile", "advised"));
@@ -287,6 +305,25 @@ export default class AbilityTiles {
             input.removeAttribute("tabindex");
             input.removeAttribute("aria-hidden");
         });
+    }
+
+    /**
+     * L'en-tête d'une tuile : le libellé de dnd5e et les pastilles, réunis sur
+     * toute la largeur. Laissées côte à côte dans la grille de la ligne, les
+     * pastilles partageraient leur colonne avec le bouton « + » et le
+     * décaleraient dès qu'elles sont plus larges que lui.
+     *
+     * @param {HTMLElement} row   La ligne de dnd5e.
+     * @param {HTMLElement} extra Les compléments de la ligne (gabarit).
+     * @returns {HTMLElement} L'en-tête, à placer en tête de ligne.
+     */
+    static #head(row, extra) {
+        const head = document.createElement("div");
+        head.classList.add(AbilityTiles.HEAD_CLASS);
+        const label = row.querySelector(":scope > label:first-child");
+        const badges = extra.querySelector(":scope > .fq-tile-badges");
+        head.append(...[label, badges].filter(Boolean));
+        return head;
     }
 
     /**

@@ -190,19 +190,21 @@ export function groupCardsByClass(sortedCards) {
  * registre : une carte garde sa classe quand le module qui l'apportait n'est plus
  * installé, et son libellé est encore dans les fichiers de langue du moteur.
  *
- * Renvoie l'identifiant brut si aucune clé n'aboutit — c'est la façon dont
- * Foundry signale une clé manquante : `game.i18n.localize` renvoie alors la clé
- * demandée telle quelle.
+ * Renvoie le repli — l'identifiant brut par défaut — si aucune clé n'aboutit :
+ * c'est la façon dont Foundry signale une clé manquante, `game.i18n.localize`
+ * renvoie alors la clé demandée telle quelle.
  *
  * @param {string} classKey - L'identifiant de classe brut (`system.fq.class`).
+ * @param {string} [fallback=classKey] - Le libellé à défaut de traduction, par
+ *   exemple le nom de l'objet de classe.
  *
- * @returns {string} Le libellé localisé, ou l'identifiant brut si non localisable.
+ * @returns {string} Le libellé localisé, ou le repli si non localisable.
  */
-export function localizeClassKey(classKey) {
+export function localizeClassKey(classKey, fallback = classKey) {
     const pascalCase = classKey.split("-").map(segment => segment.charAt(0).toUpperCase() + segment.slice(1)).join("");
     const key = fqClassChoices()[classKey] ?? `FQCARDENGINE.Class${pascalCase}`;
     const localized = game.i18n.localize(key);
-    return localized === key ? classKey : localized;
+    return localized === key ? fallback : localized;
 }
 
 /**

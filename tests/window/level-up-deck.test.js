@@ -9,7 +9,8 @@ import {
     readFlowDeck,
     readLevelUpDeck,
     readNumber,
-    sourceNote
+    sourceNote,
+    whenInPage
 } from "../../src/domain/interface/advancement/level-up-deck.js";
 
 /**
@@ -129,12 +130,12 @@ describe("readFlowDeck", () => {
 });
 
 describe("sourceNote", () => {
-    it("dit d'où vient le conseil, en exemplaires pour un deck et en cartes pour une classe", () => {
+    it("dit d'où vient le conseil, en exemplaires comme les raisons qu'il affiche", () => {
         const summary = {copies: 20, distinct: 9};
         expect(sourceNote(DECK_SOURCE.deck, summary))
             .toBe("FQCARDENGINE.LevelUpSourceDeck" + JSON.stringify({count: 20}));
         expect(sourceNote(DECK_SOURCE.classCards, summary))
-            .toBe("FQCARDENGINE.LevelUpSourceClass" + JSON.stringify({count: 9}));
+            .toBe("FQCARDENGINE.LevelUpSourceClass" + JSON.stringify({count: 20}));
         expect(sourceNote(null, null)).toBe("");
     });
 });
@@ -162,6 +163,44 @@ describe("formatNumber et formatSigned", () => {
         expect(formatSigned(0)).toMatch(/^\+0$/);
         expect(formatSigned(-1)).toMatch(/1$/);
         expect(formatSigned(-1)).not.toMatch(/^\+/);
+    });
+});
+
+describe("whenInPage", () => {
+    afterEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    it("agit tout de suite sur un élément déjà dans la page", () => {
+        const element = document.createElement("form");
+        document.body.append(element);
+        const callback = vi.fn();
+
+        whenInPage(element, callback);
+
+        expect(callback).toHaveBeenCalledTimes(1);
+    });
+
+    it("attend que l'élément soit inséré à la fin des tâches en cours", async () => {
+        const element = document.createElement("form");
+        const callback = vi.fn();
+
+        whenInPage(element, callback);
+        expect(callback).not.toHaveBeenCalled();
+
+        document.body.append(element);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(callback).toHaveBeenCalledTimes(1);
+    });
+
+    it("renonce pour un élément qui n'est jamais inséré", async () => {
+        const callback = vi.fn();
+
+        whenInPage(document.createElement("form"), callback);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(callback).not.toHaveBeenCalled();
     });
 });
 

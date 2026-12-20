@@ -32,11 +32,16 @@ import {ABILITIES} from "../../abilities.js";
  *   préféré au chemin de repli.
  * - `unit` : ce que vaut UN point affiché dans l'unité de la donnée. Le
  *   déplacement se stocke en pieds et se joue en cases de 5 pieds.
+ * - `spotlightKey` (facultatif) : la statistique est MISE EN AVANT quand un de
+ *   ses points est à prendre à ce niveau — tuile en tête de grille, sur toute la
+ *   largeur, et annonce en clair au-dessus des tuiles (la clé). Réservé à ce
+ *   qu'un joueur ne doit pas laisser passer sans le voir : la pioche, une carte
+ *   de plus à chaque tour.
  *
  * Tables de clés écrites EN TOUTES LETTRES, comme `ABILITY_CHOICE`
  * (`abilities.js`) : une clé construite par concaténation serait introuvable à la
  * recherche dans le dépôt.
- * @type {Object<string, {effectKey: string, valuePaths: string[], unit: number, labelKey: string, helpKey: string}>}
+ * @type {Object<string, {effectKey: string, valuePaths: string[], unit: number, labelKey: string, helpKey: string, spotlightKey?: string}>}
  */
 export const LEVEL_UP_STATS = Object.freeze({
     action: Object.freeze({
@@ -93,7 +98,8 @@ export const LEVEL_UP_STATS = Object.freeze({
         valuePaths: ["system.fq.cards.pick"],
         unit: 1,
         labelKey: "FQCARDENGINE.Pick",
-        helpKey: "FQCARDENGINE.LevelUpStatPickHelp"
+        helpKey: "FQCARDENGINE.LevelUpStatPickHelp",
+        spotlightKey: "FQCARDENGINE.LevelUpSpotlightPick"
     })
 });
 
@@ -337,9 +343,11 @@ function isContactOnly(choices) {
 /**
  * Lit un deck et en tire les faits qui fondent un conseil.
  *
- * Les comptes sont en CARTES DISTINCTES pour ce qui se dit au joueur (« 9 de vos
- * 14 cartes »), et en EXEMPLAIRES pour ce qui se pèse (une carte en six
- * exemplaires oriente plus le deck qu'une carte unique).
+ * Chaque compte existe en CARTES DISTINCTES (`cards`) et en EXEMPLAIRES
+ * (`copies`). Ce qui se pèse et ce qui se dit au joueur se lit en exemplaires :
+ * c'est ce que le deck de combat contient vraiment, et une carte en six
+ * exemplaires sort six fois plus souvent qu'une carte unique. Les cartes
+ * distinctes ne servent qu'à savoir s'il y a un deck à lire.
  *
  * @param {Array<{card: object, copies: number}>} entries - Les cartes du deck,
  * chacune avec son nombre d'exemplaires.
@@ -348,8 +356,8 @@ function isContactOnly(choices) {
  *   distinct: number, copies: number,
  *   mana: {cards: number, copies: number},
  *   contact: {cards: number, copies: number},
- *   strikes: {cards: number},
- *   zeal: {spenders: number, earners: number},
+ *   strikes: {cards: number, copies: number},
+ *   zeal: {spenders: {cards: number, copies: number}, earners: {cards: number, copies: number}},
  *   action: {average: ?number},
  *   abilities: Object<string, {cards: number, copies: number, uses: Object<string, number>, names: string[]}>
  * }} Les faits du deck.
@@ -360,37 +368,40 @@ export function summarizeDeck(entries) {
         copies: 0,
         mana: {cards: 0, copies: 0},
         contact: {cards: 0, copies: 0},
-        strikes: {cards: 0},
-        zeal: {spenders: 0, earners: 0},
+        strikes: {cards: 0, copies: 0},
+        zeal: {spenders: {cards: 0, copies: 0}, earners: {cards: 0, copies: 0}},
         action: {average: null},
         abilities: Object.fromEntries(ABILITIES.map(ability =>
             [ability, {cards: 0, copies: 0, uses: {}, names: []}]))
     };
     let costTotal = 0;
     let costCopies = 0;
+    const examples = {};
 
     for (const {card, copies: rawCopies} of entries ?? []) {
         const choices = card?.system?.fq?.choices ?? [];
         const copies = Math.max(1, Number(rawCopies) || 1);
+        const tally = bucket => {
+            bucket.cards++;
+            bucket.copies += copies;
+        };
         summary.distinct++;
         summary.copies += copies;
 
         if (choices.some(choice => isCost(choice?.mana))) {
-            summary.mana.cards++;
-            summary.mana.copies += copies;
+            tally(summary.mana);
         }
         if (isContactOnly(choices)) {
-            summary.contact.cards++;
-            summary.contact.copies += copies;
+            tally(summary.contact);
         }
         if (choices.some(choice => String(choice?.damage ?? "").trim() || String(choice?.heal ?? "").trim())) {
-            summary.strikes.cards++;
+            tally(summary.strikes);
         }
         if (choices.some(choice => isCost(choice?.zeal))) {
-            summary.zeal.spenders++;
+            tally(summary.zeal.spenders);
         }
         if (choices.some(choice => isGain(choice?.zeal))) {
-            summary.zeal.earners++;
+            tally(summary.zeal.earners);
         }
 
         // Le coût d'une carte est celui de son premier choix, quand il se lit en
@@ -404,13 +415,21 @@ export function summarizeDeck(entries) {
 
         for (const [ability, uses] of Object.entries(abilityUsesOf(choices))) {
             const entry = summary.abilities[ability];
-            entry.cards++;
-            entry.copies += copies;
-            entry.names.push(card.name);
+            tally(entry);
+            examples[ability] ??= [];
+            examples[ability].push({name: card.name, copies});
             for (const use of uses) {
-                entry.uses[use] = (entry.uses[use] ?? 0) + 1;
+                entry.uses[use] = (entry.uses[use] ?? 0) + copies;
             }
         }
+    }
+
+    // Les cartes citées en exemple sont d'abord celles dont le joueur a le plus
+    // d'exemplaires ; à égalité, dans l'ordre du deck.
+    for (const [ability, cited] of Object.entries(examples)) {
+        summary.abilities[ability].names = cited
+            .sort((a, b) => b.copies - a.copies)
+            .map(({name}) => name);
     }
 
     summary.action.average = costCopies ? costTotal / costCopies : null;
@@ -445,7 +464,7 @@ function statReason(stat, deck, value) {
         const {cards, copies} = deck.mana;
         return cards
             ? {
-                reason: {key: "FQCARDENGINE.LevelUpReasonMana", data: {count: cards, total: deck.distinct}},
+                reason: {key: "FQCARDENGINE.LevelUpReasonMana", data: {count: copies, total: deck.copies}},
                 advised: copies / deck.copies >= ADVISED_DECK_SHARE
             }
             : {reason: {key: "FQCARDENGINE.LevelUpReasonManaNone", data: {}}, advised: false};
@@ -461,8 +480,14 @@ function statReason(stat, deck, value) {
     }
     case "zeal": {
         const {spenders, earners} = deck.zeal;
-        return spenders || earners
-            ? {reason: {key: "FQCARDENGINE.LevelUpReasonZeal", data: {spenders, earners}}, advised: false}
+        return spenders.cards || earners.cards
+            ? {
+                reason: {
+                    key: "FQCARDENGINE.LevelUpReasonZeal",
+                    data: {spenders: spenders.copies, earners: earners.copies}
+                },
+                advised: false
+            }
             : {reason: null, advised: false};
     }
     case "critical":
@@ -470,7 +495,7 @@ function statReason(stat, deck, value) {
             ? {
                 reason: {
                     key: "FQCARDENGINE.LevelUpReasonCritical",
-                    data: {count: deck.strikes.cards, total: deck.distinct}
+                    data: {count: deck.strikes.copies, total: deck.copies}
                 },
                 advised: false
             }
@@ -479,7 +504,7 @@ function statReason(stat, deck, value) {
         const {cards, copies} = deck.contact;
         return cards
             ? {
-                reason: {key: "FQCARDENGINE.LevelUpReasonMoving", data: {count: cards, total: deck.distinct}},
+                reason: {key: "FQCARDENGINE.LevelUpReasonMoving", data: {count: copies, total: deck.copies}},
                 advised: copies / deck.copies >= ADVISED_DECK_SHARE
             }
             : {reason: null, advised: false};
@@ -512,7 +537,8 @@ function statReason(stat, deck, value) {
  *   chaque statistique sur l'acteur, points du niveau COMPRIS.
  * @param {?object} [params.deck] - Les faits du deck (`summarizeDeck`).
  *
- * @returns {object[]} Les tuiles, statistiques ouvertes d'abord, dans l'ordre de
+ * @returns {object[]} Les tuiles : celles mises en avant, puis les autres
+ * statistiques ouvertes, puis les fermées, chaque groupe dans l'ordre de
  * `LEVEL_UP_STATS`.
  */
 export function buildStatTiles({pool, eligible, level, slots, values, deck = null}) {
@@ -560,11 +586,20 @@ export function buildStatTiles({pool, eligible, level, slots, values, deck = nul
             rare: !closed && items.length <= RARE_POOL_SIZE,
             // Un conseil n'a de sens que s'il reste un point à prendre maintenant.
             advised: advised && freeRows.length > 0,
+            // Mise en avant tant qu'un point est offert à ce niveau, même quand les
+            // points du niveau sont déjà répartis : le joueur peut encore en
+            // retirer un ailleurs pour le prendre.
+            spotlight: Boolean(definition.spotlightKey) && freeRows.length > 0,
+            spotlightKey: definition.spotlightKey ?? null,
             reason
         };
     });
 
-    return [...tiles.filter(tile => !tile.closed), ...tiles.filter(tile => tile.closed)];
+    return [
+        ...tiles.filter(tile => tile.spotlight),
+        ...tiles.filter(tile => !tile.spotlight && !tile.closed),
+        ...tiles.filter(tile => tile.closed)
+    ];
 }
 
 /* -------------------------------------------- */
@@ -653,7 +688,8 @@ export function buildAbilityTiles({abilities, primary = [], deck = null}) {
             advised: advised.has(key),
             hasDeck: Boolean(deck?.distinct),
             cards: facts?.cards ?? 0,
-            total: deck?.distinct ?? 0,
+            copies: facts?.copies ?? 0,
+            total: deck?.copies ?? 0,
             uses,
             names: (facts?.names ?? []).slice(0, MAX_TILE_EXAMPLES)
         };

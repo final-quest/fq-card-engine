@@ -1,0 +1,19 @@
+{{!-- Offre de multiclassage, en tête du premier écran de l'assistant de montée
+      de niveau (cf. multiclass-offer.js). Repliée : la montée de la classe en
+      cours reste le chemin ordinaire. --}}
+<details class="fq-multiclass">
+    <summary>
+        <i class="fa-solid fa-code-branch" inert></i>
+        {{localize "FQCARDENGINE.MulticlassOfferSummary"}}
+    </summary>
+    <p class="fq-multiclass-intro">{{intro}}</p>
+    <div class="fq-multiclass-choices">
+        {{#each classes}}
+        <button type="button" class="fq-multiclass-choice" data-fq-class-uuid="{{uuid}}"
+                data-fq-class-label="{{label}}" aria-label="{{ariaLabel}}">
+            {{#if img}}<img src="{{img}}" alt="">{{/if}}
+            <span>{{label}}</span>
+        </button>
+        {{/each}}
+    </div>
+</details>

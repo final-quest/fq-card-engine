@@ -12,6 +12,7 @@ import CardEncyclopediaWindow from "./domain/interface/window/card-encyclopedia-
 import SpellbookWindow from "./domain/interface/window/spellbook-window.js";
 import ZoneWall from "./domain/engine/shared/zone-wall.js";
 import SideRoll from "./domain/engine/roll/side-roll.js";
+import LevelUp from "./domain/interface/advancement/level-up.js";
 import {socket} from "./hook/integration/socketlib.hook.js";
 import {
     fqClassIds,
@@ -141,6 +142,20 @@ window.FqCardEngineModule = {
             return undefined;
         }
         return actor;
+    },
+
+    /**
+     * Entrée de la macro « Level Up » : monter une classe déjà prise ou en
+     * ajouter une, puis l'assistant de dnd5e (délégué à `LevelUp.open`, que
+     * l'offre de multiclassage de l'assistant partage).
+     *
+     * @param {object} [actor] - Le personnage ; à défaut, le jeton sélectionné,
+     *   puis le personnage courant.
+     *
+     * @returns {Promise<void>}
+     */
+    levelUp(actor) {
+        return LevelUp.open(actor);
     },
 
     /**

@@ -105,14 +105,14 @@ describe("summarizeDeck", () => {
         expect(summary.mana.cards).toBe(1);
     });
 
-    it("sépare les cartes qui dépensent du zèle de celles qui en rapportent", () => {
+    it("sépare les cartes qui dépensent du zèle de celles qui en rapportent, en cartes et en exemplaires", () => {
         const summary = summarizeDeck([
-            entry("Générateur", 1, {zeal: "1"}),
+            entry("Générateur", 3, {zeal: "1"}),
             entry("Consommateur", 1, {zeal: "-2"}),
-            entry("Les deux", 1, {zeal: "1"}, {zeal: "-X"}),
+            entry("Les deux", 2, {zeal: "1"}, {zeal: "-X"}),
             entry("Neutre", 1, {zeal: ""})
         ]);
-        expect(summary.zeal).toEqual({spenders: 2, earners: 2});
+        expect(summary.zeal).toEqual({spenders: {cards: 2, copies: 3}, earners: {cards: 2, copies: 5}});
     });
 
     it("moyenne le coût en points d'action sur les exemplaires, hors formules et cartes gratuites", () => {
@@ -137,13 +137,13 @@ describe("summarizeDeck", () => {
         expect(summary.contact).toEqual({cards: 2, copies: 3});
     });
 
-    it("compte les cartes de dégâts ou de soin", () => {
+    it("compte les cartes de dégâts ou de soin, en cartes et en exemplaires", () => {
         const summary = summarizeDeck([
-            entry("Frappe", 1, {damage: "2[fire]"}),
+            entry("Frappe", 4, {damage: "2[fire]"}),
             entry("Soin", 1, {heal: "@wis"}),
-            entry("Utilitaire", 1, {damage: "", heal: ""})
+            entry("Utilitaire", 2, {damage: "", heal: ""})
         ]);
-        expect(summary.strikes.cards).toBe(2);
+        expect(summary.strikes).toEqual({cards: 2, copies: 5});
     });
 
     describe("caractéristiques", () => {
@@ -160,21 +160,39 @@ describe("summarizeDeck", () => {
                 entry("Rejouable", 1, {replayable: "@wis"})
             ]);
 
-            expect(summary.abilities.str).toMatchObject({cards: 1, copies: 6, uses: {damage: 1}});
+            expect(summary.abilities.str).toMatchObject({cards: 1, copies: 6, uses: {damage: 6}});
             expect(summary.abilities.dex).toMatchObject({cards: 1, uses: {damage: 1, reach: 1}});
             expect(summary.abilities.wis).toMatchObject({cards: 2, uses: {effects: 1, replay: 1}});
             expect(summary.abilities.cha).toMatchObject({cards: 1, uses: {minions: 1}});
             expect(summary.abilities.int).toMatchObject({cards: 0, copies: 0, uses: {}});
         });
 
-        it("garde le nom des cartes qui citent une caractéristique", () => {
+        it("garde le nom des cartes qui citent une caractéristique, dans l'ordre du deck à égalité", () => {
             const summary = summarizeDeck([entry("FQCARDTITLE.A", 1, {damage: "@str"}), entry("B", 1, {heal: "@str"})]);
             expect(summary.abilities.str.names).toEqual(["FQCARDTITLE.A", "B"]);
         });
 
+        it("cite d'abord les cartes dont le deck a le plus d'exemplaires", () => {
+            const summary = summarizeDeck([
+                entry("Unique", 1, {damage: "@str"}),
+                entry("Triple", 3, {damage: "@str"}),
+                entry("Double", 2, {heal: "@str"})
+            ]);
+            expect(summary.abilities.str.names).toEqual(["Triple", "Double", "Unique"]);
+        });
+
+        it("pèse les usages au nombre d'exemplaires", () => {
+            const summary = summarizeDeck([
+                entry("Soins", 1, {heal: "@wis"}),
+                entry("Soins bis", 1, {heal: "2*@wis"}),
+                entry("Effet", 4, {applyEffectsFormulas: [{formula: "@wis"}]})
+            ]);
+            expect(summary.abilities.wis.uses).toEqual({heal: 2, effects: 4});
+        });
+
         it("ne compte qu'une fois une carte qui cite la caractéristique dans plusieurs choix", () => {
             const summary = summarizeDeck([entry("Deux modes", 2, {damage: "@str"}, {damage: "2*@str"})]);
-            expect(summary.abilities.str).toMatchObject({cards: 1, copies: 2, uses: {damage: 1}});
+            expect(summary.abilities.str).toMatchObject({cards: 1, copies: 2, uses: {damage: 2}});
         });
 
         it("compte le jet d'attaque sur une caractéristique du lanceur", () => {
@@ -322,13 +340,53 @@ describe("buildStatTiles", () => {
         expect(tiles.critical.rare).toBe(false);
     });
 
+    describe("mise en avant", () => {
+        it("met la pioche en tête quand un de ses points est offert à ce niveau", () => {
+            const tiles = buildStatTiles({
+                pool, level: 3, slots: {current: 0, max: 3}, values: {},
+                eligible: [row("action-1"), row("mana-1"), row("pick-1")]
+            });
+
+            expect(tiles[0]).toMatchObject({
+                stat: "pick", spotlight: true, spotlightKey: LEVEL_UP_STATS.pick.spotlightKey
+            });
+            expect(tiles.filter(tile => tile.spotlight).map(tile => tile.stat)).toEqual(["pick"]);
+        });
+
+        it("la garde en avant quand les points du niveau sont déjà répartis ailleurs", () => {
+            const {pick} = tilesFor({
+                level: 3, slots: {current: 3, max: 3},
+                eligible: [row("action-1", {checked: true}), row("action-2", {checked: true}),
+                    row("mana-1", {checked: true}), row("pick-1")]
+            });
+            expect(pick).toMatchObject({spotlight: true, addUuid: null});
+        });
+
+        it("ne la met plus en avant une fois prise, ni avant son niveau", () => {
+            const taken = tilesFor({level: 3, slots: {current: 1, max: 3}, eligible: [row("pick-1", {checked: true})]});
+            const early = tilesFor({level: 2, eligible: [row("action-1")]});
+
+            expect(taken.pick.spotlight).toBe(false);
+            expect(early.pick.spotlight).toBe(false);
+        });
+
+        it("ne met jamais en avant une statistique sans clé de mise en avant", () => {
+            const tiles = tilesFor({eligible: [row("action-1"), row("mana-1"), row("moving-1")]});
+            const plain = Object.entries(LEVEL_UP_STATS)
+                .filter(([, definition]) => !definition.spotlightKey)
+                .map(([stat]) => stat);
+            expect(plain.some(stat => tiles[stat].spotlight)).toBe(false);
+        });
+    });
+
     describe("conseil tiré du deck", () => {
         const manaDeck = summarizeDeck([entry("A", 3, {mana: "-1"}), entry("B", 1, {mana: ""})]);
 
         it("conseille le mana quand la moitié du deck en coûte, et dit pourquoi", () => {
             const {mana} = tilesFor({eligible: [row("mana-1")], deck: manaDeck});
             expect(mana.advised).toBe(true);
-            expect(mana.reason).toEqual({key: "FQCARDENGINE.LevelUpReasonMana", data: {count: 1, total: 2}});
+            // Trois exemplaires sur quatre : le deck en contient ce que le joueur pioche.
+            expect(mana.reason).toEqual({key: "FQCARDENGINE.LevelUpReasonMana", data: {count: 3, total: 4}});
         });
 
         it("garde la raison mais retire le conseil quand il n'y a plus de point à prendre", () => {
@@ -361,19 +419,19 @@ describe("buildStatTiles", () => {
             const deck = summarizeDeck([entry("A", 2, {maxReach: "1"}), entry("B", 1, {maxReach: "6"})]);
             const {moving} = tilesFor({eligible: [row("moving-1")], deck});
             expect(moving.advised).toBe(true);
-            expect(moving.reason).toEqual({key: "FQCARDENGINE.LevelUpReasonMoving", data: {count: 1, total: 2}});
+            expect(moving.reason).toEqual({key: "FQCARDENGINE.LevelUpReasonMoving", data: {count: 2, total: 3}});
         });
 
         it("montre le fait sans conseiller pour le zèle et le critique", () => {
-            const deck = summarizeDeck([entry("A", 1, {zeal: "-1", damage: "3"})]);
+            const deck = summarizeDeck([entry("A", 2, {zeal: "-1", damage: "3"}), entry("B", 1, {zeal: "1"})]);
             const zealPool = [...pool, poolItem("zeal-1", "zeal", 1), poolItem("critical-1", "critical", 1)];
             const tiles = Object.fromEntries(buildStatTiles({
                 pool: zealPool, level: 2, slots: {current: 0, max: 2}, values: {},
                 eligible: [row("zeal-1"), row("critical-1")], deck
             }).map(tile => [tile.stat, tile]));
 
-            expect(tiles.zeal).toMatchObject({advised: false, reason: {data: {spenders: 1, earners: 0}}});
-            expect(tiles.critical).toMatchObject({advised: false, reason: {data: {count: 1, total: 1}}});
+            expect(tiles.zeal).toMatchObject({advised: false, reason: {data: {spenders: 2, earners: 1}}});
+            expect(tiles.critical).toMatchObject({advised: false, reason: {data: {count: 2, total: 3}}});
         });
 
         it("ne donne ni raison ni conseil sans deck", () => {
@@ -446,7 +504,7 @@ describe("buildAbilityTiles", () => {
         const deck = summarizeDeck([entry("A", 3, {damage: "4"})]);
         const tiles = tilesFor({deck});
         expect(Object.values(tiles).some(tile => tile.advised)).toBe(false);
-        expect(tiles.str).toMatchObject({hasDeck: true, cards: 0, total: 1});
+        expect(tiles.str).toMatchObject({hasDeck: true, cards: 0, copies: 0, total: 3});
     });
 
     it("donne les usages du plus fréquent au plus rare, et quelques cartes en exemple", () => {
@@ -456,6 +514,8 @@ describe("buildAbilityTiles", () => {
         const {str} = tilesFor({deck});
 
         expect(str.cards).toBe(MAX_TILE_EXAMPLES + 3);
+        expect(str.copies).toBe(MAX_TILE_EXAMPLES + 3);
+        expect(str.total).toBe(MAX_TILE_EXAMPLES + 3);
         expect(str.uses[0]).toBe("damage");
         expect(str.uses).toEqual(["damage", "heal", "reach"]);
         expect(str.names).toHaveLength(MAX_TILE_EXAMPLES);

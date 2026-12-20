@@ -1,0 +1,20 @@
+{{!-- Fenêtre de choix de la montée de niveau (cf. level-up.js) : monter une
+      classe déjà prise, ou en ajouter une au niveau 1. --}}
+<p><strong>{{header}}</strong></p>
+{{#if maxed}}<p class="notes">{{maxed}}</p>{{/if}}
+{{#if locked}}<p class="notes">{{locked}}</p>{{/if}}
+<div class="form-group">
+    <label>{{localize "FQCARDENGINE.LevelUpChoiceLabel"}}</label>
+    <select name="choice" class="fq-level-up-choice">
+        {{#if raise.length}}
+        <optgroup label="{{localize 'FQCARDENGINE.LevelUpGroupExisting'}}">
+            {{#each raise}}<option value="{{value}}">{{label}}</option>{{/each}}
+        </optgroup>
+        {{/if}}
+        {{#if add.length}}
+        <optgroup label="{{localize 'FQCARDENGINE.LevelUpGroupNew'}}">
+            {{#each add}}<option value="{{value}}">{{label}}</option>{{/each}}
+        </optgroup>
+        {{/if}}
+    </select>
+</div>

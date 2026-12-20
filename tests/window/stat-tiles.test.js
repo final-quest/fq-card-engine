@@ -299,6 +299,58 @@ describe("StatTiles.enhance", () => {
         expect(tileButton(second, "mana", "add").disabled).toBe(true);
         expect(document.activeElement).toBe(tileButton(second, "mana", "remove"));
     });
+
+    it("pose les tuiles même quand dnd5e n'a pas encore inséré le flux dans la page", async () => {
+        const flow = makeFlow({pool});
+        const first = mountFlow({current: [{uuid: "action-1"}, {uuid: "mana-1"}]});
+        await StatTiles.enhance(flow, first);
+        tileButton(first, "mana", "add").click();
+        first.remove();
+        flow.manager.setPosition.mockClear();
+
+        // Précédent ou Suivant : dnd5e rend le flux hors de la page, le deck est
+        // déjà lu, et les tuiles sont prêtes avant que le flux ne soit inséré.
+        const second = mountFlow({current: [{uuid: "action-1"}, {uuid: "mana-1", checked: true}]});
+        second.remove();
+        flow.counts = {current: 1, max: 2, full: false};
+        await StatTiles.enhance(flow, second);
+
+        expect(second.querySelector(".fq-level-up-panel")).not.toBeNull();
+        expect(second.querySelector("li[data-uuid='mana-1']").hidden).toBe(true);
+        expect(second.classList.contains(StatTiles.ACTIVE_CLASS)).toBe(true);
+        expect(flow.manager.setPosition).not.toHaveBeenCalled();
+
+        document.body.append(second);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(flow.manager.setPosition).toHaveBeenCalled();
+        expect(document.activeElement).toBe(tileButton(second, "mana", "remove"));
+    });
+});
+
+describe("StatTiles.enhance — mise en avant de la pioche", () => {
+    const pool = [poolItem("action-1", "action"), poolItem("pick-1", "pick", 2)];
+
+    it("annonce la pioche disponible et place sa tuile en tête", async () => {
+        const form = mountFlow({current: [{uuid: "action-1"}, {uuid: "pick-1"}]});
+
+        await StatTiles.enhance(makeFlow({pool}), form);
+
+        const [, data] = renderTemplate.mock.calls[0];
+        expect(data.spotlights).toEqual(["FQCARDENGINE.LevelUpSpotlightPick"]);
+        expect(data.tiles[0]).toMatchObject({stat: "pick", spotlight: true, addUuid: "pick-1"});
+        expect(data.tiles.filter(tile => tile.spotlight)).toHaveLength(1);
+    });
+
+    it("n'annonce rien quand aucun point de pioche n'est offert à ce niveau", async () => {
+        const form = mountFlow({current: [{uuid: "action-1"}]});
+
+        await StatTiles.enhance(makeFlow({pool}), form);
+
+        const [, data] = renderTemplate.mock.calls[0];
+        expect(data.spotlights).toEqual([]);
+        expect(data.tiles.some(tile => tile.spotlight)).toBe(false);
+    });
 });
 
 describe("StatTiles.readValues", () => {

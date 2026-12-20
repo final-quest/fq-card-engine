@@ -122,7 +122,7 @@ export function sourceNote(source, summary) {
         return game.i18n.format("FQCARDENGINE.LevelUpSourceDeck", {count: summary.copies});
     }
     if (source === DECK_SOURCE.classCards) {
-        return game.i18n.format("FQCARDENGINE.LevelUpSourceClass", {count: summary.distinct});
+        return game.i18n.format("FQCARDENGINE.LevelUpSourceClass", {count: summary.copies});
     }
     return "";
 }
@@ -166,6 +166,32 @@ export function formatNumber(value) {
  */
 export function formatSigned(value) {
     return new Intl.NumberFormat(game.i18n?.lang, {signDisplay: "always"}).format(value);
+}
+
+/**
+ * Exécute une action dès que l'élément est dans la page.
+ *
+ * dnd5e rend une étape d'avancement HORS de la page, puis l'insère dans la
+ * fenêtre une fois le rendu terminé. Les tuiles peuvent donc être posées avant
+ * l'insertion — c'est le cas après Précédent ou Suivant, quand le deck est déjà
+ * lu — et ce qui exige la page (rendre le focus, mesurer la fenêtre) attend que
+ * dnd5e ait fini, c'est-à-dire la fin des tâches en cours.
+ *
+ * @param {HTMLElement} element  - La racine du flux.
+ * @param {function(): void} callback - L'action à exécuter.
+ *
+ * @returns {void}
+ */
+export function whenInPage(element, callback) {
+    if (element.isConnected) {
+        callback();
+        return;
+    }
+    setTimeout(() => {
+        if (element.isConnected) {
+            callback();
+        }
+    }, 0);
 }
 
 /**

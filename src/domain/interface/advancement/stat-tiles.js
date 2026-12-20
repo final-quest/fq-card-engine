@@ -1,5 +1,5 @@
 import {buildStatTiles, LEVEL_UP_STATS, statOfItem} from "../../engine/shared/level-up-advice.js";
-import {FocusMemory, formatNumber, readFlowDeck, readNumber, sourceNote} from "./level-up-deck.js";
+import {FocusMemory, formatNumber, readFlowDeck, readNumber, sourceNote, whenInPage} from "./level-up-deck.js";
 
 /**
  * Écran en tuiles du choix de statistiques FQ à la montée de niveau.
@@ -89,9 +89,11 @@ export default class StatTiles {
             const html = await foundry.applications.handlebars.renderTemplate(
                 StatTiles.TEMPLATE, StatTiles.viewData(tiles, slots, sourceNote(source, summary)));
 
-            // Un nouveau rendu a pu remplacer la liste pendant l'attente : ses
-            // propres tuiles arrivent, celles-ci n'ont plus de page où se poser.
-            if (!list.isConnected) {
+            // Un nouveau rendu du flux a pu remplacer la liste pendant l'attente :
+            // ses propres tuiles arrivent, celles-ci n'ont plus où se poser. La
+            // liste se cherche dans le flux et non dans la page, où dnd5e
+            // n'insère le flux qu'après l'avoir rendu (cf. `whenInPage`).
+            if (!element.contains(list)) {
                 return;
             }
             StatTiles.install(flow, element, list, rows, pool, html);
@@ -181,6 +183,8 @@ export default class StatTiles {
         const left = Math.max(0, slots.max - slots.current);
         return {
             source,
+            spotlights: tiles.filter(tile => tile.spotlight)
+                .map(tile => game.i18n.localize(tile.spotlightKey)),
             done: left === 0,
             points: left === 0
                 ? game.i18n.localize("FQCARDENGINE.LevelUpPointsDone")
@@ -197,6 +201,7 @@ export default class StatTiles {
                     selected: tile.selected > 0,
                     advised: tile.advised,
                     rare: tile.rare,
+                    spotlight: tile.spotlight,
                     closed: tile.closed,
                     reason: StatTiles.reasonText(tile.reason),
                     availability: StatTiles.availabilityText(tile),
@@ -286,10 +291,12 @@ export default class StatTiles {
         (list.closest(StatTiles.SECTION_SELECTOR) ?? list).before(panel);
         element.classList.add(StatTiles.ACTIVE_CLASS);
 
-        StatTiles.#focus.restore(flow, (tile, step) =>
-            panel.querySelector(`[data-fq-tile="${tile}"] button[data-fq-step="${step}"]`));
-        // La fenêtre se cale sur la hauteur de son contenu, qui vient de changer.
-        flow.manager?.setPosition?.();
+        whenInPage(element, () => {
+            StatTiles.#focus.restore(flow, (tile, step) =>
+                panel.querySelector(`[data-fq-tile="${tile}"] button[data-fq-step="${step}"]`));
+            // La fenêtre se cale sur la hauteur de son contenu, qui vient de changer.
+            flow.manager?.setPosition?.();
+        });
     }
 
     /**

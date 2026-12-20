@@ -4,15 +4,19 @@
 <section class="fq-level-up-stats" aria-label="{{localize 'FQCARDENGINE.LevelUpStatsTitle'}}">
     {{#if source}}<p class="fq-level-up-source">{{source}}</p>{{/if}}
     <p class="fq-level-up-points{{#if done}} done{{/if}}" role="status">{{points}}</p>
+    {{#each spotlights}}
+    <p class="fq-level-up-spotlight"><i class="fa-solid fa-star" inert></i> {{this}}</p>
+    {{/each}}
 
     <ul class="fq-tiles">
         {{#each tiles}}
-        <li class="fq-tile{{#if advised}} advised{{/if}}{{#if closed}} closed{{/if}}{{#if selected}} selected{{/if}}"
+        <li class="fq-tile{{#if spotlight}} spotlight{{/if}}{{#if advised}} advised{{/if}}{{#if closed}} closed{{/if}}{{#if selected}} selected{{/if}}"
             data-fq-tile="{{stat}}">
             <div class="fq-tile-head">
                 {{#if img}}<img class="fq-tile-icon" src="{{img}}" alt="">{{/if}}
                 <h4 class="fq-tile-name">{{label}}</h4>
                 <span class="fq-tile-badges">
+                    {{#if spotlight}}<span class="fq-badge spotlight">{{localize "FQCARDENGINE.LevelUpBadgeSpotlight"}}</span>{{/if}}
                     {{#if advised}}<span class="fq-badge advised">{{localize "FQCARDENGINE.LevelUpBadgeAdvised"}}</span>{{/if}}
                     {{#if rare}}<span class="fq-badge rare">{{localize "FQCARDENGINE.LevelUpBadgeRare"}}</span>{{/if}}
                 </span>

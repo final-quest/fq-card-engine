@@ -1,6 +1,7 @@
 import CardFqSystem from "./system/cards/card-fq-system.mjs";
 import TargetingPredicates from "./engine/shared/targeting-predicates.js";
 import ActorContext from "./actor-context.js";
+import {isFqClass} from "./engine/shared/class-progression.js";
 
 export const SUCCESS_COLOR = "green";
 export const FAIL_COLOR = "red";
@@ -135,14 +136,15 @@ export default class Constants {
     }
 
     /**
-     * Détermine si un document est une classe FQ (source « FQ » et type « class »).
+     * Détermine si un document est une classe FQ (source « FQ » et type « class »),
+     * règle portée par `isFqClass` (`engine/shared/class-progression.js`).
      *
      * @param {object} document - Le document Foundry à tester.
      *
      * @returns {boolean} True si le document est une classe FQ, false sinon.
      */
     static isFQClasses(document) {
-        return document?.system?.source?.label === "FQ" && document.type === "class";
+        return isFqClass(document);
     }
 
     /**

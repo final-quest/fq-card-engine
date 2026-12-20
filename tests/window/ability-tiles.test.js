@@ -191,7 +191,7 @@ describe("AbilityTiles.enhance", () => {
                 + JSON.stringify({before: signed(2), after: signed(3)}),
             next: "FQCARDENGINE.LevelUpAbilityNextTwo" + JSON.stringify({modifier: signed(4)}),
             reason: "FQCARDENGINE.LevelUpAbilityCards"
-                + JSON.stringify({count: 1, total: 2, uses: "FQCARDENGINE.LevelUpUseDamage"}),
+                + JSON.stringify({count: 6, total: 7, uses: "FQCARDENGINE.LevelUpUseDamage"}),
             examples: "FQCARDENGINE.LevelUpAbilityExamples" + JSON.stringify({names: "Frappe"})
         });
         expect(tiles.dex).toMatchObject({
@@ -199,7 +199,7 @@ describe("AbilityTiles.enhance", () => {
             primary: true,
             modifier: "FQCARDENGINE.LevelUpAbilityModifier" + JSON.stringify({modifier: signed(2)}),
             reason: "FQCARDENGINE.LevelUpAbilityCards" + JSON.stringify({
-                count: 1, total: 2, uses: "FQCARDENGINE.LevelUpUseDamage, FQCARDENGINE.LevelUpUseReach"
+                count: 1, total: 7, uses: "FQCARDENGINE.LevelUpUseDamage, FQCARDENGINE.LevelUpUseReach"
             })
         });
         expect(tiles.wis).toMatchObject({reason: "FQCARDENGINE.LevelUpAbilityNoCards", examples: null});
@@ -263,6 +263,50 @@ describe("AbilityTiles.enhance", () => {
 
         expect(document.activeElement).toBe(rowOf(second, "dex").querySelector("button.minus"));
     });
+
+    it("habille les lignes même quand dnd5e n'a pas encore inséré le flux dans la page", async () => {
+        const flow = makeFlow({scores: {str: 15, dex: 14, wis: 10}});
+        const first = mountFlow(ROWS);
+        await AbilityTiles.enhance(flow, first);
+        rowOf(first, "str").querySelector("button.plus").click();
+        first.remove();
+        flow.manager.setPosition.mockClear();
+
+        // Précédent ou Suivant : dnd5e rend le flux hors de la page, le deck est
+        // déjà lu, et l'habillage est prêt avant que le flux ne soit inséré.
+        const second = mountFlow(ROWS);
+        second.remove();
+        await AbilityTiles.enhance(flow, second);
+
+        expect(rowOf(second, "str").classList.contains("fq-tile")).toBe(true);
+        expect(rowOf(second, "str").querySelector(".fq-tile-notes")).not.toBeNull();
+        expect(second.classList.contains(AbilityTiles.ACTIVE_CLASS)).toBe(true);
+        expect(flow.manager.setPosition).not.toHaveBeenCalled();
+
+        document.body.append(second);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(flow.manager.setPosition).toHaveBeenCalled();
+        expect(document.activeElement).toBe(rowOf(second, "str").querySelector("button.plus"));
+    });
+});
+
+describe("AbilityTiles.enhance — en-tête", () => {
+    it("réunit le libellé de dnd5e et les pastilles dans un en-tête en tête de ligne", async () => {
+        const form = mountFlow(ROWS);
+
+        await AbilityTiles.enhance(makeFlow({scores: {str: 15, dex: 14, wis: 10}}), form);
+
+        const row = rowOf(form, "str");
+        const head = row.firstElementChild;
+        expect(head.classList.contains(AbilityTiles.HEAD_CLASS)).toBe(true);
+        expect([...head.children].map(child => child.tagName.toLowerCase() + (child.className ? `.${child.className}` : "")))
+            .toEqual(["label", "span.fq-tile-badges"]);
+        // Plus aucune pastille ni libellé à côté des boutons, dans la grille de la ligne.
+        expect(row.querySelector(":scope > .fq-tile-badges, :scope > label")).toBeNull();
+        expect(row.querySelector(":scope > button.minus")).not.toBeNull();
+        expect(row.querySelector(":scope > button.plus")).not.toBeNull();
+    });
 });
 
 describe("AbilityTiles.restore", () => {
@@ -276,6 +320,8 @@ describe("AbilityTiles.restore", () => {
 
         // Un attribut `class` vidé reste sur l'élément : seule la structure compte.
         expect(form.querySelector(AbilityTiles.ADDED_SELECTOR)).toBeNull();
+        expect(form.querySelector(`.${AbilityTiles.HEAD_CLASS}`)).toBeNull();
+        expect(rowOf(form, "str").firstElementChild.tagName).toBe("LABEL");
         expect(form.querySelector(".fq-tile, .fq-tiles, .advised")).toBeNull();
         expect(form.querySelector("input[aria-hidden], input[tabindex]")).toBeNull();
         expect(form.classList.contains(AbilityTiles.ACTIVE_CLASS)).toBe(false);

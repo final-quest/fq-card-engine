@@ -67,17 +67,20 @@
 }
 
 /* ── Tuile ──
-   Trois rangées : le nom et ses pastilles, le compteur entre ses deux boutons,
-   puis les explications. Les noms de zone `label`, `minus` et `plus` sont ceux
-   que dnd5e donne déjà aux enfants d'une ligne de caractéristique. */
+   Trois rangées : l'en-tête (nom et pastilles), le compteur entre ses deux
+   boutons, puis les explications. Les colonnes des boutons ont la largeur fixe
+   d'un bouton : rien de la première rangée — une pastille « Conseillé » plus
+   large qu'un bouton — ne peut élargir l'une d'elles et décentrer le compteur.
+   Les noms de zone `minus` et `plus` sont ceux que dnd5e donne déjà aux boutons
+   d'une ligne de caractéristique. */
 .advancement.flow.fq-level-up .fq-tile,
 .advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile {
     position: relative;
     display: grid;
     grid-template: none;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
     grid-template-areas:
-        "label label badges"
+        "head head head"
         "minus score plus"
         "notes notes notes";
     align-items: center;
@@ -99,10 +102,59 @@
     opacity: 0.55;
 }
 
-/* En-tête d'une tuile de statistique : icône, nom, pastilles. */
-.advancement.flow.fq-level-up .fq-tile-head {
+/* ── Mise en avant ──
+   Une statistique à ne pas laisser passer (`spotlightKey` dans
+   level-up-advice.js : la pioche) passe en tête de grille, sur toute la largeur,
+   sous un liseré et un halo d'or : l'or du module, distinct du vert du conseil. */
+.advancement.flow.fq-level-up .fq-tile.spotlight {
     grid-column: 1 / -1;
-    grid-row: 1;
+    border: 2px solid var(--fq-gold);
+    background:
+        linear-gradient(135deg, rgba(var(--fq-gold-rgb), 0.3), rgba(var(--fq-gold-rgb), 0.06)),
+        var(--dnd5e-background-card);
+    box-shadow: 0 0 0 1px var(--fq-gold), 0 0 16px var(--fq-gold-glow);
+}
+
+.advancement.flow.fq-level-up .fq-tile.spotlight .fq-tile-icon {
+    width: 40px;
+    height: 40px;
+    border-color: var(--fq-gold);
+}
+
+.advancement.flow.fq-level-up .fq-tile.spotlight .fq-tile-name {
+    font-size: var(--font-size-16);
+}
+
+/* Le halo respire, sauf pour qui a demandé moins d'animations. */
+@media (prefers-reduced-motion: no-preference) {
+    .advancement.flow.fq-level-up .fq-tile.spotlight {
+        animation: fq-level-up-spotlight 2.4s ease-in-out infinite;
+    }
+}
+
+@keyframes fq-level-up-spotlight {
+    50% {
+        box-shadow: 0 0 0 1px var(--fq-gold), 0 0 26px rgba(var(--fq-gold-rgb), 0.8);
+    }
+}
+
+/* L'annonce en clair au-dessus des tuiles : la mise en avant ne repose pas que
+   sur la couleur et la place. */
+.advancement.flow .fq-level-up-spotlight {
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border-inline-start: 4px solid var(--fq-gold);
+    border-radius: 4px;
+    background: rgba(var(--fq-gold-rgb), 0.18);
+    font-weight: bold;
+    line-height: 1.4;
+}
+
+/* En-tête d'une tuile : icône, nom, pastilles. Sur une tuile de
+   caractéristique, le libellé de dnd5e et les pastilles y sont réunis à la pose
+   (cf. ability-tiles.js). */
+.advancement.flow.fq-level-up .fq-tile-head {
+    grid-area: head;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -119,7 +171,7 @@
 }
 
 .advancement.flow.fq-level-up .fq-tile-name,
-.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile > label:first-child {
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile .fq-tile-head > label {
     flex: 1;
     min-width: 0;
     margin: 0;
@@ -135,10 +187,6 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 4px;
-}
-
-.advancement.flow.fq-level-up .fq-tile > .fq-tile-badges {
-    grid-area: badges;
 }
 
 .advancement.flow.fq-level-up .fq-badge {
@@ -158,6 +206,11 @@
 .advancement.flow.fq-level-up .fq-badge.rare {
     background: var(--fq-gold-dark);
     color: var(--fq-text-white);
+}
+
+.advancement.flow.fq-level-up .fq-badge.spotlight {
+    background: var(--fq-gold);
+    color: rgb(var(--fq-ink-rgb));
 }
 
 .advancement.flow.fq-level-up .fq-badge.primary {
@@ -294,4 +347,57 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+}
+
+/* ── Fenêtre de choix de la montée de niveau ── */
+select.fq-level-up-choice {
+    max-width: 22rem;
+}
+
+/* ── Offre de multiclassage ──
+   En tête du premier écran de l'assistant (cf. multiclass-offer.js), repliée :
+   la montée de la classe en cours reste le chemin ordinaire. */
+.advancement.manager .fq-multiclass {
+    margin: 0 0 10px;
+    padding: 6px 10px;
+    border: 1px solid var(--fq-gold);
+    border-radius: 6px;
+    background: rgba(var(--fq-gold-rgb), 0.12);
+}
+
+.advancement.manager .fq-multiclass > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.advancement.manager .fq-multiclass-intro {
+    margin: 8px 0;
+    line-height: 1.4;
+}
+
+.advancement.manager .fq-multiclass-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 6px;
+}
+
+.advancement.manager .fq-multiclass-choice {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    min-height: 34px;
+    text-align: start;
+}
+
+.advancement.manager .fq-multiclass-choice img {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 3px;
+    object-fit: cover;
 }
