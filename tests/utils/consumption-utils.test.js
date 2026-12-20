@@ -236,6 +236,25 @@ describe("ResourceHandler", () => {
             expect(ResourceHandler.evaluateTargeting(caster, 1, 0, 5).verdict).toBe(V.OK);
             expect(ChatMessage.create).not.toHaveBeenCalled();
         });
+
+        it("deux PNJ non liés du même acteur : la portée se mesure depuis celui qui agit, pas depuis son jumeau", () => {
+            // Deux araignées posées depuis le même acteur, sur une grille de 5.
+            // La seconde est au contact de sa cible, la première à huit cases :
+            // mesurée depuis la première, la morsure de la seconde était refusée
+            // « hors de portée » et son tour s'arrêtait là.
+            const first = {id: "tok-1", actorId: "spider", x: 0, y: 0, width: 1, height: 1};
+            const second = {id: "tok-2", actorId: "spider", x: 35, y: 0, width: 1, height: 1};
+            game.canvas.scene.tokens = [first, second];
+            vi.spyOn(Constants, "myTargets").mockReturnValue([
+                {document: {name: "Cible", x: 40, y: 0, width: 1, height: 1}}
+            ]);
+
+            expect(ResourceHandler.evaluateTargeting({id: "spider", token: second}, 1, 1, 1).verdict).toBe(V.OK);
+
+            const fromFirst = ResourceHandler.evaluateTargeting({id: "spider", token: first}, 1, 1, 1);
+            expect(fromFirst.verdict).toBe(V.OUT_OF_REACH);
+            expect(fromFirst.outOfReach[0].dist).toBe(8);
+        });
     });
 
     describe("ResourceHandler.warnTargeting", () => {

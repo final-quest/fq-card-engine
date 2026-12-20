@@ -63,6 +63,15 @@ describe("TargetingPredicates.findCasterToken", () => {
         expect(TargetingPredicates.findCasterToken({id: "ghost"})).toBeNull();
         expect(TargetingPredicates.findCasterToken(undefined)).toBeNull();
     });
+
+    test("un PNJ non lié est retrouvé par son propre jeton, pas par l'id qu'il partage avec ses jumeaux", () => {
+        // Second « villain » posé depuis le même acteur : la recherche par id
+        // rendrait le premier de la scène.
+        const twin = {id: "tok-twin", actorId: "villain", x: 10, y: 0, width: 1, height: 1};
+        game.canvas.scene.tokens.push(twin);
+
+        expect(TargetingPredicates.findCasterToken({id: "villain", token: twin})).toBe(twin);
+    });
 });
 
 describe("TargetingPredicates.findOutOfReachTargets", () => {
@@ -132,5 +141,19 @@ describe("TargetingPredicates.tokensWithinRange", () => {
     test("réglage éteint : la ligne de vue ne retire rien", () => {
         spies.push(vi.spyOn(LineOfSight, "isEnabled").mockReturnValue(false));
         expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, 3)).toEqual([near, far]);
+    });
+});
+
+describe("TargetingPredicates.resolveTargets — un effet sur soi vise le lanceur lui-même", () => {
+    test("deux PNJ non liés du même acteur : chacun se cible lui-même, jamais son jumeau", () => {
+        const firstPlaceable = {id: "tok-1"};
+        const secondPlaceable = {id: "tok-2"};
+        const first = {id: "tok-1", actorId: "spider", object: firstPlaceable};
+        const second = {id: "tok-2", actorId: "spider", object: secondPlaceable};
+        globalThis.game = {user: {targets: new Set()}, canvas: {scene: {tokens: [first, second]}}};
+
+        // Contenu sans portée : le soin sur soi d'un PNJ soignait son jumeau.
+        expect(TargetingPredicates.resolveTargets({}, {id: "spider", token: second})).toEqual([secondPlaceable]);
+        expect(TargetingPredicates.resolveTargets({}, {id: "spider", token: first})).toEqual([firstPlaceable]);
     });
 });

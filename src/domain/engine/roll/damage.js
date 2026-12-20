@@ -595,16 +595,15 @@ export default class Damage {
     }
 
     /**
-     * Le jeton du lanceur. Le jeton PROPRE d'un acteur synthétique d'abord : un
-     * PNJ non lié (sbire, monstre en plusieurs exemplaires) partage son id
-     * d'acteur avec ses jumeaux, et la recherche par id rendrait le premier venu.
+     * Le jeton du lanceur — délègue à la recherche unique `Constants.tokenOf`,
+     * qui rend le jeton PROPRE d'un PNJ non lié plutôt que celui d'un jumeau.
      *
      * @param {?object} actor - L'acteur lanceur.
      *
      * @returns {?object} Le document de jeton, ou undefined s'il n'est pas sur la scène.
      */
     static casterTokenOf(actor) {
-        return actor?.token ?? Constants.actorToken(actor?.id);
+        return Constants.tokenOf(actor);
     }
 
     /**

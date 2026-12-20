@@ -292,12 +292,31 @@ export default class Constants {
     }
 
     /**
-     * Le token de la scène active correspondant à l'acteur courant.
+     * Le token d'un ACTEUR — la recherche à employer dès qu'on tient l'acteur et
+     * pas seulement son id. Le jeton PROPRE d'un acteur synthétique d'abord : un
+     * PNJ non lié (sbire, monstre posé en plusieurs exemplaires) partage son id
+     * d'acteur avec ses jumeaux, et la recherche par id rendrait le premier venu
+     * de la scène — la portée d'une araignée était alors mesurée depuis une
+     * autre araignée, ses effets partaient d'elle, et son soin sur soi la
+     * soignait. Un acteur lié n'a pas de jeton propre : la recherche par id
+     * reste alors la bonne.
+     *
+     * @param {?object} actor - L'acteur.
+     *
+     * @returns {object|undefined} Le document token, ou undefined si l'acteur
+     *          n'a aucun jeton.
+     */
+    static tokenOf(actor) {
+        return actor?.token ?? Constants.actorToken(actor?.id);
+    }
+
+    /**
+     * Le token correspondant à l'acteur courant.
      *
      * @returns {object|undefined} Le document token, ou undefined si absent.
      */
     static get myToken() {
-        return Constants.actorToken(Constants.myId);
+        return Constants.tokenOf(Constants.actorCurrent);
     }
 
     /**

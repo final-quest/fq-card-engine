@@ -113,6 +113,18 @@ describe("CardCondition — prédicats de logs de combat", () => {
         expect(CardCondition.damageTakenThisRound()).toBe(0);
     });
 
+    it("damageTakenThisRound : un PNJ non lié ne compte que ses propres dégâts, pas ceux de son jumeau", () => {
+        const first = makeToken({id: "tok-1", actorId: "spider"});
+        const second = makeToken({id: "tok-2", actorId: "spider", x: GRID});
+        mountScene({
+            tokens: [first, second],
+            logs: [damageLog({attacker: "me", targetActorId: "spider", targetTokenId: "tok-2", value: 9})]
+        });
+
+        expect(CardCondition.damageTakenThisRound({id: "spider", token: second.document})).toBe(9);
+        expect(CardCondition.damageTakenThisRound({id: "spider", token: first.document})).toBe(0);
+    });
+
     it("attackerWithinReach : vrai si le dernier assaillant du round est à portée", () => {
         mountScene({tokens: [me(), foe(GRID, 0)], logs: [damageLog({})]});
 

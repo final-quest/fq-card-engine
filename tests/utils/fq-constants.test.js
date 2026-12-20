@@ -203,3 +203,28 @@ describe("isGeneratedCard", () => {
         expect(isGeneratedCard(undefined)).toBe(false);
     });
 });
+
+describe("Constants.tokenOf — le jeton propre d'un PNJ non lié", () => {
+    // Deux araignées posées depuis le même acteur : un seul id d'acteur, deux jetons.
+    const first = {id: "tok-1", actorId: "spider", x: 0, y: 0, width: 1, height: 1};
+    const second = {id: "tok-2", actorId: "spider", x: 40, y: 0, width: 1, height: 1};
+
+    beforeEach(() => {
+        game.canvas.scene.tokens = [first, second];
+    });
+
+    it("rend le jeton de l'acteur synthétique, jamais le premier jumeau de la scène", () => {
+        expect(Constants.tokenOf({id: "spider", token: second})).toBe(second);
+        expect(Constants.tokenOf({id: "spider", token: first})).toBe(first);
+    });
+
+    it("un acteur lié n'a pas de jeton propre : la recherche par id reste la bonne", () => {
+        expect(Constants.tokenOf({id: "spider", token: null})).toBe(first);
+        expect(Constants.tokenOf({id: "spider"})).toBe(first);
+    });
+
+    it("rend undefined sans acteur, ou pour un acteur sans jeton", () => {
+        expect(Constants.tokenOf(undefined)).toBeUndefined();
+        expect(Constants.tokenOf({id: "inconnu"})).toBeUndefined();
+    });
+});

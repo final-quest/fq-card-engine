@@ -238,7 +238,7 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
     const item = subject.item;
     const {minReach, maxReach} = activityReachInCases(subject.range, subject.actor);
 
-    const token = opportunity?.source ?? Constants.actorToken(subject.actor.id);
+    const token = opportunity?.source ?? Constants.tokenOf(subject.actor);
     if (!subject.item) {
         return;
     }

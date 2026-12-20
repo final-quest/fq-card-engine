@@ -319,7 +319,7 @@ export default class CardCondition {
      * @returns {number} Le total encaissé ce round (0 sans token, sans combat ou sans dégât).
      */
     static damageTakenThisRound(actor = Constants.actorCurrent) {
-        const tokenId = Constants.actorToken(actor?.id)?.id;
+        const tokenId = Constants.tokenOf(actor)?.id;
         if (!tokenId) {
             return 0;
         }
@@ -339,7 +339,7 @@ export default class CardCondition {
      *                    l'assaillant est à `maxCases` ou moins.
      */
     static attackerWithinReach(maxCases, actor = Constants.actorCurrent) {
-        const victimToken = Constants.actorToken(actor?.id);
+        const victimToken = Constants.tokenOf(actor);
         if (!victimToken) {
             return false;
         }

@@ -131,15 +131,16 @@ export default class TargetingPredicates {
     }
 
     /**
-     * Recherche le token du lanceur sur la scène active — délègue à la recherche
-     * unique `Constants.actorToken`.
+     * Recherche le token du lanceur — délègue à la recherche unique
+     * `Constants.tokenOf`, qui rend le jeton propre d'un PNJ non lié plutôt que
+     * celui d'un jumeau partageant son id d'acteur.
      *
      * @param {object} actor - L'acteur lanceur.
      *
      * @returns {object|null} Le document token du lanceur, ou null si absent.
      */
     static findCasterToken(actor) {
-        return Constants.actorToken(actor?.id) ?? null;
+        return Constants.tokenOf(actor) ?? null;
     }
 
     /**
@@ -314,7 +315,7 @@ export default class TargetingPredicates {
         }
         // `Constants.myTargets` rend des placeables : on aligne la forme du token du
         // lanceur (document de scène) pour que les appelants n'aient qu'un seul cas.
-        const casterToken = Constants.actorToken(casterActor?.id)?.object;
+        const casterToken = Constants.tokenOf(casterActor)?.object;
         return casterToken ? [casterToken] : [];
     }
 
