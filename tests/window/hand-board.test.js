@@ -542,6 +542,47 @@ describe("update — garde de rendu (WR-02)", () => {
     });
 });
 
+describe("buildCardRenderData — une carte se lit sur l'acteur de SA barre", () => {
+    /**
+     * Une carte à portée, squelette minimal exigé par le rendu.
+     *
+     * @returns {object} La carte.
+     */
+    const rangedCard = () => ({
+        _id: "card-1", name: "FQCARDTITLE.Punch", face: 0, flags: {},
+        back: {img: ""}, faces: [{img: "", text: ""}],
+        system: {fq: {level: 1, class: "monk", choices: [{minReach: "1", maxReach: "5"}]}}
+    });
+
+    /**
+     * Un acteur porteur d'un bonus de portée, que l'utilisateur ne possède pas :
+     * le verdict de réactivité, sans rapport avec ces cas, n'est alors pas évalué.
+     *
+     * @param {string} id    - L'id de l'acteur.
+     * @param {number} range - Son bonus de portée.
+     *
+     * @returns {object} L'acteur.
+     */
+    const holder = (id, range) => ({id, isOwner: false, system: {abilities: {}, fq: {bonus: {range}}}});
+
+    it("le bonus de portée est celui de l'acteur de la barre, pas celui de la barre active", () => {
+        const bar = {currentActor: holder("far", 2), currentCards: {_id: "hand-far"}};
+
+        const data = HandBoard.prototype.buildCardRenderData.call(bar, rangedCard());
+
+        expect(data.reachBonus).toBe(2);
+        expect(data.reachFill).toBe("green");
+    });
+
+    it("deux barres affichées de front gardent chacune le leur", () => {
+        const near = {currentActor: holder("near", 0), currentCards: {_id: "hand-near"}};
+        const short = {currentActor: holder("short", -1), currentCards: {_id: "hand-short"}};
+
+        expect(HandBoard.prototype.buildCardRenderData.call(near, rangedCard()).reachFill).toBe("black");
+        expect(HandBoard.prototype.buildCardRenderData.call(short, rangedCard()).reachFill).toBe("firebrick");
+    });
+});
+
 describe("cardClicked — Maj + clic gauche sacrifie la carte contre un point d'action", () => {
     const CARD_ID = "card-1";
     let previousJQuery;

@@ -958,6 +958,128 @@ describe("DisplayCard.buildBubbleData — bulle de rejouabilité", () => {
     });
 });
 
+/**
+ * La bulle de portée montre la portée que le moteur appliquera : le bonus de
+ * portée de l'acteur (`system.fq.bonus.range`) s'ajoute à la portée maximale de
+ * tout choix qui en déclare une — la règle de `CardEffect.prepareDataFromCard` —
+ * et la couleur de la bulle dit dans quel sens il joue.
+ */
+describe("DisplayCard.buildBubbleData — bonus de portée", () => {
+
+    const realRoll = globalThis.Roll;
+
+    beforeEach(() => {
+        game.user.character.system.abilities = {
+            str: {mod: 0}, dex: {mod: 0}, con: {mod: 0}, int: {mod: 0}, wis: {mod: 0}, cha: {mod: 0}
+        };
+        // Un Roll qui calcule réellement, et qui lève sur une variable libre
+        // comme le fait Foundry : c'est ce qui envoie la bulle au repli symbolique.
+        globalThis.Roll = vi.fn(function (formula) {
+            this.evaluateSync = () => ({total: Function(`"use strict"; return (${formula});`)()});
+        });
+    });
+
+    afterEach(() => {
+        globalThis.Roll = realRoll;
+    });
+
+    /**
+     * Un acteur porteur d'un bonus de portée.
+     *
+     * @param {number} range - Le bonus de portée (négatif : un malus).
+     *
+     * @returns {object} L'acteur simulé.
+     */
+    const holder = range => ({system: {fq: {bonus: {range}}}});
+
+    const ARROW = {minReach: "1", maxReach: "5"};
+
+    it("sans bonus, la portée est celle de la carte, en noir", () => {
+        const data = DisplayCard.buildBubbleData(ARROW, null, holder(0));
+
+        expect([data.minReach, data.maxReach]).toEqual([1, 5]);
+        expect(data.reachBonus).toBe(0);
+        expect(data.reachFill).toBe("black");
+    });
+
+    it("un bonus allonge la portée maximale et la bulle passe au vert", () => {
+        const data = DisplayCard.buildBubbleData(ARROW, null, holder(2));
+
+        expect([data.minReach, data.maxReach]).toEqual([1, 7]);
+        expect(data.reachBonus).toBe(2);
+        expect(data.reachFill).toBe("green");
+    });
+
+    it("un malus la réduit et la bulle passe au rouge", () => {
+        const data = DisplayCard.buildBubbleData(ARROW, null, holder(-2));
+
+        expect([data.minReach, data.maxReach]).toEqual([1, 3]);
+        expect(data.reachFill).toBe("firebrick");
+    });
+
+    it("le malus l'emporte sur le vert d'un bonus de caractéristique", () => {
+        game.user.character.system.abilities.wis = {mod: 3};
+
+        const data = DisplayCard.buildBubbleData({minReach: "1", maxReach: "2+@wis"}, null, holder(-1));
+
+        expect(data.maxReach).toBe(4);
+        expect(data.reachFill).toBe("firebrick");
+    });
+
+    it("une portée de mêlée en profite comme les autres : le moteur n'en excepte aucune", () => {
+        expect(DisplayCard.buildBubbleData({minReach: "1", maxReach: "1"}, null, holder(1)).maxReach).toBe(2);
+    });
+
+    it("une carte sans portée se cible elle-même : le bonus n'a rien à allonger", () => {
+        const data = DisplayCard.buildBubbleData({}, null, holder(3));
+
+        expect([data.minReach, data.maxReach]).toEqual(["0", "0"]);
+        expect(data.reachBonus).toBe(0);
+        expect(data.reachFill).toBe("black");
+    });
+
+    it("une portée illimitée reste « ∞ » et ne se colore pas", () => {
+        const data = DisplayCard.buildBubbleData({minReach: "1", maxReach: "999999999"}, null, holder(3));
+
+        expect(data.maxReach).toBe("∞");
+        expect(data.reachBonus).toBe(0);
+        expect(data.reachFill).toBe("black");
+    });
+
+    it("une portée à variable garde son repli symbolique, bonus fondu dans la constante", () => {
+        expect(DisplayCard.buildBubbleData({minReach: "1", maxReach: "2*XXX"}, null, holder(1)).maxReach).toBe("1+2X");
+        expect(DisplayCard.buildBubbleData({minReach: "1", maxReach: "3+XXX"}, null, holder(2)).maxReach).toBe("5+X");
+        expect(DisplayCard.buildBubbleData({minReach: "1", maxReach: "3+XXX"}, null, holder(-1)).maxReach).toBe("2+X");
+    });
+
+    it("la taille de police suit la portée affichée, bonus compris", () => {
+        const data = DisplayCard.buildBubbleData({minReach: "1", maxReach: "8"}, null, holder(4));
+
+        expect(data.maxReach).toBe(12);
+        expect(data.reachSize).toBe(DisplayCard.getReachSizeForCardSvg(1, 12));
+    });
+
+    it("sans acteur, ou sans bonus lisible, la portée de la carte est rendue telle quelle", () => {
+        for (const actor of [null, {}, {system: {fq: {bonus: {range: "abc"}}}}]) {
+            const data = DisplayCard.buildBubbleData(ARROW, null, actor);
+
+            expect(data.maxReach, JSON.stringify(actor)).toBe(5);
+            expect(data.reachFill, JSON.stringify(actor)).toBe("black");
+        }
+    });
+
+    it("sans acteur passé, le bonus est celui de l'acteur courant, comme la bulle de toucher", () => {
+        const fq = game.user.character.system.fq;
+        const previous = fq.bonus;
+        fq.bonus = {...previous, range: 2};
+        try {
+            expect(DisplayCard.buildBubbleData(ARROW).maxReach).toBe(7);
+        } finally {
+            fq.bonus = previous;
+        }
+    });
+});
+
 describe("DisplayCard.fitDescriptionSize (passe de correction post-rendu du débordement de description)", () => {
 
     /**

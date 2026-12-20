@@ -54,6 +54,13 @@ const BUBBLE_SIZE_STEPS = [[2, 36], [3, 30], [4, 25], [5, 21], [6, 18], [9999, 1
 const REACH_SIZE_STEPS = [[6, 28], [8, 23], [10, 19], [12, 16], [9999, 13]];
 
 /**
+ * Couleur de la bulle de portée quand le bonus de portée de l'acteur est un
+ * malus — un rouge assez sombre pour rester lisible sur le fond clair de la bulle.
+ * @type {string}
+ */
+const REACH_MALUS_FILL = "firebrick";
+
+/**
  * Retourne la taille associée au premier seuil de longueur atteint.
  *
  * @param {Array<[number, number]>} steps - Paires [longueur max, taille px] triées.
@@ -504,6 +511,41 @@ export default class DisplayCard {
     }
 
     /**
+     * Le bonus de portée que l'acteur ajoute à la portée maximale d'un choix —
+     * la règle de `CardEffect.prepareDataFromCard`, lue pour l'affichage : il ne
+     * vaut que pour un choix qui DÉCLARE une portée (une carte qui se cible
+     * elle-même n'en a pas), et il peut être négatif (un malus).
+     *
+     * @param {object}  choice - Le choix (contenu) de la carte.
+     * @param {?object} actor  - L'acteur qui tient la carte.
+     *
+     * @returns {number} Le bonus de portée applicable (0 si aucun).
+     */
+    static #rangeBonus(choice, actor) {
+        if (!choice?.minReach && !choice?.maxReach) {
+            return 0;
+        }
+        const bonus = Number(actor?.system?.fq?.bonus?.range);
+        return Number.isFinite(bonus) ? bonus : 0;
+    }
+
+    /**
+     * La portée maximale d'un choix, bonus de portée compris, sous la forme que
+     * lit {@link DisplayCard.getNumberForBubbleCardSvg}. Le bonus est accolé en
+     * fin d'expression, par l'opérateur de plus faible priorité : la portée de
+     * base n'a donc pas besoin d'être parenthésée, et le repli symbolique d'une
+     * portée à variable fond le bonus dans sa constante (`3+XXX` → « 5+X »).
+     *
+     * @param {string|number} maxReach - La portée maximale brute du choix.
+     * @param {number}        bonus    - Le bonus de portée (non nul).
+     *
+     * @returns {string} L'expression de la portée maximale effective.
+     */
+    static #withRangeBonus(maxReach, bonus) {
+        return `${maxReach || 0} ${bonus < 0 ? "-" : "+"} ${Math.abs(bonus)}`;
+    }
+
+    /**
      * Construit les données de bulle communes à toutes les vues d'une carte (main,
      * dialogue « Jouer la carte », voile plein écran) : coûts, portées, réactivité,
      * rejouabilité (« P » passif, « A » automatique, « E » éphémère, ou le nombre de charges),
@@ -511,10 +553,15 @@ export default class DisplayCard {
      * (`*Mod`) signalant qu'un coût/portée dépend d'une caractéristique (@str, @int…).
      * Le voile plein écran ignore simplement les `*Mod` qu'il n'affiche pas.
      *
+     * La portée maximale est celle que le moteur appliquera : le bonus de portée
+     * de l'acteur y est déjà compté (`reachBonus`), et la bulle le dit par sa
+     * couleur — verte quand il l'allonge, rouge quand il la réduit.
+     *
      * @param {object}  [choice={}] - Le choix (contenu) de la carte.
      * @param {Card}    [card=null] - La carte (pour `maxSameCard`/`class`).
-     * @param {?object} [actor]     - L'acteur qui tient la carte, pour la bulle de toucher ;
-     *        le personnage de l'utilisateur par défaut, comme les descriptions.
+     * @param {?object} [actor]     - L'acteur qui tient la carte, pour la bulle de toucher
+     *        et le bonus de portée ; le personnage de l'utilisateur par défaut, comme
+     *        les descriptions.
      *
      * @returns {object} Les données de bulle communes.
      */
@@ -523,7 +570,13 @@ export default class DisplayCard {
         const mana = DisplayCard.getNumberForBubbleCardSvg(choice.mana);
         const zeal = DisplayCard.getNumberForBubbleCardSvg(choice.zeal);
         const minReach = DisplayCard.getNumberForBubbleCardSvg(choice.minReach);
-        const maxReach = DisplayCard.getNumberForBubbleCardSvg(choice.maxReach);
+        const baseMaxReach = DisplayCard.getNumberForBubbleCardSvg(choice.maxReach);
+        // Une portée illimitée n'a rien à gagner ni à perdre au bonus de portée :
+        // il y vaut 0, pour que la bulle ne se colore pas d'un changement qui n'existe pas.
+        const reachBonus = baseMaxReach === "∞" ? 0 : DisplayCard.#rangeBonus(choice, actor);
+        const maxReach = reachBonus
+            ? DisplayCard.getNumberForBubbleCardSvg(DisplayCard.#withRangeBonus(choice.maxReach, reachBonus))
+            : baseMaxReach;
         const replayable = choice?.replayable === CardFqSystem.REPLAYABLE_PASSIVE ? "P"
             : CardFqSystem.isAutoChoice(choice) ? "A"
                 : CardFqSystem.isEphemeralChoice(choice) ? "E"
@@ -548,10 +601,13 @@ export default class DisplayCard {
             manaMod,
             zealMod,
             reachMod,
+            reachBonus,
             replayableMod,
             // Couleur du texte des bulles : vert quand un bonus de caractéristique
-            // s'applique, noir sinon (cf. `card-svg.hbs`).
-            reachFill: reachMod ? "green" : "black",
+            // s'applique, noir sinon (cf. `card-svg.hbs`). La portée suit aussi le
+            // bonus de portée de l'acteur, dont le malus l'emporte sur tout le
+            // reste : une portée réduite ne doit jamais se lire comme un avantage.
+            reachFill: reachBonus < 0 ? REACH_MALUS_FILL : (reachMod || reachBonus > 0) ? "green" : "black",
             actionFill: actionMod ? "green" : "black",
             manaFill: manaMod ? "green" : "black",
             zealFill: zealMod ? "green" : "black",

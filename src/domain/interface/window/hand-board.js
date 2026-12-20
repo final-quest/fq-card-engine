@@ -20,6 +20,26 @@ const REVEAL_FLIP_CLASS = "fq-draw-reveal-flipper";
 const REVEAL_BACK_CLASS = "fq-draw-reveal-back";
 
 /**
+ * Les hooks par lesquels un effet actif change ce qu'un acteur vaut : sa pose,
+ * sa modification (dont sa désactivation) et sa fin.
+ * @type {ReadonlyArray<string>}
+ */
+const ACTOR_EFFECT_HOOKS = Object.freeze(["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]);
+
+/**
+ * L'acteur qu'un effet actif modifie : son parent direct, ou celui de l'objet
+ * qui le porte quand l'effet vient d'un objet de l'acteur.
+ *
+ * @param {object} [effect] - L'effet actif.
+ *
+ * @returns {object|undefined} L'acteur, ou undefined si l'effet n'en touche aucun.
+ */
+function effectActor(effect) {
+    const parent = effect?.parent;
+    return parent?.documentName === "Actor" ? parent : parent?.parent;
+}
+
+/**
  * Représente une barre de main affichée à l'écran (le module peut en gérer
  * plusieurs). Une barre est liée à un ACTEUR (`currentActor`) et, par lui, au
  * jeu de cartes de sa main (`currentCards`) : jouer une carte de cette barre
@@ -206,9 +226,22 @@ export default class HandBoard {
         // seule fois par REACTIVE_READY_HOOKS. Débouncé car renderCards
         // reconstruit tout le DOM de la main et targetToken se déclenche une
         // fois par token (dé)ciblé.
-        this._refreshReactiveGlow = foundry.utils.debounce(() => t.update(), 150);
+        this._debouncedUpdate = foundry.utils.debounce(() => t.update(), 150);
         for (const hook of REACTIVE_READY_HOOKS) {
-            this._hookIds[hook] = Hooks.on(hook, () => t._refreshReactiveGlow());
+            this._hookIds[hook] = Hooks.on(hook, () => t._debouncedUpdate());
+        }
+
+        // Les bulles d'une carte se lisent sur l'acteur de la barre — la portée
+        // compte son bonus de portée, un coût ses caractéristiques — et ces
+        // valeurs lui viennent d'effets actifs, dont la pose ou la fin ne
+        // déclenche aucun `updateActor`. Même débounce que le glow : un seul jeu
+        // de carte peut poser plusieurs effets d'affilée.
+        for (const hook of ACTOR_EFFECT_HOOKS) {
+            this._hookIds[hook] = Hooks.on(hook, function (effect) {
+                if (t.currentActor && effectActor(effect)?.id === t.currentActor.id) {
+                    t._debouncedUpdate();
+                }
+            });
         }
         //auto register to listen for updates
         FqCardEngineModule.handBarList.push(this);
@@ -230,7 +263,10 @@ export default class HandBoard {
         const faceIndex = forceFace && c.face == null ? 0 : c.face;
         const cardContent = c.system.fq?.choices?.length ? c.system.fq?.choices[0] : {};
         return {
-            ...DisplayCard.buildBaseCardRenderData(c, faceIndex),
+            // Bulles et description se lisent sur l'ACTEUR DE CETTE BARRE, pas sur
+            // celui de la barre active : deux mains affichées de front n'ont ni le
+            // même bonus de portée ni les mêmes caractéristiques.
+            ...ActorContext.runAsSync(this.currentActor, () => DisplayCard.buildBaseCardRenderData(c, faceIndex)),
             hasBeenPlayed: cardContent?.hasBeenPlayed,
             isPlayedThisRound: CardFqSystem.isPlayedThisRound(cardContent),
             isGenerated: Date.now() - (c.flags?.[FqCardEngineModule.moduleName]?.generatedAt ?? 0) < GENERATED_GLOW_DURATION_MS,
