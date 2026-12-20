@@ -706,9 +706,9 @@
     color: rgba(var(--fq-danger-d-rgb), 0.9);
 }
 
-/* Infobulle de distance suivant le curseur pendant le ciblage : posée sur
-   `document.body`, donc au-dessus du canvas comme la barre de ciblage, et
-   traversante pour ne jamais voler un clic de ciblage. */
+/* Infobulle de distance suivant le curseur, pendant le ciblage comme au survol
+   d'un token en combat : posée sur `document.body`, donc au-dessus du canvas
+   comme la barre de ciblage, et traversante pour ne jamais voler un clic. */
 .fq-play-distance-tooltip {
     display: none;
     position: fixed;

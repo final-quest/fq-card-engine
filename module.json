@@ -40,6 +40,7 @@
     "src/hook/prepared-card.hook.js",
     "src/hook/trading-cards.hook.js",
     "src/hook/render-token.hook.js",
+    "src/hook/hover-token.hook.js",
     "src/hook/item.hook.js"
   ],
   "styles": [
