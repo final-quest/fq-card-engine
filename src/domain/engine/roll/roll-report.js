@@ -232,19 +232,29 @@ export default class RollReport {
     }
 
     /**
-     * Enregistre le jet d'une formule d'effets de la carte.
+     * Enregistre le jet d'une formule d'effets de la carte, ou un jet annexe
+     * demandé par son script (voir `SideRoll`).
      *
-     * @param {object}   data         - Le jet supplémentaire.
-     * @param {string}   data.title   - Le titre de la formule d'effets.
-     * @param {string}   data.formula - La formule jetée.
-     * @param {object[]} data.dice    - Le détail des dés (vide pour une formule purement numérique).
-     * @param {number}   data.total   - Le total obtenu.
-     * @param {boolean}  data.hit     - True si le total déclenche un effet.
+     * @param {object}   data           - Le jet supplémentaire.
+     * @param {string}   data.title     - Le titre de la formule d'effets.
+     * @param {string}   data.formula   - La formule jetée.
+     * @param {object[]} data.dice      - Le détail des dés (vide pour une formule purement numérique).
+     * @param {number}   data.total     - Le total obtenu.
+     * @param {?boolean} data.hit       - True si le total déclenche un effet ; null pour
+     *        un jet annexe sans verdict.
+     * @param {?string}  [data.outcome] - Ce que le jet a produit, déjà localisé : il
+     *        remplace le verdict « réussite / échec » à l'affichage.
+     * @param {boolean}  [data.side]    - True pour un jet annexe de script : il se
+     *        présente sous son seul titre, sans « jet spécial pour appliquer ».
      *
      * @returns {void}
      */
-    addExtraRoll({title, formula, dice, total, hit}) {
-        this.extraRolls.push({title, formula, dice, total, hit});
+    addExtraRoll({title, formula, dice, total, hit, outcome = null, side = false}) {
+        this.extraRolls.push({
+            title, formula, dice, total, hit,
+            ...(outcome ? {outcome} : {}),
+            ...(side ? {side} : {})
+        });
     }
 
     /**

@@ -163,11 +163,15 @@ export default class ResultChatLog {
         report.extraRolls.forEach(extra => {
             lines.push(ResultChatLog.#rollLine({
                 modifier: "other",
-                label: game.i18n.format("FQCARDENGINE.CardMsgApplyEffectsFormulas",
+                // Un jet annexe de script se présente sous son seul titre ; son
+                // issue, s'il en dit une, remplace le verdict, et sans verdict
+                // (`hit` null) la ligne n'en porte aucun.
+                label: extra.side ? extra.title : game.i18n.format("FQCARDENGINE.CardMsgApplyEffectsFormulas",
                     {applyEffectsFormulasTitle: extra.title}),
                 detail: ResultChatLog.#diceDetail(extra),
                 total: extra.total,
-                outcome: extra.hit
+                outcome: extra.hit ?? (extra.outcome ? true : undefined),
+                outcomeText: extra.outcome ?? null
             }));
         });
 
@@ -187,10 +191,11 @@ export default class ResultChatLog {
      * @param {{hit: string, miss: string}} [line.outcomeKeys] - Les clés du verdict, quand
      *        « réussite / échec » ne dit pas juste ce que le jet a produit.
      * @param {string}   [line.tooltip] - Ce qui a décidé du jet, en infobulle de la ligne.
+     * @param {?string}  [line.outcomeText] - Le verdict déjà rédigé, à la place de celui des clés.
      *
      * @returns {string} La ligne HTML.
      */
-    static #rollLine({modifier, label, detail, total, outcome, outcomeKeys, tooltip = ""}) {
+    static #rollLine({modifier, label, detail, total, outcome, outcomeKeys, tooltip = "", outcomeText = null}) {
         let verdict = "";
         if (outcome !== undefined) {
             const keys = outcomeKeys ?? {
@@ -198,7 +203,7 @@ export default class ResultChatLog {
                 miss: "FQCARDENGINE.RollOutcomeFail"
             };
             verdict = `<span class="fq-roll-outcome fq-roll-outcome--${outcome ? "hit" : "miss"}">`
-                + game.i18n.localize(outcome ? keys.hit : keys.miss)
+                + (outcomeText ? escapeHtml(outcomeText) : game.i18n.localize(outcome ? keys.hit : keys.miss))
                 + `</span>`;
         }
         const hint = tooltip ? ` data-tooltip="${escapeHtml(tooltip)}"` : "";

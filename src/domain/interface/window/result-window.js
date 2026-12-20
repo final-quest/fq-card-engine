@@ -545,9 +545,13 @@ export default class ResultWindow {
         if (!out) {
             return;
         }
-        out.textContent = game.i18n.localize(extra.hit
+        // Un jet annexe sans verdict (`hit` null) ne dit ni réussite ni échec.
+        if (extra.outcome === undefined && (extra.hit === null || extra.hit === undefined)) {
+            return;
+        }
+        out.textContent = extra.outcome ?? game.i18n.localize(extra.hit
             ? "FQCARDENGINE.RollOutcomeSuccess" : "FQCARDENGINE.RollOutcomeFail");
-        out.classList.add("is-on", extra.hit ? "is-hit" : "is-miss");
+        out.classList.add("is-on", extra.hit === false ? "is-miss" : "is-hit");
     }
 
     /**

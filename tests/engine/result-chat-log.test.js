@@ -74,6 +74,32 @@ describe("ResultChatLog", () => {
             expect(ChatMessage.create.mock.calls[0][0].rolls).toBeUndefined();
         });
 
+        it("un jet annexe de script porte son titre et son issue, pas « réussite / échec »", () => {
+            const report = new RollReport();
+            report.addExtraRoll({
+                title: "Magie Des Arcanes", formula: "1d6", dice: [{sides: 6, value: 6}],
+                total: 6, hit: true, outcome: "+1 zèle et copie en main", side: true
+            });
+
+            ResultChatLog.publish(ACTOR, report);
+
+            expect(lastContent()).toContain("<span class=\"fq-roll-label\">Magie Des Arcanes</span>");
+            expect(lastContent()).toContain("+1 zèle et copie en main</span>");
+            expect(lastContent()).not.toContain("FQCARDENGINE.RollOutcomeSuccess");
+        });
+
+        it("un jet annexe sans verdict n'en porte aucun", () => {
+            const report = new RollReport();
+            report.addExtraRoll({
+                title: "Sursaut vital", formula: "1d12", dice: [{sides: 12, value: 7}], total: 7, hit: null, side: true
+            });
+
+            ResultChatLog.publish(ACTOR, report);
+
+            expect(lastContent()).toContain("<span class=\"fq-roll-label\">Sursaut vital</span>");
+            expect(lastContent()).not.toContain("fq-roll-outcome");
+        });
+
         it("publie un rapport qui n'a que des messages de carte", () => {
             const report = new RollReport();
             report.addMessages(["Pioche une carte."]);

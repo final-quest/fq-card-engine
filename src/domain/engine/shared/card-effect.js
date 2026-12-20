@@ -1,6 +1,7 @@
 import ResourceHandler from "./resource-handler.js";
 import Damage from "../roll/damage.js";
 import RollReport from "../roll/roll-report.js";
+import SideRoll from "../roll/side-roll.js";
 import ResultChatLog from "../roll/result-chat-log.js";
 import {presentResult} from "../roll/result-presenter.js";
 import RollService from "../roll/roll-service.js";
@@ -83,6 +84,10 @@ export default class CardEffect {
                     console.error(e);
                 }
             }
+            // Les jets annexes que le script a demandés (il ne peut pas jeter un dé
+            // lui-même) : jetés ici, avant tout ce que leur issue peut décider —
+            // dégâts, sélection de cartes, messages.
+            await SideRoll.settle(cardContent, report);
             if (cardContent.damage) {
                 resultArray.push(...await Damage.buildDamageDiceLauncher(Constants.actorCurrent, cardContent, report));
             }

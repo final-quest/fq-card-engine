@@ -7,6 +7,7 @@ import Fx from "../../src/domain/engine/shared/fx.js";
 import ResourceHandler from "../../src/domain/engine/shared/resource-handler.js";
 import Damage from "../../src/domain/engine/roll/damage.js";
 import RollReport from "../../src/domain/engine/roll/roll-report.js";
+import SideRoll from "../../src/domain/engine/roll/side-roll.js";
 import ResultChatLog from "../../src/domain/engine/roll/result-chat-log.js";
 import {registerResultPresenter} from "../../src/domain/engine/roll/result-presenter.js";
 import Geometry from "../../src/domain/engine/shared/geometry.js";
@@ -705,6 +706,29 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             expect(globalThis.__evalProbe).toBe(42);
 
             delete globalThis.__evalProbe;
+        });
+
+        it("executeEval + jet annexe : le dé est jeté avant la sélection de cartes et inscrit au rapport", async () => {
+            const savedModule = globalThis.FqCardEngineModule;
+            globalThis.FqCardEngineModule = {...savedModule, rolls: {side: SideRoll.request}};
+            const selection = vi.spyOn(CardSelection, "playCardSelection").mockResolvedValue(null);
+            // Le script ne voit le total qu'au rappel : c'est là qu'il décide de la copie.
+            const cardContent = makeChoice({
+                executeEval: "FqCardEngineModule.rolls.side(cardContent, {title: \"Magie\", formula: \"1d6\"}, roll => {"
+                    + " cardContent.chooseCardsList = \"fq-card-engine.decks-pattern-fq8.Deck.Carte\";"
+                    + " cardContent.chooseCardsCount = \"1\"; return \"Copie\"; });"
+            });
+
+            await CardEffect.applyCardEffect(cardContent, makeCard(), {});
+
+            expect(selection).toHaveBeenCalledTimes(1);
+            expect(cardContent).not.toHaveProperty("sideRolls");
+            expect(ResultChatLog.publish).toHaveBeenCalledWith(game.user.character, expect.objectContaining({
+                extraRolls: [expect.objectContaining({title: "Magie", formula: "1d6", total: 10, outcome: "Copie"})]
+            }));
+
+            selection.mockRestore();
+            globalThis.FqCardEngineModule = savedModule;
         });
 
         it("executeEval qui lève : logue console.error et le jeu de la carte continue", async () => {

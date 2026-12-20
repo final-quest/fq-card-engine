@@ -583,6 +583,31 @@ describe("ResultWindow", () => {
             expect(windowEl().querySelector("[data-die=\"0\"]").className).not.toMatch(/fq-result-die--d\d/);
         });
 
+        it("un jet annexe affiche son issue à la place de « réussite / échec »", async () => {
+            const report = new RollReport();
+            report.addExtraRoll({
+                title: "Magie Des Arcanes", formula: "1d6", dice: [{sides: 6, value: 2}],
+                total: 2, hit: true, outcome: "+1 zèle"
+            });
+
+            await ResultWindow.present(report);
+
+            expect(windowEl().querySelector("[data-extra-out=\"0\"]").textContent).toBe("+1 zèle");
+        });
+
+        it("un jet annexe sans verdict n'affiche ni réussite ni échec", async () => {
+            const report = new RollReport();
+            report.addExtraRoll({
+                title: "Sursaut vital", formula: "1d12", dice: [{sides: 12, value: 7}], total: 7, hit: null, side: true
+            });
+
+            await ResultWindow.present(report);
+
+            const out = windowEl().querySelector("[data-extra-out=\"0\"]");
+            expect(out.textContent).toBe("");
+            expect(out.classList.contains("is-on")).toBe(false);
+        });
+
         it("ne taille le dé d'une formule d'effets que si elle n'en a jeté qu'un", async () => {
             const report = new RollReport();
             report.addExtraRoll({title: "Un dé", formula: "1d12", dice: [{sides: 12, value: 9}], total: 9, hit: true});

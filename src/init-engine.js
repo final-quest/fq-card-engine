@@ -11,6 +11,7 @@ import CardCondition from "./domain/engine/shared/card-condition.js";
 import CardEncyclopediaWindow from "./domain/interface/window/card-encyclopedia-window.js";
 import SpellbookWindow from "./domain/interface/window/spellbook-window.js";
 import ZoneWall from "./domain/engine/shared/zone-wall.js";
+import SideRoll from "./domain/engine/roll/side-roll.js";
 import {socket} from "./hook/integration/socketlib.hook.js";
 import {
     fqClassIds,
@@ -46,6 +47,16 @@ window.FqCardEngineModule = {
      */
     walls: {
         fromZone: (cardContent, style) => ZoneWall.requestFromZone(socket, cardContent, style)
+    },
+    /**
+     * Jets annexes des scripts de carte, qui ne peuvent pas jeter un dé eux-mêmes :
+     * `FqCardEngineModule.rolls.side(cardContent, {title, formula}, total => issue)`
+     * fait jeter le dé par le moteur juste après le script, l'inscrit à la fenêtre
+     * de résultat et au chat, puis rend le total au rappel. L'issue renvoyée (clé
+     * i18n) s'affiche à la place de « réussite / échec ».
+     */
+    rolls: {
+        side: (cardContent, options, onResult) => SideRoll.request(cardContent, options, onResult)
     },
     handBarList: new Array(),
 
