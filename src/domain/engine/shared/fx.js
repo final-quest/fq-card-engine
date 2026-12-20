@@ -2,6 +2,7 @@ import TargetingPredicates from "./targeting-predicates.js";
 import {socket} from "../../../hook/integration/socketlib.hook.js";
 import {visualEffectData} from "../../system/fx/visualEffectData.js";
 import PackUtils from "../../../core/utils/pack.utils.js";
+import ObjectUtils from "../../../core/utils/object.utils.js";
 
 /**
  * Utilitaires d'effets audiovisuels lors du jeu des cartes, s'appuyant sur le
@@ -34,6 +35,22 @@ export default class Fx {
 
     /** Pas (ms) entre deux images du fondu d'un battement. */
     static BLINK_FRAME_DURATION = 25;
+
+    /** Volume du son d'une carte. */
+    static CARD_VOLUME = 0.5;
+
+    /**
+     * L'habillage d'un tic — dégâts ou soins par tour — est plus discret que
+     * celui d'une carte, parce qu'il revient à chaque tour : son plus bas,
+     * visuel à l'échelle du jeton qui le porte, clignotement court.
+     */
+    static TICK_VOLUME = 0.3;
+
+    /** Taille du visuel d'un tic, en multiple de celle du jeton. */
+    static TICK_SCALE = 1.5;
+
+    /** Nombre de battements du clignotement d'un tic de dégâts. */
+    static TICK_BLINKS = 3;
 
     /**
      * True si la bibliothèque JB2A est installée et active dans le monde.
@@ -184,6 +201,80 @@ export default class Fx {
                 Fx._playAudioOnly(soundPath);
             }, 200);
         }
+    }
+
+    /**
+     * Restitution audiovisuelle d'un TIC — dégâts ou soins par tour : ce que
+     * le porteur vient de perdre ou de regagner au début de son tour, sans
+     * que personne n'ait joué de carte. Un visuel sur son jeton, le son de
+     * l'élément, et un clignotement quand il encaisse.
+     *
+     * Jouée par le client qui applique le tic et vue de tous : Sequencer et le
+     * son se diffusent d'eux-mêmes, le clignotement passe par socketlib. Le
+     * visuel demande que ce client AFFICHE la scène du jeton — Sequencer
+     * rattache un effet à la scène que regarde celui qui le lance ; le son et
+     * le clignotement, eux, partent toujours.
+     *
+     * Un jeton CACHÉ aux joueurs n'a aucun habillage : une animation à sa place
+     * ou un son sans source visible trahiraient sa présence.
+     *
+     * Ne lève jamais : un tic n'attend pas son habillage, et une animation qui
+     * échoue ne doit pas interrompre le changement de tour.
+     *
+     * @param {?object} token     - Le jeton du porteur (document ou placeable).
+     * @param {object}  [options] - Les options.
+     * @param {?string} [options.element] - L'élément dominant des dégâts ; aucun ou inconnu : habillage par défaut.
+     * @param {boolean} [options.heal]    - True pour un soin par tour.
+     *
+     * @returns {Promise<void>}
+     */
+    static async playTick(token, {element = null, heal = false} = {}) {
+        try {
+            if ((token?.document ?? token)?.hidden) {
+                return;
+            }
+            const kind = Fx.#tickKind(element);
+            const file = Fx._availableFile(heal ? visualEffectData.generics.other.heal : Fx.tickEffectFile(kind));
+            const placeable = token?.document ? token : token?.object;
+            if (file && placeable && game.modules.get("sequencer")?.active) {
+                new Sequence().effect().file(file).atLocation(placeable).scaleToObject(Fx.TICK_SCALE).play();
+            }
+            if (!heal) {
+                Fx.broadcastBlink(token, 100, Fx.TICK_BLINKS);
+            }
+            const sound = await ObjectUtils.getRandomFileFromFolder(Fx.SOUND_PATH + (heal ? "heal" : kind));
+            if (sound) {
+                Fx._playAudioOnly(sound, Fx.TICK_VOLUME);
+            }
+        } catch (error) {
+            console.error(error);
+        }
+    }
+
+    /**
+     * Le visuel du tic d'un élément : le sien s'il en a un, sinon l'impact de
+     * mêlée de cet élément (voir `visualEffectData.generics.tick`).
+     *
+     * @param {string} element - L'élément, ou « default ».
+     *
+     * @returns {string} Le chemin du fichier vidéo.
+     */
+    static tickEffectFile(element) {
+        return visualEffectData.generics.tick[element] ?? visualEffectData.generics.melee[element];
+    }
+
+    /**
+     * L'élément sous lequel un tic est habillé : le sien quand le moteur lui
+     * connaît un visuel et un dossier de sons, « default » sinon — un type de
+     * dégâts inconnu ne doit pas faire chercher un dossier qui n'existe pas.
+     *
+     * @param {?string} element - L'élément dominant du tic.
+     *
+     * @returns {string} L'élément retenu.
+     */
+    static #tickKind(element) {
+        return typeof element === "string" && Object.hasOwn(visualEffectData.generics.melee, element)
+            ? element : "default";
     }
 
     /**
@@ -591,13 +682,14 @@ export default class Fx {
      * Joue un fichier audio seul (sans effet visuel), diffusé à tous les clients.
      *
      * @param {string} soundPath - Le chemin du fichier audio à jouer.
+     * @param {number} [volume]  - Son volume ; à défaut, celui d'une carte.
      *
      * @returns {void}
      */
-    static _playAudioOnly(soundPath) {
+    static _playAudioOnly(soundPath, volume = Fx.CARD_VOLUME) {
         foundry.audio.AudioHelper.play({
             src: soundPath,
-            volume: 0.5,
+            volume,
             autoplay: true,
             loop: false
         }, true);

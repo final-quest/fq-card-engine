@@ -3,6 +3,7 @@ import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import Fx from "../../src/domain/engine/shared/fx.js";
 import {visualEffectData} from "../../src/domain/system/fx/visualEffectData.js";
 import PackUtils from "../../src/core/utils/pack.utils.js";
+import ObjectUtils from "../../src/core/utils/object.utils.js";
 
 vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
     default: {},
@@ -22,7 +23,8 @@ function makeChainableSequence() {
     const chainable = {};
     const chainMethods = [
         "effect", "file", "atLocation", "size", "stretchTo", "waitUntilFinished",
-        "animation", "on", "fadeIn", "opacity", "duration", "sound", "rotate", "thenDo", "wait"
+        "animation", "on", "fadeIn", "opacity", "duration", "sound", "rotate", "thenDo", "wait",
+        "scaleToObject"
     ];
     chainMethods.forEach(method => {
         chainable[method] = vi.fn(() => chainable);
@@ -428,6 +430,147 @@ describe("Fx", () => {
                 expect.objectContaining({src: "modules/fq-card-engine/sounds/beep.mp3"}),
                 true
             );
+        });
+    });
+
+    describe("habillage d'un tic (playTick)", () => {
+        const SOUND = "modules/fq-card-engine/sounds/poison/2.mp3";
+        const TOKEN_UUID = "Scene.s.Token.t";
+        let pickSound;
+        let placeable;
+        let token;
+
+        beforeEach(() => {
+            game.modules.set("sequencer", {active: true});
+            globalThis.Sequence = vi.fn().mockImplementation(function () {
+                return makeChainableSequence();
+            });
+            pickSound = vi.spyOn(ObjectUtils, "getRandomFileFromFolder").mockResolvedValue(SOUND);
+            token = {uuid: TOKEN_UUID, hidden: false};
+            placeable = {document: token};
+            token.object = placeable;
+        });
+
+        afterEach(() => {
+            pickSound.mockRestore();
+        });
+
+        /**
+         * La première séquence que le tic a construite.
+         *
+         * @returns {object|undefined} Le stub de séquence, s'il y en a un.
+         */
+        function sequence() {
+            return globalThis.Sequence.mock.results[0]?.value;
+        }
+
+        it("dégâts : l'impact de l'élément sur le jeton, à son échelle, son plus bas et clignotement court", async () => {
+            await Fx.playTick(token, {element: "poison"});
+
+            expect(sequence().file).toHaveBeenCalledWith(visualEffectData.generics.melee.poison);
+            expect(sequence().atLocation).toHaveBeenCalledWith(placeable);
+            expect(sequence().scaleToObject).toHaveBeenCalledWith(Fx.TICK_SCALE);
+            expect(sequence().play).toHaveBeenCalledTimes(1);
+            expect(socket.executeForEveryone).toHaveBeenCalledWith("blinkToken", TOKEN_UUID, 100, Fx.TICK_BLINKS);
+            expect(pickSound).toHaveBeenCalledWith("modules/fq-card-engine/sounds/poison");
+            expect(foundry.audio.AudioHelper.play)
+                .toHaveBeenCalledWith(expect.objectContaining({src: SOUND, volume: Fx.TICK_VOLUME}), true);
+        });
+
+        it("un élément physique saigne au lieu de montrer une arme", async () => {
+            await Fx.playTick(token, {element: "slashing"});
+
+            expect(sequence().file).toHaveBeenCalledWith(visualEffectData.generics.tick.slashing);
+            expect(sequence().file).not.toHaveBeenCalledWith(visualEffectData.generics.melee.slashing);
+            expect(pickSound).toHaveBeenCalledWith("modules/fq-card-engine/sounds/slashing");
+        });
+
+        it("sans élément, ou d'un élément inconnu du moteur : l'habillage par défaut", async () => {
+            await Fx.playTick(token, {element: null});
+            await Fx.playTick(token, {element: "toString"});
+
+            const files = globalThis.Sequence.mock.results.map(result => result.value.file.mock.calls[0][0]);
+            expect(files).toEqual([visualEffectData.generics.melee.default, visualEffectData.generics.melee.default]);
+            expect(pickSound.mock.calls).toEqual([
+                ["modules/fq-card-engine/sounds/default"],
+                ["modules/fq-card-engine/sounds/default"]
+            ]);
+        });
+
+        it("soin : le visuel et le son de soin, sans clignotement", async () => {
+            await Fx.playTick(token, {element: "fire", heal: true});
+
+            expect(sequence().file).toHaveBeenCalledWith(visualEffectData.generics.other.heal);
+            expect(pickSound).toHaveBeenCalledWith("modules/fq-card-engine/sounds/heal");
+            expect(socket.executeForEveryone).not.toHaveBeenCalled();
+        });
+
+        it("accepte aussi le jeton du canvas", async () => {
+            await Fx.playTick(placeable, {element: "fire"});
+
+            expect(sequence().atLocation).toHaveBeenCalledWith(placeable);
+            expect(socket.executeForEveryone).toHaveBeenCalledWith("blinkToken", TOKEN_UUID, 100, Fx.TICK_BLINKS);
+        });
+
+        it("jeton d'une scène que ce client n'affiche pas : pas de visuel, le son et le clignotement partent", async () => {
+            token.object = null;
+
+            await Fx.playTick(token, {element: "fire"});
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(socket.executeForEveryone).toHaveBeenCalledWith("blinkToken", TOKEN_UUID, 100, Fx.TICK_BLINKS);
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(1);
+        });
+
+        it("sans Sequencer ou sans JB2A : pas de visuel, le son reste", async () => {
+            game.modules.delete("sequencer");
+            await Fx.playTick(token, {element: "fire"});
+
+            game.modules.set("sequencer", {active: true});
+            game.modules.delete("JB2A_DnD5e");
+            await Fx.playTick(token, {element: "fire"});
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(2);
+        });
+
+        it("un jeton caché aux joueurs n'a aucun habillage : rien ne trahit sa place", async () => {
+            token.hidden = true;
+
+            await Fx.playTick(token, {element: "fire"});
+            await Fx.playTick(placeable, {element: "fire"});
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(socket.executeForEveryone).not.toHaveBeenCalled();
+            expect(pickSound).not.toHaveBeenCalled();
+            expect(foundry.audio.AudioHelper.play).not.toHaveBeenCalled();
+        });
+
+        it("sans jeton : seul le son est joué", async () => {
+            await expect(Fx.playTick(null, {element: "fire"})).resolves.toBeUndefined();
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(1);
+        });
+
+        it("dossier de sons vide : aucun son, sans erreur", async () => {
+            pickSound.mockResolvedValue(null);
+
+            await Fx.playTick(token, {element: "fire"});
+
+            expect(foundry.audio.AudioHelper.play).not.toHaveBeenCalled();
+        });
+
+        it("ne lève jamais : une animation qui échoue n'interrompt pas le tour", async () => {
+            const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+            globalThis.Sequence = vi.fn(() => {
+                throw new Error("Sequencer en panne");
+            });
+
+            await expect(Fx.playTick(token, {element: "fire"})).resolves.toBeUndefined();
+
+            expect(logged).toHaveBeenCalled();
+            logged.mockRestore();
         });
     });
 

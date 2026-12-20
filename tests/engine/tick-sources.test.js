@@ -149,4 +149,47 @@ describe("TickSources", () => {
     it("les options disent qu'il s'agit d'un tic même sans part connue", () => {
         expect(TickSources.updateOptions(bearer([]))).toEqual({[SCOPE]: {tick: []}});
     });
+
+    describe("élément dominant", () => {
+        it("l'élément qui pèse le plus l'emporte, quel que soit l'ordre des effets", () => {
+            stubFormulas({"2[fire]": {min: 2, max: 2}, "1[poison]": {min: 1, max: 1}});
+            const burn = tick("+2[fire]", "elem");
+            const poison = () => tick("+1[poison]", "witch");
+
+            expect(TickSources.leadingElement(bearer([burn, poison(), poison(), poison()]))).toBe("poison");
+            expect(TickSources.leadingElement(bearer([poison(), poison(), poison(), burn]))).toBe("poison");
+        });
+
+        it("à poids égal, le premier effet posé l'emporte", () => {
+            stubFormulas({"2[fire]": {min: 2, max: 2}, "2[acid]": {min: 2, max: 2}});
+
+            expect(TickSources.leadingElement(bearer([tick("+2[acid]"), tick("+2[fire]")]))).toBe("acid");
+        });
+
+        it("un soin ne pèse pas dans l'élément des dégâts", () => {
+            stubFormulas({"1[fire]": {min: 1, max: 1}});
+
+            expect(TickSources.leadingElement(bearer([tick("-9", "mage"), tick("+1[fire]", "elem")]))).toBe("fire");
+        });
+
+        it("des dégâts sans élément, s'ils dominent, laissent le tic sans élément", () => {
+            stubFormulas({"1[fire]": {min: 1, max: 1}});
+
+            expect(TickSources.leadingElement(bearer([tick("+5", "witch"), tick("+1[fire]", "elem")]))).toBeNull();
+        });
+
+        it("un morceau à plusieurs éléments compte pour le premier", () => {
+            stubFormulas({"1[cold]+1[fire]": {min: 2, max: 2}});
+
+            expect(TickSources.leadingElement(bearer([tick("+1[cold]+1[fire]", "elem")]))).toBe("cold");
+        });
+
+        it("sans effet qui explique sa formule, le porteur donne son premier élément", () => {
+            const carrier = {...bearer([]), system: {fq: {bonus: {dot: "+2[cold]+1[fire]"}}}};
+
+            expect(TickSources.leadingElement(carrier)).toBe("cold");
+            expect(TickSources.leadingElement(bearer([]))).toBeNull();
+            expect(TickSources.leadingElement(null)).toBeNull();
+        });
+    });
 });

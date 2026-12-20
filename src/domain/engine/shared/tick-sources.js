@@ -1,4 +1,5 @@
 import {TICK_KEY} from "./effect-expiry.js";
+import DamageTraits from "../roll/damage-traits.js";
 
 /**
  * Qui a posé les dégâts et soins par tour d'un acteur, et pour quelle part.
@@ -21,6 +22,9 @@ import {TICK_KEY} from "./effect-expiry.js";
  * ({@link TickSources.updateOptions}), que Foundry porte jusqu'à chaque client :
  * un module qui mesure les combats y lit à qui revient ce tic, au lieu de le
  * mettre au compte de celui dont c'est le tour.
+ *
+ * La même lecture dit de quel ÉLÉMENT le tic est d'abord fait
+ * ({@link TickSources.leadingElement}), pour son habillage.
  *
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
@@ -45,8 +49,57 @@ export default class TickSources {
      *          poids de chaque lanceur, en dégâts et en soins.
      */
     static of(actor) {
-        const data = actor?.getRollData?.() ?? {};
         const parts = new Map();
+        for (const {casterId, amount} of TickSources.#piecesOf(actor)) {
+            const part = parts.get(casterId) ?? {casterId, damage: 0, healing: 0};
+            if (amount > 0) {
+                part.damage += amount;
+            } else {
+                part.healing -= amount;
+            }
+            parts.set(casterId, part);
+        }
+        return [...parts.values()];
+    }
+
+    /**
+     * L'élément qui pèse le plus dans les DÉGÂTS du tic d'un acteur : celui que
+     * son habillage montre (`Fx.playTick`). Un porteur brûlé puis six fois
+     * empoisonné souffre d'abord du poison, quel que soit l'ordre des effets.
+     *
+     * Un morceau compte pour son premier élément ; sans élément, il pèse pour
+     * « aucun », et s'il domine le tic n'a pas d'élément. Faute d'effet qui
+     * explique la formule du porteur, c'est son premier élément qui est rendu.
+     *
+     * @param {?object} actor - L'acteur dont le tour commence.
+     *
+     * @returns {?string} L'élément dominant, ou null.
+     */
+    static leadingElement(actor) {
+        const weights = new Map();
+        for (const {amount, element} of TickSources.#piecesOf(actor)) {
+            if (amount > 0) {
+                weights.set(element, (weights.get(element) ?? 0) + amount);
+            }
+        }
+        if (!weights.size) {
+            return DamageTraits.elementsOf(actor?.system?.fq?.bonus?.dot)[0] ?? null;
+        }
+        return [...weights].reduce((lead, entry) => (entry[1] > lead[1] ? entry : lead))[0];
+    }
+
+    /**
+     * Les morceaux du tic d'un acteur, un par changement de dégâts par tour de
+     * ses effets actifs : qui l'a posé, ce qu'il pèse, et son élément.
+     *
+     * @param {?object} actor - L'acteur dont le tour commence.
+     *
+     * @returns {Array<{casterId: ?string, amount: number, element: ?string}>} Les
+     *          morceaux qui pèsent quelque chose, dans l'ordre des effets.
+     */
+    static #piecesOf(actor) {
+        const data = actor?.getRollData?.() ?? {};
+        const pieces = [];
         for (const effect of actor?.appliedEffects ?? []) {
             const casterId = effect?.flags?.[TickSources.FLAG_SCOPE]?.casterId || null;
             for (const change of effect?.system?.changes ?? effect?.changes ?? []) {
@@ -54,19 +107,12 @@ export default class TickSources {
                     continue;
                 }
                 const amount = TickSources.#amountOf(change.value, data);
-                if (!amount) {
-                    continue;
+                if (amount) {
+                    pieces.push({casterId, amount, element: DamageTraits.elementsOf(change.value)[0] ?? null});
                 }
-                const part = parts.get(casterId) ?? {casterId, damage: 0, healing: 0};
-                if (amount > 0) {
-                    part.damage += amount;
-                } else {
-                    part.healing -= amount;
-                }
-                parts.set(casterId, part);
             }
         }
-        return [...parts.values()];
+        return pieces;
     }
 
     /**

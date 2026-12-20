@@ -20,6 +20,12 @@ export const JB2A_PATH = "modules/JB2A_DnD5e/Library/";
  * vers la cible : ce sont les variantes `60ft` (2800x400) des projectiles JB2A, les
  * seules qui gardent une bonne définition une fois étirées sur toute la portée.
  *
+ * Les effets de TIC habillent les dégâts par tour, joués sur le jeton qui les
+ * porte au début de son tour. Un tic reprend l'impact de mêlée de son élément,
+ * sauf là où celui-ci montre une ARME : personne ne frappe quand une hémorragie
+ * fait son œuvre, et une massue qui s'abat toute seule sur un jeton ne dit pas
+ * ce qui se passe. Les trois éléments physiques y sont donc une giclée de sang.
+ *
  * @type {object}
  */
 export const visualEffectData = {
@@ -55,6 +61,11 @@ export const visualEffectData = {
             radiant: JB2A_PATH + "Generic/RangedSpell/02/RangedProjectile02_01_Regular_Yellow_60ft_2800x400.webm",
             slashing: JB2A_PATH + "Generic/Weapon_Attacks/Ranged/Dagger01_01_Regular_White_60ft_2800x400.webm",
             thunder: JB2A_PATH + "Generic/Weapon_Attacks/Ranged/LaunchCannonBall01_01_Regular_Black_60ft_2800x400.webm"
+        },
+        tick: {
+            bludgeoning: JB2A_PATH + "Generic/Liquid/LiquidSplash02_01_Regular_Red_500x500.webm",
+            piercing: JB2A_PATH + "Generic/Liquid/LiquidSplash02_01_Regular_Red_500x500.webm",
+            slashing: JB2A_PATH + "Generic/Liquid/LiquidSplash02_01_Regular_Red_500x500.webm"
         },
         other: {
             buff: JB2A_PATH + "1st_Level/Bardic_Inspiration/BardicInspiration_01_Regular_GreenOrange_400x400.webm",

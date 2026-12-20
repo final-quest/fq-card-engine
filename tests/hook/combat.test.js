@@ -4,6 +4,7 @@ import TradingCards, {DECK_TYPE, HAND_TYPE} from "../../src/domain/trading/tradi
 import {OriginFQEffectLabel} from "../../src/domain/constants.js";
 import {makeCard, makeDeck} from "../factories.js";
 import {dnd5eDamage, stubRolls} from "../engine/roll-fixtures.js";
+import Fx from "../../src/domain/engine/shared/fx.js";
 
 // ─── Mocks de modules ──────────────────────────────────────────────────────
 //
@@ -568,6 +569,85 @@ describe("hook/combat.hook.js", () => {
             const combatant = await typedDotTurn("-3", -3, {});
 
             expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 13}, NO_TICK_PART);
+        });
+
+        /**
+         * Un tour de combat pour un porteur dont les points de vie BOUGENT : sa
+         * mise à jour les borne entre 0 et son maximum, comme le fait dnd5e.
+         *
+         * @param {string} dot   - La formule des dégâts par tour.
+         * @param {number} total - Le total que son jet imposé rendra.
+         * @param {number} hp    - Ses points de vie avant le tic, sur 10.
+         *
+         * @returns {Promise<{combatant: object, playTick: object}>} Le combattant et l'espion de l'habillage du tic.
+         */
+        async function livingDotTurn(dot, total, hp) {
+            const combatant = makeCombatant({
+                actorId: "dot-actor",
+                fq: {bonus: {range: 0, damage: "", heal: "", dot}},
+                attributes: {exhaustion: 0, hp: {value: hp, max: 10}}
+            });
+            combatant.token = {uuid: "Scene.s.Token.t"};
+            combatant.actor.update = vi.fn(async (changes) => {
+                const next = changes["system.attributes.hp.value"];
+                combatant.actor.system.attributes.hp.value = Math.min(10, Math.max(0, next));
+            });
+            const playTick = vi.spyOn(Fx, "playTick").mockResolvedValue(undefined);
+            const combat = {
+                round: 1, turn: 1,
+                previous: {round: 1, turn: 0},
+                current: {round: 1, turn: 1},
+                combatants: [combatant],
+                combatant
+            };
+            game.users = Object.assign([], {activeGM: {id: GM_ID}});
+
+            const originalRoll = globalThis.Roll;
+            stubRolls([{total}]);
+            try {
+                await getHook("combatTurnChange")(combat, {}, {});
+            } finally {
+                globalThis.Roll = originalRoll;
+            }
+            return {combatant, playTick};
+        }
+
+        it("un tic de dégâts s'habille de son élément, sur le jeton du porteur", async () => {
+            const {combatant, playTick} = await livingDotTurn("+4[fire]", 4, 10);
+
+            expect(combatant.actor.system.attributes.hp.value).toBe(6);
+            expect(playTick).toHaveBeenCalledTimes(1);
+            expect(playTick).toHaveBeenCalledWith(combatant.token, {element: "fire", heal: false});
+        });
+
+        it("un soin par tour qui rend des points de vie s'habille en soin", async () => {
+            const {combatant, playTick} = await livingDotTurn("-3", -3, 5);
+
+            expect(playTick).toHaveBeenCalledTimes(1);
+            expect(playTick).toHaveBeenCalledWith(combatant.token, {element: null, heal: true});
+        });
+
+        it("un soin sur un porteur déjà au maximum reste muet", async () => {
+            const {combatant, playTick} = await livingDotTurn("-3", -3, 10);
+
+            expect(combatant.actor.update).toHaveBeenCalled();
+            expect(playTick).not.toHaveBeenCalled();
+        });
+
+        it("des dégâts sur un porteur déjà à terre restent muets", async () => {
+            const {combatant, playTick} = await livingDotTurn("+2[poison]", 2, 0);
+
+            expect(combatant.actor.update).toHaveBeenCalled();
+            expect(playTick).not.toHaveBeenCalled();
+        });
+
+        it("un tic entièrement annulé par une immunité reste muet", async () => {
+            const playTick = vi.spyOn(Fx, "playTick").mockResolvedValue(undefined);
+
+            const combatant = await typedDotTurn("+4[poison]", 4, {di: ["poison"]});
+
+            expect(combatant.actor.update).not.toHaveBeenCalled();
+            expect(playTick).not.toHaveBeenCalled();
         });
 
         it("le tic dit à qui il revient : les parts de chaque lanceur voyagent avec la mise à jour", async () => {

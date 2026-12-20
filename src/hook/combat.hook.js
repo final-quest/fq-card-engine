@@ -7,6 +7,7 @@ import Damage from "../domain/engine/roll/damage.js";
 import Minion from "../domain/engine/shared/minion.js";
 import ZoneWall from "../domain/engine/shared/zone-wall.js";
 import TickSources from "../domain/engine/shared/tick-sources.js";
+import Fx from "../domain/engine/shared/fx.js";
 
 Hooks.on("deleteCombat", async function (combat, _delta) {
     if (CombatTurn.isLocalUserFirstActiveGM()) {
@@ -87,10 +88,20 @@ Hooks.on("combatTurnChange", async function (combat, prior, _current) {
             // Formule typée : chaque élément passe par les résistances de l'acteur.
             const dot = await Damage.damageOverTime(actor);
             if (dot) {
+                const before = actor.system.attributes.hp.value;
+                const element = TickSources.leadingElement(actor);
                 // Les options disent à qui revient ce tic : il tombe au tour du
                 // porteur, pas à celui du lanceur.
-                await actor.update({"system.attributes.hp.value": actor.system.attributes.hp.value - dot},
+                await actor.update({"system.attributes.hp.value": before - dot},
                     TickSources.updateOptions(actor));
+                // L'habillage suit ce qui a VRAIMENT bougé, et non la formule : un
+                // soin sur un porteur déjà au maximum, un poison sur un porteur
+                // déjà à terre ne changent rien, et ne font donc ni son ni image.
+                // Volontairement non attendu : il accompagne le tour, sans le retarder.
+                const moved = actor.system.attributes.hp.value - before;
+                if (moved) {
+                    Fx.playTick(combat.combatant?.token, {element, heal: moved > 0});
+                }
             }
         }
         // Début de tour à 0 point de vie : fq-enhanced-combat résout le jet de
