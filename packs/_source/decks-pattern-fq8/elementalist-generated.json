@@ -203,7 +203,7 @@
               "drop": "",
               "targetType": "Default",
               "minReach": "1",
-              "maxReach": "9",
+              "maxReach": "12",
               "nbTargets": "",
               "zoneShape": "circle",
               "zoneSize": "",
