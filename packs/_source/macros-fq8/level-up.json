@@ -4,7 +4,7 @@
   "img": "icons/magic/light/explosion-star-glow-orange.webp",
   "author": "uUbINdqSmS5ll9IK",
   "scope": "global",
-  "command": "// Montée de niveau en un geste : monter une classe FQ déjà prise, ou en\n// ajouter une au niveau 1, puis l'assistant d'advancement de dnd5e. Toute la\n// logique vit dans le moteur (src/domain/interface/advancement/level-up.js),\n// partagée avec l'offre de multiclassage de l'assistant.\nFqCardEngineModule.levelUp();",
+  "command": "// Montée de niveau en un geste : monter une classe FQ déjà prise, ou en\n// ajouter une au niveau 1, puis l'assistant d'advancement de dnd5e. Toute la\n// logique vit dans le moteur (src/domain/interface/advancement/level-up.js),\n// que le bouton « Monter de niveau » du checkpoint de FQ Arcades appelle aussi.\nFqCardEngineModule.levelUp();",
   "folder": null,
   "ownership": {
     "default": 2

@@ -18,7 +18,6 @@ import CurrencyGuard from "../../domain/system/actors/currency-guard.js";
 import BuildItemsGuard from "../../domain/system/actors/build-items-guard.js";
 import StatTiles from "../../domain/interface/advancement/stat-tiles.js";
 import AbilityTiles from "../../domain/interface/advancement/ability-tiles.js";
-import MulticlassOffer from "../../domain/interface/advancement/multiclass-offer.js";
 
 /**
  * Types d'activité qui INFLIGENT des dégâts, et dont la résolution passe donc
@@ -430,7 +429,6 @@ Hooks.on("dnd5e.preAdvancementManagerComplete", HitPointsGuard.validateRolledHit
 // c'est son affichage d'origine que le joueur retrouve.
 Hooks.on("renderItemChoiceFlow", StatTiles.enhance);
 Hooks.on("renderAbilityScoreImprovementFlow", AbilityTiles.enhance);
-Hooks.on("renderAdvancementManager", MulticlassOffer.enhance);
 
 // Bourse : sous « Limitation des droits du joueur », un joueur ne touche plus à
 // son argent (cf. CurrencyGuard). Les champs de monnaie et le bouton du

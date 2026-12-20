@@ -4,8 +4,8 @@ import {MAX_CLASS_LEVEL, MIN_MULTICLASS_LEVEL} from "../../src/domain/classes.js
 
 /**
  * Montée de niveau de la macro « Level Up »
- * (`src/domain/interface/advancement/level-up.js`), partagée avec l'offre de
- * multiclassage de l'assistant.
+ * (`src/domain/interface/advancement/level-up.js`), que les autres modules
+ * appellent par `FqCardEngineModule.levelUp`.
  *
  * Ce que ces tests verrouillent, et pourquoi :
  *
@@ -16,6 +16,9 @@ import {MAX_CLASS_LEVEL, MIN_MULTICLASS_LEVEL} from "../../src/domain/classes.js
  *   toujours.
  * — Le personnage ne change que par l'assistant de dnd5e quand il a des étapes
  *   à jouer ; sans étape, la classe monte ou s'ajoute directement.
+ * — L'appelant apprend ce qui s'est passé : l'assistant ouvert (les gains ne
+ *   sont écrits qu'à sa validation), un niveau déjà écrit, ou rien — FQ Arcades
+ *   en dépend pour faire souffler le héros après sa montée.
  */
 
 /** Une classe FQ du personnage. */
@@ -164,7 +167,7 @@ describe("LevelUp.readChoices", () => {
 
 describe("LevelUp.open", () => {
     it("n'ouvre rien et prévient quand la montée est refusée", async () => {
-        await LevelUp.open(makeActor({xp: {value: 0, max: 900}}));
+        expect(await LevelUp.open(makeActor({xp: {value: 0, max: 900}}))).toBe(false);
 
         expect(ui.notifications.warn).toHaveBeenCalledWith(expect.stringContaining("FQCARDENGINE.LevelUpNotEnoughXp"));
         expect(prompt).not.toHaveBeenCalled();
@@ -173,7 +176,7 @@ describe("LevelUp.open", () => {
     it("monte directement la seule classe possible, sans fenêtre de choix", async () => {
         const monk = fqClass("m", "monk", 2);
 
-        await LevelUp.open(makeActor({level: 2, classes: [monk]}));
+        expect(await LevelUp.open(makeActor({level: 2, classes: [monk]}))).toBe(manager);
 
         expect(prompt).not.toHaveBeenCalled();
         expect(dnd5e.applications.advancement.AdvancementManager.forLevelChange).toHaveBeenCalledWith(expect.anything(), "m", 1);
@@ -195,7 +198,7 @@ describe("LevelUp.open", () => {
     it("ne fait rien quand le joueur ferme la fenêtre", async () => {
         const monk = fqClass("m", "monk", 4);
 
-        await LevelUp.open(makeActor({level: MIN_MULTICLASS_LEVEL, classes: [monk]}));
+        expect(await LevelUp.open(makeActor({level: MIN_MULTICLASS_LEVEL, classes: [monk]}))).toBe(false);
 
         expect(dnd5e.applications.advancement.AdvancementManager.forLevelChange).not.toHaveBeenCalled();
         expect(monk.update).not.toHaveBeenCalled();
@@ -224,7 +227,7 @@ describe("LevelUp.raiseClass", () => {
         manager.steps = [];
         const monk = fqClass("m", "monk", 2);
 
-        await LevelUp.raiseClass(makeActor({classes: [monk]}), monk);
+        expect(await LevelUp.raiseClass(makeActor({classes: [monk]}), monk)).toBe(true);
 
         expect(monk.update).toHaveBeenCalledWith({"system.levels": 3});
         expect(ui.notifications.info).toHaveBeenCalledWith("FQCARDENGINE.LevelUpApplied" + JSON.stringify({class: "MONK", level: 3}));
@@ -247,12 +250,13 @@ describe("LevelUp.raiseClass", () => {
 });
 
 describe("LevelUp.addClass", () => {
-    it("ferme l'assistant qu'elle remplace, une fois la classe trouvée", async () => {
-        const replacing = {close: vi.fn(async () => undefined)};
+    it("ouvre l'assistant de la nouvelle classe au niveau 1 et le rend", async () => {
+        const actor = makeActor();
 
-        await LevelUp.addClass(makeActor(), "Compendium.fq.classes.Item.trapper", {replacing});
+        expect(await LevelUp.addClass(actor, "Compendium.fq.classes.Item.trapper")).toBe(manager);
 
-        expect(replacing.close).toHaveBeenCalledWith({skipConfirmation: true});
+        expect(dnd5e.applications.advancement.AdvancementManager.forNewItem).toHaveBeenCalledWith(actor,
+            expect.objectContaining({system: expect.objectContaining({levels: 1})}));
         expect(manager.render).toHaveBeenCalledWith({force: true});
     });
 
@@ -260,20 +264,20 @@ describe("LevelUp.addClass", () => {
         manager.steps = [];
         const actor = makeActor();
 
-        await LevelUp.addClass(actor, "Compendium.fq.classes.Item.trapper");
+        expect(await LevelUp.addClass(actor, "Compendium.fq.classes.Item.trapper")).toBe(true);
 
         expect(actor.createEmbeddedDocuments).toHaveBeenCalledWith("Item",
             [expect.objectContaining({system: expect.objectContaining({levels: 1})})]);
         expect(ui.notifications.info).toHaveBeenCalledWith(expect.stringContaining("FQCARDENGINE.LevelUpClassAdded"));
     });
 
-    it("ne ferme rien si la classe a disparu du compendium", async () => {
+    it("signale une classe disparue du compendium", async () => {
         globalThis.fromUuid = vi.fn(async () => null);
-        const replacing = {close: vi.fn()};
+        const actor = makeActor();
 
-        await LevelUp.addClass(makeActor(), "Compendium.fq.classes.Item.gone", {replacing});
+        expect(await LevelUp.addClass(actor, "Compendium.fq.classes.Item.gone")).toBe(false);
 
         expect(ui.notifications.error).toHaveBeenCalledWith("FQCARDENGINE.LevelUpClassNotFound");
-        expect(replacing.close).not.toHaveBeenCalled();
+        expect(actor.createEmbeddedDocuments).not.toHaveBeenCalled();
     });
 });

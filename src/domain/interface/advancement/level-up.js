@@ -10,10 +10,10 @@ import {localizeClassKey} from "../../engine/shared/spellbook-grid.js";
  * de l'application des gains ; le moteur reconstruit le deck et ouvre le
  * grimoire de son côté.
  *
- * C'est le code de la macro « Level Up » (`FqCardEngineModule.levelUp`), et
- * celui que l'offre de multiclassage de l'assistant appelle pour commencer une
- * classe (`multiclass-offer.js`) : les deux portes d'entrée suivent les mêmes
- * règles (`engine/shared/class-progression.js`).
+ * C'est le code de la macro « Level Up » (`FqCardEngineModule.levelUp`), que
+ * les autres modules appellent pour une montée de niveau : le bouton du
+ * checkpoint de FQ Arcades passe par là, et propose donc le multiclassage aux
+ * mêmes conditions.
  */
 export default class LevelUp {
 
@@ -35,33 +35,34 @@ export default class LevelUp {
      *
      * @param {object} [actor] Le personnage ; à défaut, celui que vise la macro
      *                         (`targetActor`).
-     * @returns {Promise<void>}
+     * @returns {Promise<object|boolean>} L'assistant de dnd5e s'il s'est ouvert —
+     *   les gains ne sont écrits qu'à sa validation —, true si le niveau est
+     *   déjà écrit, false si rien n'a changé.
      */
     static async open(actor = LevelUp.targetActor()) {
         const refusal = LevelUp.refusal(actor);
         if (refusal) {
             ui.notifications.warn(refusal);
-            return;
+            return false;
         }
 
         const choices = await LevelUp.readChoices(actor);
         const entries = [...choices.raise, ...choices.add];
         if (!entries.length) {
             ui.notifications.warn(game.i18n.format("FQCARDENGINE.LevelUpNoChoice", {actor: actor.name}));
-            return;
+            return false;
         }
 
         // Un seul chemin possible — une classe unique sous le plancher de
         // multiclassage : il n'y a rien à choisir, la fenêtre est inutile.
         const choice = entries.length === 1 ? entries[0].value : await LevelUp.#prompt(actor, choices);
         if (!choice) {
-            return;
+            return false;
         }
         if (choice.startsWith(LevelUp.RAISE)) {
-            await LevelUp.raiseClass(actor, actor.items.get(choice.slice(LevelUp.RAISE.length)));
-            return;
+            return LevelUp.raiseClass(actor, actor.items.get(choice.slice(LevelUp.RAISE.length)));
         }
-        await LevelUp.addClass(actor, choice.slice(LevelUp.ADD.length));
+        return LevelUp.addClass(actor, choice.slice(LevelUp.ADD.length));
     }
 
     /**
@@ -177,24 +178,24 @@ export default class LevelUp {
      *
      * @param {object} actor     Le personnage.
      * @param {object} classItem Sa classe.
-     * @returns {Promise<void>}
+     * @returns {Promise<object|boolean>} Comme `open`.
      */
     static async raiseClass(actor, classItem) {
         if (!classItem) {
             ui.notifications.error(game.i18n.localize("FQCARDENGINE.LevelUpClassNotFound"));
-            return;
+            return false;
         }
         // Le plafond est revérifié au moment d'appliquer : la liste a pu être
         // construite avant une montée venue d'ailleurs (autre client, MJ).
         if (classItem.system.levels >= MAX_CLASS_LEVEL) {
             ui.notifications.warn(game.i18n.format("FQCARDENGINE.MaxClassLevelReached", {max: MAX_CLASS_LEVEL}));
-            return;
+            return false;
         }
         if (!game.settings.get("dnd5e", "disableAdvancements")) {
             const manager = LevelUp.AdvancementManager.forLevelChange(actor, classItem.id, 1);
             if (manager.steps.length) {
                 manager.render({force: true});
-                return;
+                return manager;
             }
         }
         await classItem.update({"system.levels": classItem.system.levels + 1});
@@ -202,35 +203,32 @@ export default class LevelUp {
             class: LevelUp.classLabel(classItem.name, classItem.system.identifier),
             level: classItem.system.levels
         }));
+        return true;
     }
 
     /**
      * Ajoute au personnage une classe d'un compendium, au niveau 1.
      *
-     * @param {object} actor  Le personnage.
-     * @param {string} uuid   La classe, dans son compendium.
-     * @param {object} [options]
-     * @param {object} [options.replacing] L'assistant d'une autre montée, fermé
-     *   sans rien appliquer une fois la classe trouvée : c'est elle qui la remplace.
-     * @returns {Promise<void>}
+     * @param {object} actor Le personnage.
+     * @param {string} uuid  La classe, dans son compendium.
+     * @returns {Promise<object|boolean>} Comme `open`.
      */
-    static async addClass(actor, uuid, {replacing} = {}) {
+    static async addClass(actor, uuid) {
         const source = await fromUuid(uuid);
         if (!source) {
             ui.notifications.error(game.i18n.localize("FQCARDENGINE.LevelUpClassNotFound"));
-            return;
+            return false;
         }
         // `fromCompendium` nettoie l'id et la propriété comme un glisser-déposer
         // sur la fiche ; le niveau 1 est imposé quoi qu'annonce le compendium.
         const itemData = game.items.fromCompendium(source);
         itemData.system.levels = 1;
 
-        await replacing?.close({skipConfirmation: true});
         if (!game.settings.get("dnd5e", "disableAdvancements") && !foundry.utils.isEmpty(itemData.system.advancement)) {
             const manager = LevelUp.AdvancementManager.forNewItem(actor, itemData);
             if (manager.steps.length) {
                 manager.render({force: true});
-                return;
+                return manager;
             }
         }
         await actor.createEmbeddedDocuments("Item", [itemData]);
@@ -238,6 +236,7 @@ export default class LevelUp {
             class: LevelUp.classLabel(itemData.name, itemData.system?.identifier),
             actor: actor.name
         }));
+        return true;
     }
 
     /**

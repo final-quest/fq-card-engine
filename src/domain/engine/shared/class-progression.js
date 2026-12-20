@@ -1,9 +1,8 @@
 /**
  * Règles de progression des classes à la montée de niveau, sans Foundry : quelle
  * classe peut monter, laquelle est au plafond, à partir de quel niveau une autre
- * classe s'offre, et lesquelles. La macro « Level Up » et l'offre de
- * multiclassage de l'assistant de dnd5e les partagent (`interface/advancement/
- * level-up.js`).
+ * classe s'offre, et lesquelles. Lues par la montée de niveau du moteur
+ * (`interface/advancement/level-up.js`), celle de la macro « Level Up ».
  */
 
 /**
@@ -77,25 +76,3 @@ export function listNewClasses(entries, owned) {
     return classes;
 }
 
-/**
- * La classe qu'une montée de niveau fait progresser d'UN niveau, lue sur les
- * étapes de l'assistant de dnd5e. Rien quand l'assistant ajoute une classe —
- * son objet n'existe encore que dans la copie de travail de l'assistant —,
- * quand il retire des niveaux, ou quand il en ajoute plusieurs d'un coup.
- *
- * @param {object[]} steps Les étapes de l'assistant (`AdvancementManager#steps`).
- * @param {object}   actor Le personnage réel, et non la copie de l'assistant.
- * @returns {{classItem: object, level: number}|null} La classe du personnage et
- *   le niveau qu'elle atteint.
- */
-export function readClassLevelUp(steps, actor) {
-    if (!steps?.length || steps.some(step => step.type !== "forward")) {
-        return null;
-    }
-    const target = steps.findLast(step => step.class)?.class;
-    const classItem = actor?.items?.get?.(target?.item?.id);
-    if (!isFqClass(classItem) || target.level !== Number(classItem.system.levels) + 1) {
-        return null;
-    }
-    return {classItem, level: target.level};
-}

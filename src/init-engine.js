@@ -145,17 +145,32 @@ window.FqCardEngineModule = {
     },
 
     /**
-     * Entrée de la macro « Level Up » : monter une classe déjà prise ou en
-     * ajouter une, puis l'assistant de dnd5e (délégué à `LevelUp.open`, que
-     * l'offre de multiclassage de l'assistant partage).
+     * Entrée de la macro « Level Up », et des modules qui proposent une montée
+     * de niveau (bouton du checkpoint de FQ Arcades) : monter une classe déjà
+     * prise ou, à partir du plancher de multiclassage, en ajouter une, puis
+     * l'assistant de dnd5e (délégué à `LevelUp.open`).
      *
      * @param {object} [actor] - Le personnage ; à défaut, le jeton sélectionné,
      *   puis le personnage courant.
      *
-     * @returns {Promise<void>}
+     * @returns {Promise<object|boolean>} L'assistant de dnd5e s'il s'est ouvert,
+     *   true si le niveau est déjà écrit, false si rien n'a changé.
      */
     levelUp(actor) {
         return LevelUp.open(actor);
+    },
+
+    /**
+     * Ce qui empêche un personnage de monter de niveau, en clair, ou rien s'il
+     * le peut : de quoi allumer ou éteindre un bouton de montée sans refaire
+     * les règles (délégué à `LevelUp.refusal`).
+     *
+     * @param {object} [actor] - Le personnage.
+     *
+     * @returns {string|null} Le motif du refus, ou rien.
+     */
+    levelUpRefusal(actor) {
+        return LevelUp.refusal(actor);
     },
 
     /**

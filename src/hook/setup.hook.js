@@ -50,7 +50,6 @@ Hooks.on("setup", function () {
         "modules/fq-card-engine/src/templates/dialog-play.hbs",
         "modules/fq-card-engine/src/templates/advancement/stat-tiles.hbs",
         "modules/fq-card-engine/src/templates/advancement/ability-tiles.hbs",
-        "modules/fq-card-engine/src/templates/advancement/multiclass-offer.hbs",
         "modules/fq-card-engine/src/templates/advancement/level-up-choice.hbs"];
 
     foundry.applications.handlebars.loadTemplates(templatePaths).then(() => {
