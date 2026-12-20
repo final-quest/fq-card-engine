@@ -175,6 +175,33 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         expect(persistant).not.toHaveProperty("expireOnDamage");
     });
 
+    it("estampille chaque effet du lanceur de la carte, sans écraser ses autres flags", async () => {
+        const input = {
+            data: [
+                {name: "Poison", changes: [], flags: {dae: {macroRepeat: "endEveryTurn"}}},
+                {name: "Brûlure", expireOnDamage: true, changes: []},
+            ],
+        };
+
+        const [poison, burn] = await CardEffect.createEffectsFromData(input);
+
+        expect(poison.flags["fq-card-engine"].casterId).toBe("userCharacterId");
+        expect(poison.flags.dae).toEqual({macroRepeat: "endEveryTurn"});
+        expect(burn.flags["fq-card-engine"]).toEqual({casterId: "userCharacterId", expireOnDamage: true});
+    });
+
+    it("ne pose aucune estampille quand personne ne joue la carte", async () => {
+        const nobody = vi.spyOn(Constants, "myId", "get").mockReturnValue(undefined);
+
+        try {
+            const [res] = await CardEffect.createEffectsFromData({data: [{name: "Orphelin", changes: []}]});
+
+            expect(res.flags["fq-card-engine"]).toEqual({expireOnDamage: false});
+        } finally {
+            nobody.mockRestore();
+        }
+    });
+
     it("résout la durée v14 {value, units} et définit origin ; pas de start ni résidu", async () => {
         const input = {
             data: [

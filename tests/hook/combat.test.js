@@ -43,6 +43,12 @@ function getHook(name) {
 const GM_ID = "gm-user-id";
 
 /**
+ * Les options de la mise à jour de points de vie d'un tic dont aucun effet
+ * n'explique la formule : un tic, sans part connue.
+ */
+const NO_TICK_PART = {"fq-card-engine": {tick: []}};
+
+/**
  * Construit un combattant de test avec un acteur minimal aligné sur les
  * champs `system.fq`/`system.attributes` consommés par combat.hook.js
  * (action/zeal/bonus.dot/cards, attributes.exhaustion/hp). `actor.update`
@@ -506,7 +512,7 @@ describe("hook/combat.hook.js", () => {
 
             await getHook("combatTurnChange")(combat, {}, {});
 
-            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 7});
+            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 7}, NO_TICK_PART);
         });
 
         /**
@@ -549,19 +555,56 @@ describe("hook/combat.hook.js", () => {
         it("dégâts par tour typés : poison et brûlure sur un immunisé au poison font ×½", async () => {
             const combatant = await typedDotTurn("+1[poison]+1[poison]+2[fire]", 4, {di: ["poison"]});
 
-            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 8});
+            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 8}, NO_TICK_PART);
         });
 
         it("dégâts par tour typés : la résistance divise la brûlure", async () => {
             const combatant = await typedDotTurn("+4[fire]", 4, {dr: ["fire"]});
 
-            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 8});
+            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 8}, NO_TICK_PART);
         });
 
         it("un soin par tour (dot négatif) rend des points de vie", async () => {
             const combatant = await typedDotTurn("-3", -3, {});
 
-            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 13});
+            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 13}, NO_TICK_PART);
+        });
+
+        it("le tic dit à qui il revient : les parts de chaque lanceur voyagent avec la mise à jour", async () => {
+            const combatant = makeCombatant({
+                actorId: "dot-actor",
+                fq: {bonus: {range: 0, damage: "", heal: "", dot: "+3-1"}},
+                attributes: {exhaustion: 0, hp: {value: 10, max: 10}}
+            });
+            combatant.actor.appliedEffects = [
+                {flags: {"fq-card-engine": {casterId: "witch"}}, system: {changes: [{key: "system.fq.bonus.dot", value: "+3"}]}},
+                {flags: {"fq-card-engine": {casterId: "mage"}}, system: {changes: [{key: "system.fq.bonus.dot", value: "-1"}]}}
+            ];
+            const combat = {
+                round: 1, turn: 1,
+                previous: {round: 1, turn: 0},
+                current: {round: 1, turn: 1},
+                combatants: [combatant],
+                combatant
+            };
+            game.users = Object.assign([], {activeGM: {id: GM_ID}});
+
+            const originalRoll = globalThis.Roll;
+            stubRolls([{total: 2}]);
+            try {
+                await getHook("combatTurnChange")(combat, {}, {});
+            } finally {
+                globalThis.Roll = originalRoll;
+            }
+
+            expect(combatant.actor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 8}, {
+                "fq-card-engine": {
+                    tick: [
+                        {casterId: "witch", damage: 3, healing: 0},
+                        {casterId: "mage", damage: 0, healing: 1}
+                    ]
+                }
+            });
         });
 
         it("tout effacé par une immunité : aucune écriture de points de vie", async () => {

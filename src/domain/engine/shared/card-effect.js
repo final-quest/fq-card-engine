@@ -757,10 +757,16 @@ export default class CardEffect {
             // temporaires qu'il accorde ont été bus par les dégâts). Ils ne sont
             // posés que lorsqu'ils existent, pour ne rien changer aux effets qui
             // les ignorent.
+            // `casterId` dit QUI a posé l'effet : l'acteur pour lequel la carte
+            // est jouée. Un effet vit sur sa cible et agit à son tour à elle ;
+            // sans cette estampille, rien ne relie plus ses dégâts ou ses soins
+            // par tour à leur lanceur (cf. `TickSources`).
+            const casterId = Constants.myId;
             effect.flags = {
                 ...effect.flags,
                 [moduleName]: {
                     ...effect.flags?.[moduleName],
+                    ...(casterId ? {casterId} : {}),
                     expireOnDamage: !!effect.expireOnDamage,
                     ...(effect.expireOnAttack ? {expireOnAttack: effect.expireOnAttack} : {}),
                     ...(effect.expireOnSave ? {expireOnSave: true} : {}),

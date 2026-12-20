@@ -4,7 +4,7 @@
  *
  * @type {string}
  */
-const TICK_KEY = "system.fq.bonus.dot";
+export const TICK_KEY = "system.fq.bonus.dot";
 
 /**
  * Échéance des effets qui agissent au début du tour de leur porteur.

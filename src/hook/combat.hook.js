@@ -6,6 +6,7 @@ import {deathSaveSkipsTurn} from "../core/utils/enhanced-combat.utils.js";
 import Damage from "../domain/engine/roll/damage.js";
 import Minion from "../domain/engine/shared/minion.js";
 import ZoneWall from "../domain/engine/shared/zone-wall.js";
+import TickSources from "../domain/engine/shared/tick-sources.js";
 
 Hooks.on("deleteCombat", async function (combat, _delta) {
     if (CombatTurn.isLocalUserFirstActiveGM()) {
@@ -86,7 +87,10 @@ Hooks.on("combatTurnChange", async function (combat, prior, _current) {
             // Formule typée : chaque élément passe par les résistances de l'acteur.
             const dot = await Damage.damageOverTime(actor);
             if (dot) {
-                await actor.update({"system.attributes.hp.value": actor.system.attributes.hp.value - dot});
+                // Les options disent à qui revient ce tic : il tombe au tour du
+                // porteur, pas à celui du lanceur.
+                await actor.update({"system.attributes.hp.value": actor.system.attributes.hp.value - dot},
+                    TickSources.updateOptions(actor));
             }
         }
         // Début de tour à 0 point de vie : fq-enhanced-combat résout le jet de
