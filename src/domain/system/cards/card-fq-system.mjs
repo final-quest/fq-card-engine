@@ -354,6 +354,9 @@ export default class CardFqSystem extends foundry.abstract.TypeDataModel {
             zoneSize: new StringField({required: true, label: "FQCARDENGINE.ZoneSize"}),
             zoneAngle: new StringField({required: true, label: "FQCARDENGINE.ZoneAngle"}),
             zoneWidth: new StringField({required: true, label: "FQCARDENGINE.ZoneWidth"}),
+            // Zone réservée aux cases libres (un ouvrage qui s'élève sur la zone) : un
+            // seul jeton dessus, et la pose est refusée.
+            zoneMustBeFree: new BooleanField({required: false, label: "FQCARDENGINE.ZoneMustBeFree"}),
 
             damage: new StringField({required: true, label: "FQCARDENGINE.Damage"}),
             // Des dégâts magiques passent outre les résistances qui l'excluent (le

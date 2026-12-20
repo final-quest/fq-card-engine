@@ -6756,13 +6756,13 @@
           "class": "elementalist",
           "choices": [
             {
-              "hitType": "save",
-              "hitSource": "ability",
-              "hitAbility": "int",
-              "saveAbility": "dex",
+              "hitType": "",
+              "hitSource": "",
+              "hitAbility": "",
+              "saveAbility": "",
               "hitBonus": "",
               "saveDc": "",
-              "action": "-6",
+              "action": "-5",
               "mana": "-1",
               "zeal": "-1",
               "reactive": false,
@@ -6777,7 +6777,8 @@
               "zoneSize": "4",
               "zoneAngle": "",
               "zoneWidth": "1",
-              "damage": "(@int + 1d6)[cold]",
+              "zoneMustBeFree": true,
+              "damage": "",
               "heal": "",
               "magical": true,
               "bonusCrit": "",
@@ -6800,41 +6801,9 @@
               "chooseCardsCount": "",
               "chooseCardsExcludeDeck": false,
               "chooseCardsPlayNow": false,
-              "applyEffectsFormulas": [
-                {
-                  "title": "Frost",
-                  "formula": "1",
-                  "effects": [
-                    {
-                      "result": "1",
-                      "self": false,
-                      "removeEffectName": "",
-                      "data": [
-                        {
-                          "status": "frost",
-                          "name": "",
-                          "img": "icons/consumables/drinks/alcohol-beer-mug-yellow.webp",
-                          "showIcon": 1,
-                          "duration": {
-                            "value": "",
-                            "units": "rounds"
-                          },
-                          "expireOnDamage": false,
-                          "changes": []
-                        }
-                      ],
-                      "messages": [
-                        {
-                          "key": "FQCARDENGINE.CardMsgTemporaryEffect",
-                          "arg": "{ \"effectName\": \"Frost\",  \"turn\": \"3\"}"
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "applyEffectsFormulas": [],
               "minionsOnZone": false,
-              "executeEval": "FqCardEngineModule.walls.fromZone(cardContent, {strokeColor: \"#bfe9ff\"});",
+              "executeEval": "FqCardEngineModule.walls.fromZone(cardContent, {strokeColor: \"#bfe9ff\", rounds: 4});",
               "sound": "",
               "visual": {
                 "path": "jb2a.ice_spikes.radial.burst.white",
@@ -6843,7 +6812,17 @@
               "name": "",
               "messages": [],
               "minions": [],
-              "customEvals": [],
+              "customEvals": [
+                {
+                  "script": "FqCardEngineModule.cond.combatEffectCount([\"Frost\"]) > 0",
+                  "errorMessages": [
+                    {
+                      "key": "FQCARDENGINE.CardWarningMsgNoFrostInCombat",
+                      "arg": ""
+                    }
+                  ]
+                }
+              ],
               "hasBeenPlayed": false
             }
           ],

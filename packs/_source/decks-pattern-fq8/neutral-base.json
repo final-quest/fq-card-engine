@@ -1758,7 +1758,8 @@
               "zoneSize": "2",
               "zoneAngle": "",
               "zoneWidth": "1",
-              "executeEval": "FqCardEngineModule.walls.fromZone(cardContent, {strokeColor: \"#8d6e4a\", fillColor: \"#5d4425\", fillAlpha: 0.45});"
+              "zoneMustBeFree": true,
+              "executeEval": "FqCardEngineModule.walls.fromZone(cardContent, {strokeColor: \"#8d6e4a\", fillColor: \"#5d4425\", fillAlpha: 0.45, rounds: 2});"
             }
           ],
           "level": 15,

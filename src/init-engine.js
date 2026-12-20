@@ -39,8 +39,9 @@ window.FqCardEngineModule = {
     cond: CardCondition,
     /**
      * Entrée des scripts de carte pour les ouvrages permanents :
-     * `FqCardEngineModule.walls.fromZone(cardContent, {strokeColor, fillColor, fillAlpha})`
-     * dresse des murs (déplacement + vue) sur la zone posée, avec un dessin.
+     * `FqCardEngineModule.walls.fromZone(cardContent, {strokeColor, fillColor, fillAlpha, rounds})`
+     * dresse des murs (déplacement + vue) sur la zone posée, avec un dessin ;
+     * `rounds` leur donne une durée en combat, sans quoi ils sont permanents.
      * Pas d'`await` dans un `executeEval` : l'appel part sans être attendu.
      */
     walls: {

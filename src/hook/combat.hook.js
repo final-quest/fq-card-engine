@@ -5,6 +5,7 @@ import AutoCard from "../domain/engine/auto-card.js";
 import {deathSaveSkipsTurn} from "../core/utils/enhanced-combat.utils.js";
 import Damage from "../domain/engine/roll/damage.js";
 import Minion from "../domain/engine/shared/minion.js";
+import ZoneWall from "../domain/engine/shared/zone-wall.js";
 
 Hooks.on("deleteCombat", async function (combat, _delta) {
     if (CombatTurn.isLocalUserFirstActiveGM()) {
@@ -12,6 +13,8 @@ Hooks.on("deleteCombat", async function (combat, _delta) {
         // créé dans le dernier tour du combat, ou celui dont le tour n'est jamais
         // venu. Aucun ne doit survivre au combat qui l'a vu naître.
         await Minion.dismissAllGhosts(combat);
+        // Un ouvrage éphémère ne survit pas non plus au combat qui l'a vu naître.
+        await ZoneWall.expireWalls(combat, {all: true});
         await CombatTurn.resetCards();
         combat.combatants.forEach(combatant => {
             if (!combatant.actor) return;
@@ -65,6 +68,9 @@ Hooks.on("combatTurnChange", async function (combat, prior, _current) {
         // encore en jeu fausserait les réinitialisations de ressources du tour qui
         // commence comme les plafonds d'invocation de son invocateur.
         await Minion.dismissGhostOfTurn(prior?.tokenId ?? combat.previous?.tokenId, combat);
+        // Les ouvrages éphémères (Mur de givre…) fondent au début du tour de leur
+        // lanceur, une fois leur durée écoulée.
+        await ZoneWall.expireWalls(combat);
         // Suppression des effets expirés de l'acteur dont le tour COMMENCE (combattant
         // courant) : l'effet disparaît au début du tour de l'acteur affecté, pas au round.
         if (combat.current.round !== combat.previous.round) { // It's a new round

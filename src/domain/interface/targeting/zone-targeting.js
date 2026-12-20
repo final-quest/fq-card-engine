@@ -33,6 +33,7 @@ export default class ZoneTargeting {
         CANCELLED: "cancelled",
         OUT_OF_REACH: "outOfReach",
         BLOCKED_BY_WALL: "blockedByWall",
+        OCCUPIED: "occupied",
         NO_CASTER_TOKEN: "noCasterToken",
     });
 
@@ -229,6 +230,9 @@ export default class ZoneTargeting {
      * (`updateTokenTargets`, qui déclenche le hook `targetToken` et donc le
      * rafraîchissement du panneau), et la région est supprimée aussitôt.
      *
+     * Une zone réservée aux cases libres (`zoneMustBeFree`, un ouvrage qui
+     * s'élève sur la zone) est refusée dès qu'un seul jeton l'occupe.
+     *
      * @param {object} cardContent - Le choix de carte brut sélectionné.
      * @param {object} [fd={}]     - Les données du formulaire (XXX/YYY saisis).
      *
@@ -265,6 +269,10 @@ export default class ZoneTargeting {
                 ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningMsgZoneBlockedByWall"));
                 return {status: ZoneTargeting.PLACEMENT.BLOCKED_BY_WALL, count: 0};
             }
+            if (cc.zoneMustBeFree && ZoneTargeting.tokensOnRegion(region).length) {
+                ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningMsgZoneOccupied"));
+                return {status: ZoneTargeting.PLACEMENT.OCCUPIED, count: 0};
+            }
             const covered = ZoneTargeting.tokensCoveredByRegion(region);
             ZoneTargeting.retargetTo(covered);
             ZoneTargeting.#zonePlaced = true;
@@ -297,15 +305,43 @@ export default class ZoneTargeting {
         if (typeof region?.testPoint !== "function") {
             return [...(region?.tokens ?? [])];
         }
-        const half = (game.canvas?.scene?.dimensions?.size ?? 0) / 2;
         const origin = ZoneTargeting.sightOrigin(region);
         return [...(game.canvas?.scene?.tokens ?? [])].filter(token =>
-            Geometry.getAllSquaresOccupiedByToken(token.x, token.y, token.width, token.height)
-                .some(corner => {
-                    const center = {x: corner.x + half, y: corner.y + half};
-                    return region.testPoint({...center, elevation: token.elevation ?? 0})
-                        && !LineOfSight.isPointBlocked(origin, center);
-                }));
+            ZoneTargeting.#cellCenters(token).some(center =>
+                region.testPoint({...center, elevation: token.elevation ?? 0})
+                && !LineOfSight.isPointBlocked(origin, center)));
+    }
+
+    /**
+     * Les documents token posés sur la région, murs ignorés : un token y est dès
+     * que le centre d'une de ses cases est dans la région. C'est l'occupation
+     * physique du terrain — ce qu'un ouvrage ne peut pas écraser —, pas ce que la
+     * zone touche : un mur existant n'en retranche rien.
+     *
+     * @param {object} region - La région posée.
+     *
+     * @returns {object[]} Les documents token qui occupent au moins une case de la région.
+     */
+    static tokensOnRegion(region) {
+        if (typeof region?.testPoint !== "function") {
+            return [...(region?.tokens ?? [])];
+        }
+        return [...(game.canvas?.scene?.tokens ?? [])].filter(token =>
+            ZoneTargeting.#cellCenters(token).some(center =>
+                region.testPoint({...center, elevation: token.elevation ?? 0})));
+    }
+
+    /**
+     * Les centres des cases occupées par un token, en pixels.
+     *
+     * @param {object} token - Le document token.
+     *
+     * @returns {{x: number, y: number}[]} Un centre par case occupée.
+     */
+    static #cellCenters(token) {
+        const half = (game.canvas?.scene?.dimensions?.size ?? 0) / 2;
+        return Geometry.getAllSquaresOccupiedByToken(token.x, token.y, token.width, token.height)
+            .map(corner => ({x: corner.x + half, y: corner.y + half}));
     }
 
     /**

@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import ZoneWall from "../../src/domain/engine/shared/zone-wall.js";
+import Constants from "../../src/domain/constants.js";
 
 /**
  * Murs de zone (`src/domain/engine/shared/zone-wall.js`) : découpe de la zone
@@ -148,6 +149,151 @@ describe("ZoneWall", () => {
             game.scenes = {get: vi.fn(() => undefined)};
 
             await expect(ZoneWall.createZoneWalls({sceneId: "x", walls: [[0, 0, 1, 1]]})).resolves.toBe(0);
+        });
+
+        it("avec une échéance : le dessin et chaque mur la portent en drapeau", async () => {
+            const scene = {createEmbeddedDocuments: vi.fn(async (type, data) => data)};
+            game.scenes = {get: vi.fn(() => scene)};
+            const expiry = {combatId: "c1", round: 5, combatantId: "cb1"};
+            const flags = {"fq-card-engine": {zoneWall: expiry}};
+
+            await ZoneWall.createZoneWalls({sceneId: "scene1", walls: [[0, 0, 100, 0]], drawing: {x: 0}, expiry});
+
+            expect(scene.createEmbeddedDocuments).toHaveBeenNthCalledWith(1, "Drawing", [{x: 0, flags}]);
+            expect(scene.createEmbeddedDocuments).toHaveBeenNthCalledWith(2, "Wall", [{c: [0, 0, 100, 0], flags}]);
+        });
+    });
+
+    describe("durée de vie", () => {
+        let savedCombat;
+        const spies = [];
+
+        /**
+         * Installe le lanceur courant (jeton et acteur) vu par `expiryFor`.
+         *
+         * @param {?string} tokenId - L'id du jeton du lanceur.
+         * @param {?string} actorId - L'id de l'acteur du lanceur.
+         *
+         * @returns {void}
+         */
+        const caster = (tokenId, actorId) => {
+            spies.push(vi.spyOn(Constants, "myToken", "get").mockReturnValue(tokenId ? {id: tokenId} : undefined));
+            spies.push(vi.spyOn(Constants, "actorCurrent", "get").mockReturnValue(actorId ? {id: actorId} : null));
+        };
+        const combat = (round, current = null) => ({
+            id: "c1", round, combatant: current ? {id: current} : null,
+            combatants: [{id: "cb1", tokenId: "tok1", actorId: "a1"}, {id: "cb2", tokenId: "tok2", actorId: "a2"}]
+        });
+
+        beforeEach(() => {
+            savedCombat = game.combat;
+        });
+
+        afterEach(() => {
+            game.combat = savedCombat;
+            spies.splice(0).forEach(spy => spy.mockRestore());
+        });
+
+        describe("expiryFor", () => {
+            it("en combat : round d'échéance et combattant du lanceur, trouvé par son jeton", () => {
+                caster("tok2", "a1");
+
+                expect(ZoneWall.expiryFor(2, combat(3))).toEqual({combatId: "c1", round: 5, combatantId: "cb2"});
+            });
+
+            it("jeton absent du combat : le lanceur est retrouvé par son acteur", () => {
+                caster("autre", "a1");
+
+                expect(ZoneWall.expiryFor("2", combat(1))).toEqual({combatId: "c1", round: 3, combatantId: "cb1"});
+            });
+
+            it("lanceur introuvable : l'échéance tombe au début du round", () => {
+                caster(null, null);
+
+                expect(ZoneWall.expiryFor(1, combat(4)).combatantId).toBeNull();
+            });
+
+            it("sans durée, hors combat ou avant le premier round : permanent", () => {
+                caster("tok1", "a1");
+
+                expect(ZoneWall.expiryFor(undefined, combat(3))).toBeNull();
+                expect(ZoneWall.expiryFor(0, combat(3))).toBeNull();
+                expect(ZoneWall.expiryFor(2, null)).toBeNull();
+                expect(ZoneWall.expiryFor(2, combat(0))).toBeNull();
+            });
+        });
+
+        describe("isExpired", () => {
+            const expiry = {combatId: "c1", round: 5, combatantId: "cb1"};
+
+            it("fond au début du tour du lanceur, au round d'échéance", () => {
+                expect(ZoneWall.isExpired(expiry, combat(5, "cb1"))).toBe(true);
+                expect(ZoneWall.isExpired(expiry, combat(5, "cb2"))).toBe(false);
+            });
+
+            it("tient avant le round d'échéance, fond après dans tous les cas", () => {
+                expect(ZoneWall.isExpired(expiry, combat(4, "cb1"))).toBe(false);
+                expect(ZoneWall.isExpired(expiry, combat(6, "cb2"))).toBe(true);
+            });
+
+            it("sans combattant connu : fond dès le round d'échéance", () => {
+                expect(ZoneWall.isExpired({...expiry, combatantId: null}, combat(5, "cb2"))).toBe(true);
+            });
+
+            it("ignore un autre combat, et un ouvrage sans échéance", () => {
+                expect(ZoneWall.isExpired(expiry, {...combat(9, "cb1"), id: "c2"})).toBe(false);
+                expect(ZoneWall.isExpired(undefined, combat(9, "cb1"))).toBe(false);
+            });
+        });
+
+        describe("expireWalls", () => {
+            const flagged = (id, expiry) => ({id, flags: expiry ? {"fq-card-engine": {zoneWall: expiry}} : {}});
+            const due = {combatId: "c1", round: 5, combatantId: "cb1"};
+            const later = {combatId: "c1", round: 7, combatantId: "cb1"};
+            const otherCombat = {combatId: "c2", round: 1, combatantId: null};
+            let scene;
+
+            beforeEach(() => {
+                scene = {
+                    walls: [flagged("w-due", due), flagged("w-later", later), flagged("w-perm"), flagged("w-other", otherCombat)],
+                    drawings: [flagged("d-due", due), flagged("d-perm")],
+                    deleteEmbeddedDocuments: vi.fn().mockResolvedValue([])
+                };
+                game.scenes = [scene];
+            });
+
+            it("ne fait fondre que les ouvrages échus de ce combat", async () => {
+                await ZoneWall.expireWalls(combat(5, "cb1"));
+
+                expect(scene.deleteEmbeddedDocuments).toHaveBeenCalledWith("Drawing", ["d-due"]);
+                expect(scene.deleteEmbeddedDocuments).toHaveBeenCalledWith("Wall", ["w-due"]);
+            });
+
+            it("fin de combat : tous les ouvrages éphémères du combat fondent, jamais les permanents", async () => {
+                await ZoneWall.expireWalls(combat(5, "cb2"), {all: true});
+
+                expect(scene.deleteEmbeddedDocuments).toHaveBeenCalledWith("Drawing", ["d-due"]);
+                expect(scene.deleteEmbeddedDocuments).toHaveBeenCalledWith("Wall", ["w-due", "w-later"]);
+            });
+
+            it("rien d'échu : aucune suppression", async () => {
+                await ZoneWall.expireWalls(combat(3, "cb1"));
+
+                expect(scene.deleteEmbeddedDocuments).not.toHaveBeenCalled();
+            });
+        });
+
+        it("requestFromZone : la durée devient une échéance, jamais un style de dessin", async () => {
+            caster("tok1", "a1");
+            game.combat = combat(2, "cb1");
+            const gmSocket = {executeAsGM: vi.fn().mockResolvedValue(1)};
+            const cardContent = {zonePlacement: {type: "line", x: 150, y: 250, endX: 550, endY: 250}};
+
+            await ZoneWall.requestFromZone(gmSocket, cardContent, {strokeColor: "#bfe9ff", rounds: 2});
+
+            const payload = gmSocket.executeAsGM.mock.calls[0][1];
+            expect(payload.expiry).toEqual({combatId: "c1", round: 4, combatantId: "cb1"});
+            expect(payload.drawing).not.toHaveProperty("rounds");
         });
     });
 });

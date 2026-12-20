@@ -392,6 +392,65 @@ describe("ZoneTargeting.placeZoneAndAcquireTargets — acquisition des cibles", 
     });
 });
 
+describe("ZoneTargeting — zone réservée aux cases libres (zoneMustBeFree)", () => {
+    const spies = [];
+    afterEach(() => spies.splice(0).forEach(spy => spy.mockRestore()));
+
+    // Grille de 5 : la zone couvre la rangée y ∈ [15, 20[ sur les colonnes 0 à 2,
+    // soit les centres (2.5|7.5|12.5, 17.5). Origine dans la case (0, 15), à
+    // portée du lanceur posé en (5, 5).
+    const inWall = ({x, y}) => y === 17.5 && x >= 2.5 && x <= 12.5;
+    const wallRegion = () => regionLike({x: 2, y: 17}, inWall);
+    const wallChoice = (zoneMustBeFree = true) => makeChoice({
+        targetType: "Zone", zoneShape: "line", zoneSize: "3", maxReach: "6", zoneMustBeFree
+    });
+
+    test("tokensOnRegion : les occupants de la zone, même derrière un mur existant", () => {
+        const onWall = sceneToken({id: "on", x: 0, y: 15});      // (2.5, 17.5) → sur la zone
+        const beside = sceneToken({id: "beside", x: 5, y: 10});  // (7.5, 12.5) → à côté
+        mountZoneWorld(null, [onWall, beside]);
+        spies.push(vi.spyOn(LineOfSight, "isEnabled").mockReturnValue(true));
+        spies.push(vi.spyOn(LineOfSight, "isSegmentBlocked").mockReturnValue(true));
+
+        expect(ZoneTargeting.tokensOnRegion(wallRegion())).toEqual([onWall]);
+    });
+
+    test("pose sur un jeton : refusée, avertissement, aucune cible, zone non posée", async () => {
+        const onWall = sceneToken({id: "on", x: 0, y: 15});
+        const region = wallRegion();
+        mountZoneWorld(region, [casterToken(), onWall]);
+
+        const result = await ZoneTargeting.placeZoneAndAcquireTargets(wallChoice());
+
+        expect(result).toEqual({status: "occupied", count: 0});
+        expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.WarningMsgZoneOccupied");
+        expect(onWall.object.setTarget).not.toHaveBeenCalledWith(true, {releaseOthers: false});
+        expect(region.delete).toHaveBeenCalledTimes(1);
+        expect(ZoneTargeting.hasPlacement()).toBe(false);
+    });
+
+    test("pose sur des cases libres : acceptée, les voisins ne deviennent pas des cibles", async () => {
+        const beside = sceneToken({id: "beside", x: 5, y: 10});
+        mountZoneWorld(wallRegion(), [casterToken(), beside]);
+
+        const result = await ZoneTargeting.placeZoneAndAcquireTargets(wallChoice());
+
+        expect(result).toEqual({status: "ok", count: 0});
+        expect(beside.object.setTarget).not.toHaveBeenCalledWith(true, {releaseOthers: false});
+        expect(ZoneTargeting.hasPlacement()).toBe(true);
+    });
+
+    test("option éteinte : la zone se pose sur le jeton et le cible, comme toute zone", async () => {
+        const onWall = sceneToken({id: "on", x: 0, y: 15});
+        mountZoneWorld(wallRegion(), [casterToken(), onWall]);
+
+        const result = await ZoneTargeting.placeZoneAndAcquireTargets(wallChoice(false));
+
+        expect(result).toEqual({status: "ok", count: 1});
+        expect(onWall.object.setTarget).toHaveBeenCalledWith(true, {releaseOthers: false});
+    });
+});
+
 describe("ZoneTargeting — murs (ligne de vue)", () => {
     const spies = [];
 

@@ -875,11 +875,37 @@ export default class CardCondition {
         if (!casterToken) {
             return 0;
         }
-        const combatantTokenIds = Constants.combatantTokenIds;
-        return [...(game.canvas?.scene?.tokens ?? [])]
-            .filter(token => token.actorId && combatantTokenIds.includes(token.id))
+        return CardCondition.#combatTokens()
             .filter(token => TargetingPredicates.areEnemies(token, casterToken))
             .reduce((total, token) => total + CardCondition.#effectsNamed(token.actor, names).length, 0);
+    }
+
+    /**
+     * Compte les effets actifs portés par TOUS les combattants du combat en cours,
+     * quel que soit leur camp, lanceur compris — parmi les noms donnés si une liste
+     * est fournie, tous sinon. C'est la condition des cartes qui exigent qu'un
+     * élément soit déjà présent dans le combat (ex : le Mur de givre et le gel),
+     * là où {@link CardCondition.combatEnemiesEffectCount} ne lit que le camp adverse.
+     *
+     * @param {string[]} [names] - Les noms d'effets comptés (vide = tous).
+     *
+     * @returns {number} Le nombre total d'effets correspondants (0 hors combat).
+     */
+    static combatEffectCount(names = []) {
+        return CardCondition.#combatTokens()
+            .reduce((total, token) => total + CardCondition.#effectsNamed(token.actor, names).length, 0);
+    }
+
+    /**
+     * Les tokens de la scène active inscrits au combat en cours, décor exclu —
+     * le corpus de `CombatTargeting`.
+     *
+     * @returns {object[]} Les documents token des combattants (vide hors combat).
+     */
+    static #combatTokens() {
+        const combatantTokenIds = Constants.combatantTokenIds;
+        return [...(game.canvas?.scene?.tokens ?? [])]
+            .filter(token => token.actorId && combatantTokenIds.includes(token.id));
     }
 
     /* ------------------------------------------------------------------ */

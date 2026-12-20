@@ -980,6 +980,25 @@ describe("CardCondition — effets portés par le camp adverse", () => {
         game.combat = null;
         expect(CardCondition.combatEnemiesEffectCount(["Curse"])).toBe(0);
     });
+
+    it("combatEffectCount : additionne les effets de tous les combattants, alliés et lanceur compris", () => {
+        const outsider = combatToken({id: "tokFoe3", actorId: "foe3", disposition: -1, effects: [{name: "Frost"}]});
+        const frozenCaster = combatToken({id: "tokMe", actorId: "me", disposition: 1, effects: [{name: "Frost"}]});
+        const ally = combatToken({id: "tokAlly", actorId: "ally", disposition: 1, effects: [{name: "Frost"}, {name: "Burn"}]});
+        const foe = combatToken({id: "tokFoe1", actorId: "foe1", disposition: -1, effects: [{name: "Frost"}]});
+        mountSides([frozenCaster, ally, foe, outsider], {combatants: [frozenCaster, ally, foe]});
+
+        expect(CardCondition.combatEffectCount(["Frost"])).toBe(3);
+        expect(CardCondition.combatEffectCount()).toBe(4);
+    });
+
+    it("combatEffectCount : 0 hors combat, même sans token du lanceur", () => {
+        mountSides([combatToken({id: "tokFoe1", actorId: "foe1", disposition: -1, effects: [{name: "Frost"}]})]);
+        expect(CardCondition.combatEffectCount(["Frost"])).toBe(1);
+
+        game.combat = null;
+        expect(CardCondition.combatEffectCount(["Frost"])).toBe(0);
+    });
 });
 
 /**

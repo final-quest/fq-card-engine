@@ -137,6 +137,11 @@
                     {{formInput ../fields.fq.fields.choices.element.fields.zoneWidth value=choice.zoneWidth
                                 name=(concat "system.fq.choices." i ".zoneWidth") rootId=../rootId}}
                 </div>
+                <div class="form-fields fq-zone-fields">
+                    <label>{{localize "FQCARDENGINE.ZoneMustBeFree"}}</label>
+                    {{formInput ../fields.fq.fields.choices.element.fields.zoneMustBeFree value=choice.zoneMustBeFree
+                                name=(concat "system.fq.choices." i ".zoneMustBeFree") rootId=../rootId}}
+                </div>
                 <div class="form-fields">
                     <label>{{localize "FQCARDENGINE.Damage"}}</label>
                     {{formInput ../fields.fq.fields.choices.element.fields.damage value=choice.damage
