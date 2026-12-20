@@ -51,6 +51,28 @@ export default class ReachRules {
     }
 
     /**
+     * L'étape du trajet d'où le mobile quitte la portée : la DERNIÈRE à laquelle
+     * il s'y trouvait encore. C'est là que l'observateur doit pouvoir le frapper,
+     * et donc le voir — un fuyard qui longe un mur pour sortir de l'allonge d'un
+     * garde ne lui offre une ouverture que s'il quitte sa portée en vue de lui.
+     *
+     * À n'interroger que sur un profil qui franchit la portée
+     * ({@link ReachRules.crossedOutward}) : l'origine y est alors à portée, et
+     * l'étape existe toujours.
+     *
+     * @param {number[]} distances - Le profil de distances (en cases) le long du trajet, origine incluse.
+     * @param {number}   reach     - La portée (en cases).
+     *
+     * @returns {number} L'indice de l'étape dans le profil, ou -1 si le mobile n'a jamais été à portée.
+     */
+    static departureIndex(distances, reach) {
+        if (!Array.isArray(distances)) {
+            return -1;
+        }
+        return distances.findLastIndex(distance => Number.isFinite(distance) && distance <= reach);
+    }
+
+    /**
      * Observateurs provoqués par un déplacement : ceux qui sont hostiles au mobile
      * ET dont le trajet franchit leur portée vers l'extérieur.
      *
@@ -72,7 +94,8 @@ export default class ReachRules {
      * @param {function(object): number}  reachOf   - La portée (en cases) d'un observateur.
      * @param {function(object): boolean} isHostile - L'hostilité d'un observateur envers le mobile.
      *
-     * @returns {Array<{observer: object, reach: number}>} Les observateurs provoqués et la portée retenue.
+     * @returns {Array<{observer: object, reach: number, departure: number}>} Les observateurs provoqués,
+     *          la portée retenue et l'étape du trajet d'où le mobile la quitte ({@link ReachRules.departureIndex}).
      */
     static provokers(profiles, reachOf, isHostile) {
         if (!Array.isArray(profiles)) {
@@ -85,7 +108,10 @@ export default class ReachRules {
             }
             const reach = reachOf(profile.observer);
             if (ReachRules.crossedOutward(profile.distances, reach)) {
-                provoked.push({observer: profile.observer, reach});
+                provoked.push({
+                    observer: profile.observer, reach,
+                    departure: ReachRules.departureIndex(profile.distances, reach)
+                });
             }
         }
         return provoked;

@@ -5,6 +5,7 @@ import ConditionProbe from "../roll/condition-probe.js";
 import WeaponDamage from "../roll/weapon-damage.js";
 import TargetingPredicates from "../shared/targeting-predicates.js";
 import ActivityMemo from "../shared/activity-memo.js";
+import LineOfSight from "../shared/line-of-sight.js";
 
 /**
  * Clé du réglage de monde qui active la fonctionnalité. Exportée pour que
@@ -29,6 +30,9 @@ export const OPPORTUNITY_ATTACK_SETTING = "OpportunityAttack";
  * La notion de camp n'est pas redéfinie ici : elle vient de
  * `TargetingPredicates.areEnemies`, partagée avec le ciblage « Combat » des
  * cartes, pour qu'« ennemi » veuille dire la même chose partout dans le module.
+ * Les murs non plus : un observateur qui ne voit pas le fuyard là où il quitte
+ * sa portée ne le frappe pas, selon la règle et le réglage du ciblage
+ * (`LineOfSight`).
  *
  * L'attaque est AUTOMATIQUE : aucun prompt, aucun refus possible. Tout se joue
  * sur le client du MJ désigné, qui est le seul à détecter et à résoudre.
@@ -202,11 +206,15 @@ export default class OpportunityAttack {
      * réaction ce round. Hostilité et portée sont ensuite appliquées par
      * `ReachRules.provokers`, à qui elles sont injectées.
      *
+     * La ligne de vue est jugée en dernier — c'est le test le plus coûteux, un
+     * lancer de segments par paire de cases — et seulement pour les observateurs
+     * déjà provoqués.
+     *
      * @param {object} movement - Le mouvement livré par le hook `moveToken`.
      * @param {object} mover    - Le TokenDocument qui se déplace.
      * @param {object} combat   - Le combat en cours.
      *
-     * @returns {Array<{observer: object, reach: number}>} Les tokens provoqués.
+     * @returns {Array<{observer: object, reach: number, departure: number}>} Les tokens provoqués.
      */
     static findProvokers(movement, mover, combat) {
         const observers = [...(game.canvas?.scene?.tokens ?? [])].filter(token =>
@@ -219,7 +227,37 @@ export default class OpportunityAttack {
         return ReachRules.provokers(
             profiles,
             (observer) => OpportunityAttack.reachOf(observer),
-            (observer) => TargetingPredicates.areEnemies(mover, observer));
+            (observer) => TargetingPredicates.areEnemies(mover, observer))
+            .filter(({observer, departure}) => OpportunityAttack.seesDeparture(observer, mover, movement, departure));
+    }
+
+    /**
+     * L'observateur voit-il le fuyard là où celui-ci quitte sa portée ?
+     *
+     * La vue est jugée à l'étape de DÉPART ({@link ReachRules.departureIndex}),
+     * pas à l'arrivée : le fuyard a déjà quitté l'allonge quand le hook se
+     * déclenche, et c'est en la quittant qu'il s'expose. Un adversaire séparé de
+     * lui par un mur — de part et d'autre d'une cloison, ou au détour d'un coin
+     * qu'il franchit avant de sortir de portée — ne peut pas l'atteindre.
+     *
+     * Même règle et même réglage que le ciblage des cartes et des armes : réglage
+     * éteint, aucun mur n'arrête rien. Une étape introuvable ne présume pas non
+     * plus de mur, comme `LineOfSight` hors canvas : la règle se perd plutôt que
+     * de taire une attaque sur une donnée manquante.
+     *
+     * @param {object} observer  - Le TokenDocument réactant.
+     * @param {object} mover     - Le TokenDocument qui se déplace.
+     * @param {object} movement  - Le mouvement livré par le hook `moveToken`.
+     * @param {number} departure - L'indice de l'étape de départ dans le trajet.
+     *
+     * @returns {boolean} `true` si aucun mur ne cache le fuyard à l'observateur à cette étape.
+     */
+    static seesDeparture(observer, mover, movement, departure) {
+        const point = ReachProfile.pathOf(movement)[departure];
+        if (!point) {
+            return true;
+        }
+        return !LineOfSight.isBlocked(observer, ReachProfile.footprintAt(point, mover));
     }
 
     /**

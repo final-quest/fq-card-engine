@@ -32,7 +32,7 @@
   "FQCARDENGINE.DiscardForActionSetting": "Sacrifice a card for an action point",
   "FQCARDENGINE.DiscardForActionSettingHint": "In combat, on their own turn, Shift + left click on a card in hand discards it and gives 1 action point back to its holder. No confirmation: the card goes on click.",
   "FQCARDENGINE.LineOfSightSetting": "Walls block targeting",
-  "FQCARDENGINE.LineOfSightSettingHint": "A target with no line of sight to the caster cannot be targeted: cards, spells, weapons and features are refused before anything is spent, and automatic targeting (adjacent, combat) no longer acquires it. A zone must be placed within sight of the caster, and only affects what its origin can see.",
+  "FQCARDENGINE.LineOfSightSettingHint": "A target with no line of sight to the caster cannot be targeted: cards, spells, weapons and features are refused before anything is spent, and automatic targeting (adjacent, combat) no longer acquires it. A zone must be placed within sight of the caster, and only affects what its origin can see. An opponent who cannot see a fleeing creature where it leaves their reach makes no opportunity attack against it.",
   "FQCARDENGINE.FaceUpModeSetting": "Face Up Mode",
   "FQCARDENGINE.FaceUpModeSettingHint": "Disables the ability to flip and shows the face when using the module",
   "FQCARDENGINE.ActorList": "Character List",

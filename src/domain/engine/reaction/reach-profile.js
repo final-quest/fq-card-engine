@@ -49,27 +49,60 @@ export default class ReachProfile {
      * @returns {Array<{observer: object, distances: number[]}>} Un profil par observateur retenu.
      */
     static buildDistanceProfiles(movement, mover, observers, prefilterCases = ReachProfile.PREFILTER_CASES) {
-        const origin = movement?.origin;
-        const waypoints = movement?.passed?.waypoints ?? [];
-        if (!origin || waypoints.length === 0) {
+        const points = ReachProfile.pathOf(movement);
+        if (points.length === 0) {
             return [];
         }
-        const points = [origin, ...waypoints];
         const profiles = [];
         for (const observer of observers ?? []) {
             if (!observer || observer.id === mover?.id) {
                 continue;
             }
-            const distances = points.map(point => Geometry.getMinDistanceBetweenTwoToken(
-                point.x, point.y, observer.x, observer.y,
-                point.width ?? mover?.width, observer.width,
-                point.height ?? mover?.height, observer.height));
+            const distances = points.map(point => {
+                const at = ReachProfile.footprintAt(point, mover);
+                return Geometry.getMinDistanceBetweenTwoToken(
+                    at.x, at.y, observer.x, observer.y, at.width, observer.width, at.height, observer.height);
+            });
             if (Math.min(...distances) > prefilterCases) {
                 continue;
             }
             profiles.push({observer, distances});
         }
         return profiles;
+    }
+
+    /**
+     * Les étapes d'un trajet, origine comprise — l'ordre et les indices des
+     * profils de distance ({@link ReachProfile.buildDistanceProfiles}).
+     *
+     * @param {object} movement - Le mouvement livré par le hook `moveToken`.
+     *
+     * @returns {object[]} Les étapes, ou un tableau vide si le trajet n'a ni origine ni étape.
+     */
+    static pathOf(movement) {
+        const origin = movement?.origin;
+        const waypoints = movement?.passed?.waypoints ?? [];
+        if (!origin || waypoints.length === 0) {
+            return [];
+        }
+        return [origin, ...waypoints];
+    }
+
+    /**
+     * L'emprise du mobile à une étape de son trajet, sous la forme d'un jeton :
+     * la position de l'étape, ses dimensions à défaut celles du document — ce
+     * que lisent la géométrie (distances) comme la ligne de vue (cases occupées).
+     *
+     * @param {object} point - L'étape du trajet.
+     * @param {object} mover - Le TokenDocument en mouvement.
+     *
+     * @returns {{x: number, y: number, width: number, height: number}} L'emprise du mobile à cette étape.
+     */
+    static footprintAt(point, mover) {
+        return {
+            x: point.x, y: point.y,
+            width: point.width ?? mover?.width, height: point.height ?? mover?.height
+        };
     }
 
     /**

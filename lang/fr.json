@@ -32,7 +32,7 @@
   "FQCARDENGINE.DiscardForActionSetting": "Sacrifier une carte pour un point d'action",
   "FQCARDENGINE.DiscardForActionSettingHint": "En combat et à son tour, Maj + clic gauche sur une carte de sa main la défausse et rend 1 point d'action à son porteur. Sans confirmation : la carte part au clic.",
   "FQCARDENGINE.LineOfSightSetting": "Les murs bloquent le ciblage",
-  "FQCARDENGINE.LineOfSightSettingHint": "Une cible qu'aucune ligne de vue ne relie au lanceur ne peut pas être visée : cartes, sorts, armes et aptitudes sont refusés avant de rien dépenser, et les ciblages automatiques (adjacent, combat) ne l'acquièrent plus. Une zone doit être posée en vue du lanceur, et ne touche que ce que son origine voit.",
+  "FQCARDENGINE.LineOfSightSettingHint": "Une cible qu'aucune ligne de vue ne relie au lanceur ne peut pas être visée : cartes, sorts, armes et aptitudes sont refusés avant de rien dépenser, et les ciblages automatiques (adjacent, combat) ne l'acquièrent plus. Une zone doit être posée en vue du lanceur, et ne touche que ce que son origine voit. Un adversaire qui ne voit pas un fuyard là où il quitte son allonge ne lui porte pas d'attaque d'opportunité.",
   "FQCARDENGINE.FaceUpModeSetting": "Mode face visible",
   "FQCARDENGINE.FaceUpModeSettingHint": "D\u00e9sactive la possibilit\u00e9 de retourner les cartes quand le module est actif",
   "FQCARDENGINE.ActorList": "Liste des personnages",

@@ -71,6 +71,28 @@ describe("ReachRules.crossedOutward", () => {
     });
 });
 
+describe("ReachRules.departureIndex", () => {
+
+    test("la dernière étape encore à portée, pas la première", () => {
+        expect(ReachRules.departureIndex([1, 2], 1)).toBe(0);
+        expect(ReachRules.departureIndex([1, 1, 1, 2, 3], 1)).toBe(2);
+    });
+
+    test("un aller-retour dans la portée retient la dernière étape à portée", () => {
+        expect(ReachRules.departureIndex([1, 2, 1, 3], 1)).toBe(2);
+    });
+
+    test("une allonge plus longue garde le mobile à portée plus longtemps", () => {
+        expect(ReachRules.departureIndex([1, 2, 3], 2)).toBe(1);
+    });
+
+    test("jamais à portée, ou profil illisible : aucune étape", () => {
+        expect(ReachRules.departureIndex([3, 4], 1)).toBe(-1);
+        expect(ReachRules.departureIndex([NaN, Infinity], 1)).toBe(-1);
+        expect(ReachRules.departureIndex(null, 1)).toBe(-1);
+    });
+});
+
 describe("ReachRules.provokers", () => {
     const hostile = {id: "hostile"};
     const ally = {id: "ally"};
@@ -81,7 +103,12 @@ describe("ReachRules.provokers", () => {
             {observer: ally, distances: [1, 2]},
         ];
         expect(ReachRules.provokers(profiles, () => 1, (o) => o.id === "hostile"))
-            .toEqual([{observer: hostile, reach: 1}]);
+            .toEqual([{observer: hostile, reach: 1, departure: 0}]);
+    });
+
+    test("chaque provocation désigne l'étape d'où le mobile quitte la portée", () => {
+        expect(ReachRules.provokers([{observer: hostile, distances: [1, 1, 2, 3]}], () => 1, () => true))
+            .toEqual([{observer: hostile, reach: 1, departure: 1}]);
     });
 
     test("un hostile dont la portée n'est pas franchie n'est pas retenu", () => {
@@ -104,8 +131,8 @@ describe("ReachRules.provokers", () => {
         ];
         const reachOf = (o) => (o.id === "short" ? 1 : 2);
         expect(ReachRules.provokers(profiles, reachOf, () => true)).toEqual([
-            {observer: shortReach, reach: 1},
-            {observer: longReach, reach: 2},
+            {observer: shortReach, reach: 1, departure: 0},
+            {observer: longReach, reach: 2, departure: 0},
         ]);
     });
 

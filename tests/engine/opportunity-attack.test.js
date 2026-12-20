@@ -234,6 +234,105 @@ describe("OpportunityAttack.findProvokers", () => {
     });
 });
 
+/**
+ * Les murs arrêtent l'attaque d'opportunité comme ils arrêtent le ciblage :
+ * même règle (`LineOfSight`), même réglage. La vue est jugée là où le fuyard
+ * QUITTE la portée de l'observateur — la dernière étape où il y était encore.
+ */
+describe("OpportunityAttack.findProvokers — murs", () => {
+    let previousCanvas;
+
+    beforeEach(() => {
+        previousCanvas = globalThis.CONFIG?.Canvas;
+    });
+
+    afterEach(() => {
+        globalThis.CONFIG.Canvas = previousCanvas;
+        delete globalThis.game;
+        delete globalThis.FqCardEngineModule;
+    });
+
+    /**
+     * Monte le monde avec un mur vertical à l'abscisse `wallX` (pixels) : il
+     * coupe tout segment qui le traverse.
+     *
+     * @param {object[]} tokens            - Les tokens de la scène.
+     * @param {number}   wallX             - L'abscisse du mur, en pixels.
+     * @param {boolean}  [lineOfSight=true] - Le réglage « Les murs bloquent le ciblage ».
+     *
+     * @returns {void}
+     */
+    function mockWalledWorld(tokens, wallX, lineOfSight = true) {
+        mockWorld(tokens);
+        game.settings.get = (scope, key) => scope === MODULE
+            && (key === OPPORTUNITY_ATTACK_SETTING || (key === "LineOfSight" && lineOfSight));
+        globalThis.CONFIG.Canvas = {
+            polygonBackends: {
+                sight: {testCollision: (from, to) => (from.x - wallX) * (to.x - wallX) < 0}
+            }
+        };
+    }
+
+    const provokedIds = (movement, mover) =>
+        OpportunityAttack.findProvokers(movement, mover, game.combat).map(p => p.observer.id);
+
+    test("un mur entre l'observateur et le fuyard l'empêche de frapper", () => {
+        const observer = makeToken({id: "obs", cx: 0, disposition: HOSTILE});
+        const mover = makeToken({id: "mover", cx: 1, disposition: FRIENDLY});
+        // Le mur passe entre (0,0) et (1,0) : les deux jetons sont au contact,
+        // mais de part et d'autre d'une cloison.
+        mockWalledWorld([observer, mover], 100);
+
+        expect(provokedIds(movementOf(at(1, 0), at(2, 0), at(3, 0)), mover)).toEqual([]);
+    });
+
+    test("un mur qui ne sépare pas les deux jetons ne change rien", () => {
+        const observer = makeToken({id: "obs", cx: 0, disposition: HOSTILE});
+        const mover = makeToken({id: "mover", cx: 1, disposition: FRIENDLY});
+        mockWalledWorld([observer, mover], 1000);
+
+        expect(provokedIds(movementOf(at(1, 0), at(2, 0), at(3, 0)), mover)).toEqual(["obs"]);
+    });
+
+    test("un fuyard qui finit derrière un mur provoque s'il a quitté la portée en vue", () => {
+        const observer = makeToken({id: "obs", cx: 0, disposition: HOSTILE});
+        const mover = makeToken({id: "mover", cx: 1, disposition: FRIENDLY});
+        // Le mur coupe (2,0) de (3,0) : l'arrivée est cachée, le départ ne l'est pas.
+        mockWalledWorld([observer, mover], 250);
+
+        expect(provokedIds(movementOf(at(1, 0), at(2, 0), at(3, 0)), mover)).toEqual(["obs"]);
+    });
+
+    test("c'est la dernière étape à portée qui compte, pas l'origine du trajet", () => {
+        const observer = makeToken({id: "hallebarde", cx: 0, disposition: HOSTILE, items: [melee(10)]});
+        const mover = makeToken({id: "mover", cx: 1, disposition: FRIENDLY});
+        // Allonge de 2 cases : le fuyard est encore à portée en (2,0), qu'un mur
+        // cache à l'observateur ; seule l'origine (1,0) lui était visible.
+        mockWalledWorld([observer, mover], 200);
+
+        expect(provokedIds(movementOf(at(1, 0), at(2, 0), at(3, 0)), mover)).toEqual([]);
+    });
+
+    test("réglage éteint : les murs n'arrêtent rien, comme pour le ciblage", () => {
+        const observer = makeToken({id: "obs", cx: 0, disposition: HOSTILE});
+        const mover = makeToken({id: "mover", cx: 1, disposition: FRIENDLY});
+        mockWalledWorld([observer, mover], 100, false);
+
+        expect(provokedIds(movementOf(at(1, 0), at(2, 0), at(3, 0)), mover)).toEqual(["obs"]);
+    });
+
+    test("seul l'observateur caché est écarté, les autres frappent toujours", () => {
+        const hidden = makeToken({id: "cache", cx: 0, disposition: HOSTILE});
+        const seen = makeToken({id: "vu", cx: 2, disposition: HOSTILE});
+        const mover = makeToken({id: "mover", cx: 1, disposition: FRIENDLY});
+        mockWalledWorld([hidden, seen, mover], 100);
+
+        // Entre les deux, le fuyard monte depuis (1,0) et quitte l'allonge de
+        // chacun ; le mur ne le cache qu'à celui de gauche.
+        expect(provokedIds(movementOf(at(1, 0), at(1, -1), at(1, -2)), mover)).toEqual(["vu"]);
+    });
+});
+
 describe("OpportunityAttack.resolve", () => {
     let trigger;
 

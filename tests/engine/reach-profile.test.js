@@ -129,6 +129,27 @@ describe("ReachProfile.buildDistanceProfiles", () => {
     });
 });
 
+describe("ReachProfile.pathOf / footprintAt — les étapes d'un trajet", () => {
+
+    test("l'origine précède les étapes, dans l'ordre des profils de distance", () => {
+        expect(ReachProfile.pathOf(movementOf(at(1, 0), at(2, 0), at(3, 0)))).toEqual([at(1, 0), at(2, 0), at(3, 0)]);
+    });
+
+    test("un trajet sans origine ou sans étape n'a pas de chemin", () => {
+        expect(ReachProfile.pathOf({origin: at(1, 0), passed: {waypoints: []}})).toEqual([]);
+        expect(ReachProfile.pathOf({passed: {waypoints: [at(2, 0)]}})).toEqual([]);
+        expect(ReachProfile.pathOf(undefined)).toEqual([]);
+    });
+
+    test("l'emprise prend la position de l'étape et, à défaut des siennes, les dimensions du document", () => {
+        const mover = {id: "mover", x: 0, y: 0, width: 2, height: 2};
+
+        expect(ReachProfile.footprintAt(at(3, 1), mover)).toEqual({x: 300, y: 100, width: 2, height: 2});
+        expect(ReachProfile.footprintAt({...at(3, 1), width: 1, height: 3}, mover))
+            .toEqual({x: 300, y: 100, width: 1, height: 3});
+    });
+});
+
 describe("ReachProfile.reachToCases", () => {
 
     test("conversion des portées dnd5e réelles sur une grille de 5 pieds", () => {
