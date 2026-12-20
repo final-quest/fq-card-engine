@@ -2,6 +2,8 @@ import {describe, expect, it} from "vitest";
 import fs from "fs";
 import path from "path";
 import {SOURCE_DIR} from "./pack-source.js";
+import TargetingPredicates from "../../src/domain/engine/shared/targeting-predicates.js";
+import CardFqSystem from "../../src/domain/system/cards/card-fq-system.mjs";
 
 /**
  * Garde d'intégrité des decks de classe et des pools de stats, pendant la passe
@@ -148,6 +150,12 @@ function detectIssues() {
                 if (choice.minReach !== "" && choice.maxReach !== "" && min > max) {
                     issues.push(`portée :: ${label} :: choix ${index + 1} (${min} > ${max})`);
                 }
+                // Sans portée ni type de ciblage, le moteur résout le choix sur
+                // son lanceur : un jet d'attaque ou de sauvegarde n'y atteint
+                // jamais la cible désignée, et rien ne le signale en jeu.
+                if (CardFqSystem.hasHitRoll(choice) && !TargetingPredicates.cardTargetsOthers(choice)) {
+                    issues.push(`ciblage :: ${label} :: choix ${index + 1} (${choice.hitType} sans cible)`);
+                }
             }
         }
     }
@@ -192,7 +200,7 @@ describe("Intégrité des decks de classe et des pools de stats", () => {
         expect(classes.length).toBeGreaterThan(0);
     });
 
-    it("aucune anomalie nouvelle (niveau, exemplaires, classe, image, portée, pools et module des stats)", () => {
+    it("aucune anomalie nouvelle (niveau, exemplaires, classe, image, portée, ciblage, pools et module des stats)", () => {
         expect(issues.filter(issue => !KNOWN_ISSUES.has(issue))).toEqual([]);
     });
 
