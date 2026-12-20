@@ -781,8 +781,10 @@ export default class CardEffect {
                 effect.origin = OriginFQEffectLabel;
             }
             for (const change of effect.changes ?? []) {
-                if (change.key === "system.fq.bonus.dot") {
-                    change.value = CardEffect.#signDot(change.value);
+                // Les champs FORMULE ne sont jamais numérisés : leur valeur reste un
+                // morceau de formule, signé pour survivre à la concaténation.
+                if (CardEffect.#FORMULA_KEYS.includes(change.key)) {
+                    change.value = CardEffect.#signFormulaPart(change.value);
                     continue;
                 }
                 if (change.key === "macro.execute") {
@@ -795,8 +797,7 @@ export default class CardEffect {
                 // lanceur ont déjà été substituées en amont : un @ restant est une
                 // référence DYNAMIQUE résolue par DAE sur l'acteur porteur, ex. le
                 // `@attributes.hp.value` du statut virus — la numériser la détruirait).
-                if (!["system.fq.bonus.damage", "system.fq.bonus.heal", "macro.execute"].includes(change.key)
-                    && !String(change.value).includes("@")) {
+                if (change.key !== "macro.execute" && !String(change.value).includes("@")) {
                     // `rollDiceSync` et non `rollResultSync` : une valeur peut porter un
                     // dé (« -1d6 » points d'action), que Foundry refuse d'évaluer en synchrone.
                     try {
@@ -1047,21 +1048,30 @@ export default class CardEffect {
     }
 
     /**
-     * Prépare la valeur d'un changement de dégâts par tour (`fq.bonus.dot`) :
-     * les effets CONCATÈNENT ce champ texte, chaque morceau doit donc ouvrir sur
-     * son signe (`+1[poison]`, `-6`) — sans quoi `1` suivi de `1` ferait `11`.
+     * Les champs d'acteur qui portent une FORMULE et non un nombre : bonus de
+     * dégâts, bonus de soin et dégâts par tour.
+     *
+     * @type {ReadonlyArray<string>}
+     */
+    static #FORMULA_KEYS = Object.freeze(["system.fq.bonus.damage", "system.fq.bonus.heal", "system.fq.bonus.dot"]);
+
+    /**
+     * Prépare la valeur d'un changement sur un champ formule (`#FORMULA_KEYS`) :
+     * Foundry « additionne » un champ texte en le CONCATÉNANT, chaque morceau
+     * doit donc ouvrir sur son opérateur (`+1[poison]`, `-6`, `* 2`) — sans quoi
+     * trois effets `1` empilés feraient `111` au lieu de `+1+1+1`.
      *
      * Rien n'y est figé : la formule, types et dés compris, est lancée à chaque
-     * début de tour du porteur (`Damage.damageOverTime`), et une référence `@`
-     * restante se résout sur lui.
+     * usage (jet de dégâts ou de soin, début de tour du porteur pour les dégâts
+     * par tour), et une référence `@` restante se résout sur le porteur.
      *
      * @param {string|number} value - La valeur saisie sur la carte.
      *
      * @returns {string} La valeur prête à être concaténée.
      */
-    static #signDot(value) {
+    static #signFormulaPart(value) {
         const text = String(value ?? "").trim();
-        return !text || /^[+-]/.test(text) ? text : `+${text}`;
+        return !text || /^[+\-*/%]/.test(text) ? text : `+${text}`;
     }
 
     /**

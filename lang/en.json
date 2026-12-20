@@ -899,7 +899,7 @@
   "FQCARDTITLE.ManaRecoveryIII": "Mana Recovery III",
   "FQCARDDESCRIPTION.ManaRecoveryIII": "Recover 3 mana points.",
   "FQCARDTITLE.ManaCapture": "Mana Capture",
-  "FQCARDDESCRIPTION.ManaCapture": "When you take damage, recover {0_mana} mana points.",
+  "FQCARDDESCRIPTION.ManaCapture": "When you take damage, recover @wis mana points (3 at most).",
   "FQCARDTITLE.DrawIII": "Draw III",
   "FQCARDDESCRIPTION.DrawIII": "Draw 3 cards.",
   "FQCARDTITLE.Incantation": "Incantation",

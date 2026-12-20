@@ -246,12 +246,37 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
 
         const [res] = await CardEffect.createEffectsFromData(input);
 
-        expect(res.changes[0].value).toBe("1+2");
-        expect(res.changes[1].value).toBe("2+3");
+        expect(res.changes[0].value).toBe("+1+2");
+        expect(res.changes[1].value).toBe("+2+3");
 
         const calls = global.Roll.mock.calls.map((c) => c[0]);
         expect(calls).not.toContain("1+2");
         expect(calls).not.toContain("2+3");
+    });
+
+    it("signe les bonus de dégâts et de soin : trois « 1 » empilés font +1+1+1, pas 111", async () => {
+        const stacked = async (key, value) => {
+            const effects = await Promise.all([1, 2, 3].map(() =>
+                CardEffect.createEffectsFromData({data: [{name: "Bonus", changes: [{key, value, type: "add"}]}]})));
+            // Foundry additionne un champ texte en le concaténant.
+            return effects.map(([effect]) => effect.changes[0].value).join("");
+        };
+
+        expect(await stacked("system.fq.bonus.damage", "1")).toBe("+1+1+1");
+        expect(await stacked("system.fq.bonus.heal", "3")).toBe("+3+3+3");
+    });
+
+    it("laisse intact un bonus de dégâts ou de soin qui porte déjà son opérateur", async () => {
+        const valueOf = async value => {
+            const [effect] = await CardEffect.createEffectsFromData(
+                {data: [{name: "Bonus", changes: [{key: "system.fq.bonus.damage", value, type: "add"}]}]});
+            return effect.changes[0].value;
+        };
+
+        expect(await valueOf("+@con")).toBe("+@con");
+        expect(await valueOf("-1")).toBe("-1");
+        expect(await valueOf("* 2")).toBe("* 2");
+        expect(await valueOf("")).toBe("");
     });
 
     describe("checkIfCanUseCard — eval custom", () => {

@@ -599,7 +599,7 @@
           "choices": [
             {
               "action": "",
-              "mana": "@wis",
+              "mana": "min(3,@wis)",
               "zeal": "-1",
               "reactive": true,
               "hp": "",
@@ -622,7 +622,7 @@
               "messages": [
                 {
                   "key": "FQCARDENGINE.CardMsgManaRecover",
-                  "arg": "{\"mana\": \"@wis\"}"
+                  "arg": "{\"mana\": \"@wis (max 3)\"}"
                 }
               ],
               "replayable": "",
