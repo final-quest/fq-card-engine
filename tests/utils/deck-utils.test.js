@@ -874,6 +874,35 @@ describe("TradingCards", () => {
             );
         });
 
+        it("crée le deck avec aussi les cartes neutres de niveau 1, comptées dans le plancher", async () => {
+            game.combat = null;
+            const warrior = {name: "Warrior", system: {isOriginalClass: true, levels: 1}};
+            game.user.character = {id: "user1", name: "CharacterName"};
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([warrior]);
+
+            const starting = {name: "Starting", system: {fq: {level: 1, maxSameCard: 2}}};
+            const neutralStart = {name: "NeutralStart", system: {fq: {level: 1, maxSameCard: 1}}};
+            const neutralLater = {name: "NeutralLater", system: {fq: {level: 2, maxSameCard: 1}}};
+            game.packs.get = vi.fn(() => ({
+                getDocuments: vi.fn().mockResolvedValue([
+                    {name: "Warrior Base", system: {someBase: true}, cards: [starting]},
+                    {name: "Neutral Base", system: {someBase: true}, cards: [neutralStart, neutralLater]}
+                ])
+            }));
+
+            await TradingCards.updateDeckForActor("user1");
+
+            expect(Cards.create).toHaveBeenCalledWith(expect.objectContaining({
+                system: expect.objectContaining({
+                    fq: expect.objectContaining({type: "DECK", minSize: 3})
+                })
+            }));
+            expect(TradingCards.createCardsForDeck).toHaveBeenNthCalledWith(2,
+                expect.objectContaining({id: "newDeck"}),
+                [starting, starting, neutralStart]
+            );
+        });
+
         it("should never repopulate an existing deck nor recompute its floor", async () => {
             const warrior = {name: "Warrior", system: {isOriginalClass: true, levels: 2}};
             game.user.character = {id: "user1", name: "CharacterName"};

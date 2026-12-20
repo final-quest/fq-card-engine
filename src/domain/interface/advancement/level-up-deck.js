@@ -6,12 +6,15 @@
  * choisi de jouer : c'est lui qui porte sa spécialisation. Un personnage qui
  * n'a pas encore de deck — à la création, avant que la première classe ne l'ait
  * fait naître — est conseillé d'après les cartes que sa classe lui débloque,
- * qui sont exactement celles avec lesquelles son deck va naître.
+ * qui sont exactement celles avec lesquelles son deck va naître. Pendant une
+ * montée de niveau qui a son étape « Cartes », c'est le brouillon qu'on y compose
+ * qui fait foi : le conseil suit le deck tel qu'il sera.
  */
 import PackUtils from "../../../core/utils/pack.utils.js";
 import {DECK_TYPE, findStack} from "../../trading/card-stacks.js";
 import {PATTERN_PACK_NAME} from "../../engine/shared/card-encyclopedia.js";
 import {summarizeDeck} from "../../engine/shared/level-up-advice.js";
+import {levelUpDraft} from "./level-up-draft.js";
 
 /**
  * D'où viennent les cartes lues : le deck du personnage, ou les cartes
@@ -94,11 +97,18 @@ const flowDecks = new WeakMap();
  * compendium des decks patrons à chaque clic. Une lecture qui échoue est
  * oubliée, pour être retentée au rendu suivant.
  *
+ * Le brouillon de l'étape « Cartes », lui, change à chaque retour sur l'étape :
+ * il est relu à chaque fois, ce qui ne coûte qu'un passage sur ses cartes.
+ *
  * @param {object} flow - Le flux d'avancement.
  *
  * @returns {Promise<{source: ?string, summary: ?object}>} Voir `readLevelUpDeck`.
  */
 export function readFlowDeck(flow) {
+    const draft = levelUpDraft(flow.manager)?.documents() ?? [];
+    if (draft.length) {
+        return Promise.resolve({source: DECK_SOURCE.deck, summary: summarizeDeck(groupCopies(draft))});
+    }
     let reading = flowDecks.get(flow);
     if (!reading) {
         const advancement = flow.advancement;

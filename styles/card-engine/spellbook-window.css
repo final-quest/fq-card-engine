@@ -569,3 +569,23 @@
         animation: none;
     }
 }
+
+/* ============================================================
+   MARQUE « NOUVEAU » — coin supérieur droit (la pastille « Innée » tient le
+   coin gauche) : les cartes que la montée de niveau débloque, dans l'étape
+   « Cartes » de l'assistant.
+   ============================================================ */
+.fq-spellbook-card-new {
+    top: 2px;
+    right: 2px;
+    padding: 1px 5px;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: Georgia, serif;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(var(--fq-ink-rgb), 1);
+    background: var(--fq-gold-bright);
+    border: 1px solid var(--fq-gold-dark);
+    box-shadow: 0 0 6px rgba(var(--fq-black-rgb), 0.6);
+}

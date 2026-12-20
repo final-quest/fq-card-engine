@@ -12,13 +12,16 @@ import {
     sourceNote,
     whenInPage
 } from "../../src/domain/interface/advancement/level-up-deck.js";
+import {setLevelUpDraft} from "../../src/domain/interface/advancement/level-up-draft.js";
+import DraftDeck from "../../src/domain/trading/draft-deck.js";
 
 /**
  * Collecte des cartes qui fondent le conseil de montée de niveau
  * (`src/domain/interface/advancement/level-up-deck.js`).
  *
  * Ce que ces tests verrouillent : QUEL deck est lu. Le conseil doit suivre les
- * cartes que le joueur a choisi de jouer, et ne se rabattre sur celles de la
+ * cartes que le joueur a choisi de jouer — celles du brouillon de l'étape
+ * « Cartes » pendant la montée de niveau —, et ne se rabattre sur celles de la
  * classe que pour un personnage qui n'a pas encore de deck. Les cartes sont
  * fabriquées ; aucune donnée de carte réelle n'est lue.
  */
@@ -118,6 +121,30 @@ describe("readFlowDeck", () => {
 
         expect(second).toBe(first);
         expect(documentsFrom).toHaveBeenCalledTimes(2);
+    });
+
+    it("suit le brouillon de l'étape « Cartes », relu à chaque rendu", async () => {
+        const manager = {};
+        const flow = {...makeFlow(), manager};
+        const draft = new DraftDeck({cards: [patternCard("Coup", 1, 6, {damage: "@str"})]});
+        setLevelUpDraft(manager, draft);
+
+        const before = await readFlowDeck(flow);
+        await draft.createEmbeddedDocuments("Card", [patternCard("Sort", 1, 2, {mana: "-1"})]);
+        const after = await readFlowDeck(flow);
+
+        expect(before.source).toBe(DECK_SOURCE.deck);
+        expect(before.summary.copies).toBe(1);
+        expect(after.summary.copies).toBe(2);
+        expect(after.summary.mana.copies).toBe(1);
+        expect(documentsFrom).not.toHaveBeenCalled();
+    });
+
+    it("se rabat sur la lecture habituelle quand le brouillon est vide", async () => {
+        const manager = {};
+        setLevelUpDraft(manager, new DraftDeck({cards: []}));
+
+        expect((await readFlowDeck({...makeFlow(), manager})).source).toBe(DECK_SOURCE.classCards);
     });
 
     it("oublie une lecture qui a échoué, pour la retenter", async () => {

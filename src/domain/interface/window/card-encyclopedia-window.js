@@ -1,5 +1,5 @@
 import DisplayCard from "../card-svg/display-card.js";
-import SpellbookWindow from "./spellbook-window.js";
+import SpellbookView from "./spellbook-view.js";
 import {
     buildEncyclopediaGroups, encyclopediaLevelOptions, loadEncyclopediaCards
 } from "../../engine/shared/card-encyclopedia.js";
@@ -23,7 +23,7 @@ const {ApplicationV2, HandlebarsApplicationMixin} = foundry.applications.api;
  * et n'écoute aucun hook ensuite.
  *
  * Les gestes de présentation partagés avec le grimoire — tooltip de nom,
- * pastille de niveau, filtres, aperçu — sont appelés sur `SpellbookWindow`
+ * pastille de niveau, filtres, aperçu — sont appelés sur `SpellbookView`
  * plutôt que recopiés : ce sont des helpers statiques qui ne touchent qu'au
  * DOM reçu en argument, et le gabarit de cette fenêtre reprend exactement les
  * classes `fq-spellbook-*` qu'ils ciblent. Rien n'est repris en revanche des
@@ -154,7 +154,7 @@ export default class CardEncyclopediaWindow extends HandlebarsApplicationMixin(A
         const gridElement = this.element.querySelector(".fq-spellbook-grid");
         const toolbarElement = this.element.querySelector(".fq-spellbook-toolbar");
         if (toolbarElement && gridElement) {
-            SpellbookWindow.bindFilterControls(toolbarElement, gridElement, filters => {
+            SpellbookView.bindFilterControls(toolbarElement, gridElement, filters => {
                 this.#filters = filters;
             });
         }
@@ -174,7 +174,7 @@ export default class CardEncyclopediaWindow extends HandlebarsApplicationMixin(A
                     control.value = value;
                 }
             }
-            SpellbookWindow.applyFilters(gridElement, this.#filters);
+            SpellbookView.applyFilters(gridElement, this.#filters);
             toolbarElement.classList.toggle(
                 "fq-spellbook-toolbar--filtered",
                 !!(this.#filters.classKey || this.#filters.level || this.#filters.search)
@@ -237,7 +237,7 @@ export default class CardEncyclopediaWindow extends HandlebarsApplicationMixin(A
     async #renderCardsInto(container, entries) {
         container.replaceChildren();
         const contents = await Promise.all(entries.map(({card}) => foundry.applications.handlebars.renderTemplate(
-            "modules/fq-card-engine/src/templates/board/card.hbs", SpellbookWindow.buildCardRenderData(card)
+            "modules/fq-card-engine/src/templates/board/card.hbs", SpellbookView.buildCardRenderData(card)
         )));
         contents.forEach((raw, i) => {
             const el = $(raw)[0];
@@ -247,9 +247,9 @@ export default class CardEncyclopediaWindow extends HandlebarsApplicationMixin(A
             const {card, generated} = entries[i];
             el.classList.add("fq-spellbook-card", "fq-encyclopedia-card");
             el.setAttribute("draggable", "false");
-            SpellbookWindow.applyNameTooltip(el);
+            SpellbookView.applyNameTooltip(el);
             const level = Number(card?.system?.fq?.level) || 0;
-            SpellbookWindow.applyLevelBadge(el, level);
+            SpellbookView.applyLevelBadge(el, level);
             if (generated) {
                 CardEncyclopediaWindow.applyGeneratedBadge(el);
             }
@@ -280,8 +280,8 @@ export default class CardEncyclopediaWindow extends HandlebarsApplicationMixin(A
         if (!toolbarElement || !gridElement) {
             return;
         }
-        SpellbookWindow.resetFilterControls(toolbarElement);
-        this.#filters = SpellbookWindow.refreshFilters(toolbarElement, gridElement);
+        SpellbookView.resetFilterControls(toolbarElement);
+        this.#filters = SpellbookView.refreshFilters(toolbarElement, gridElement);
     }
 
     /**
@@ -321,13 +321,13 @@ export default class CardEncyclopediaWindow extends HandlebarsApplicationMixin(A
         if (!previewElement) {
             return;
         }
-        await SpellbookWindow.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card);
         // Le rendu du gabarit est asynchrone : un re-rendu survenu pendant
         // l'attente aurait détaché le conteneur capturé plus haut, et la carte
         // s'écrirait dans un nœud invisible.
         const current = this.element?.querySelector(".fq-spellbook-preview-content");
         if (current && current !== previewElement) {
-            await SpellbookWindow.renderPreviewCard(current, card);
+            await SpellbookView.renderPreviewCard(current, card);
         }
     }
 

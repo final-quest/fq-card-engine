@@ -5,7 +5,7 @@ import {fqClassChoices} from "../../classes.js";
 /**
  * Fonctions pures de préparation de la grille du grimoire : tri, groupement
  * par classe et calcul de l'état de distribution. Aucune dépendance à
- * `ApplicationV2` ni au DOM — la fenêtre du grimoire (`SpellbookWindow`) les
+ * `ApplicationV2` ni au DOM — la vue du grimoire (`SpellbookView`) les
  * consomme mais elles restent testables indépendamment d'elle.
  */
 

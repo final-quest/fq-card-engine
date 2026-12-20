@@ -50,7 +50,11 @@ Hooks.on("setup", function () {
         "modules/fq-card-engine/src/templates/dialog-play.hbs",
         "modules/fq-card-engine/src/templates/advancement/stat-tiles.hbs",
         "modules/fq-card-engine/src/templates/advancement/ability-tiles.hbs",
-        "modules/fq-card-engine/src/templates/advancement/level-up-choice.hbs"];
+        "modules/fq-card-engine/src/templates/advancement/level-up-choice.hbs",
+        // Partiel de l'étape « Cartes » : il doit être enregistré avant son premier
+        // rendu, que le grimoire ait été ouvert ou non.
+        "modules/fq-card-engine/src/templates/spellbook/spellbook-view.hbs",
+        "modules/fq-card-engine/src/templates/advancement/cards-step.hbs"];
 
     foundry.applications.handlebars.loadTemplates(templatePaths).then(() => {
         console.info("Better Hand templates preloaded");

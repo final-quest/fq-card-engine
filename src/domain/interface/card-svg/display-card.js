@@ -691,7 +691,7 @@ export default class DisplayCard {
      * template `card.hbs` : image, nom, description (et sa taille), bulles de
      * la carte, marque « innée », uuid et le suffixe d'identifiants SVG du
      * rendu (`svgUid`, cf. {@link DisplayCard.nextSvgUid}). Partagé par
-     * `HandBoard`, `SpellbookWindow` et `CardSelection`, qui y ajoutent chacun
+     * `HandBoard`, `SpellbookView` et `CardSelection`, qui y ajoutent chacun
      * leurs champs propres (états de main, `cardsid`, `back`…) — les trois
      * vues restent volontairement indépendantes les unes des autres (aucun
      * import croisé entre fichiers de `interface/window/`), seul ce socle est

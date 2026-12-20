@@ -353,3 +353,16 @@
 select.fq-level-up-choice {
     max-width: 22rem;
 }
+
+/* ── Étape « Cartes » : la vue du grimoire dans l'assistant ── */
+/* L'assistant n'a pas de hauteur propre : la vue en reçoit une, pour que la
+   grille défile sous la barre d'outils au lieu d'allonger la fenêtre. */
+.fq-cards-flow .fq-spellbook-body {
+    height: min(64vh, 640px);
+}
+
+.fq-cards-step-intro {
+    margin: 0 0 8px;
+    color: var(--fq-gold-bright);
+    font-weight: 600;
+}

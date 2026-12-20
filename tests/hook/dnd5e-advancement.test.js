@@ -1,7 +1,10 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import TradingCards, {DECK_TYPE, SPELLBOOK_TYPE} from "../../src/domain/trading/trading-cards.js";
+import TradingCards, {DECK_TYPE} from "../../src/domain/trading/trading-cards.js";
 import SpellbookWindow from "../../src/domain/interface/window/spellbook-window.js";
 import HitPointsGuard from "../../src/domain/system/actors/hit-points-guard.js";
+import CardsStep from "../../src/domain/interface/advancement/cards-step.js";
+import {setLevelUpDraft} from "../../src/domain/interface/advancement/level-up-draft.js";
+import DraftDeck from "../../src/domain/trading/draft-deck.js";
 
 vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
     socket: {
@@ -24,83 +27,111 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-// Le Set privé pendingSpellbookOpens (src/hook/integration/dnd5e.hook.js) vit
-// au niveau du module, jamais réinitialisé entre les tests de ce fichier :
-// chaque test DOIT consommer (déclencher fq-card-engine.deckRebuilt pour) toute
-// attente qu'il arme, sous peine de fuiter vers le test suivant.
-describe("hook/integration/dnd5e — ouverture automatique du grimoire (LEVEL-04)", () => {
+// La Map privée pendingDrafts (src/hook/integration/dnd5e.hook.js) vit au
+// niveau du module, jamais réinitialisée entre les tests de ce fichier : chaque
+// test DOIT consommer (déclencher fq-card-engine.deckRebuilt pour) toute attente
+// qu'il arme, sous peine de fuiter vers le test suivant.
 
-    it("arme l'attente d'ouverture chez le propriétaire de l'acteur, ouvre seulement une fois le rebuild signalé", () => {
-        const getFirstDeckSpy = vi.spyOn(TradingCards, "getFirstDeck")
-            .mockImplementation((actorId, typeFq) => (typeFq === SPELLBOOK_TYPE ? {id: "book-a"} : {id: "deck-a"}));
+/**
+ * Une montée de niveau validée, avec le brouillon de son étape « Cartes ».
+ *
+ * @param {string} actorId - Le personnage qui monte.
+ *
+ * @returns {{manager: object, draft: DraftDeck, applySpy: Function}}
+ */
+function levelUpWithDraft(actorId) {
+    const manager = {actor: {id: actorId}};
+    const draft = new DraftDeck({cards: []});
+    const applySpy = vi.spyOn(draft, "applyTo").mockResolvedValue(true);
+    setLevelUpDraft(manager, draft);
+    return {manager, draft, applySpy};
+}
+
+describe("hook/integration/dnd5e — étape « Cartes » de la montée de niveau", () => {
+
+    it("insère l'étape au rendu de l'assistant et l'élargit pour elle", () => {
+        expect(getHook("dnd5e.preAdvancementManagerRender")).toBe(CardsStep.insert);
+        expect(getHook("renderAdvancementManager")).toBe(CardsStep.fitManager);
+    });
+
+    it("n'ouvre jamais le grimoire après une montée de niveau, étape « Cartes » ou non", async () => {
+        vi.spyOn(TradingCards, "getFirstDeck").mockImplementation(() => ({id: "deck-a", cards: []}));
         const openSpy = vi.spyOn(SpellbookWindow, "open").mockImplementation(() => {});
+        const {manager} = levelUpWithDraft("char-a");
 
-        getHook("dnd5e.advancementManagerComplete")({actor: {id: "char-a"}});
+        getHook("dnd5e.advancementManagerComplete")({actor: {id: "char-z"}});
+        getHook("dnd5e.advancementManagerComplete")(manager);
+        await getHook("fq-card-engine.deckRebuilt")("char-z");
+        await getHook("fq-card-engine.deckRebuilt")("char-a");
 
-        // Piège d'ordonnancement (Pitfall 1) : rien ne s'ouvre avant le signal de fin de rebuild.
         expect(openSpy).not.toHaveBeenCalled();
+    });
 
-        getHook("fq-card-engine.deckRebuilt")("char-a");
+    it("applique le brouillon au deck une fois le grimoire reconstruit, pas avant", async () => {
+        const deck = {id: "deck-f", cards: []};
+        const getFirstDeckSpy = vi.spyOn(TradingCards, "getFirstDeck").mockReturnValue(deck);
+        const {manager, applySpy} = levelUpWithDraft("char-f");
+
+        getHook("dnd5e.advancementManagerComplete")(manager);
+        expect(applySpy).not.toHaveBeenCalled();
+
+        await getHook("fq-card-engine.deckRebuilt")("char-f");
 
         // Le troisième argument coupe l'avertissement : une reconstruction
         // interrompue en a déjà émis un pour la même cause.
-        expect(getFirstDeckSpy).toHaveBeenCalledWith("char-a", SPELLBOOK_TYPE, false);
-        expect(getFirstDeckSpy).toHaveBeenCalledWith("char-a", DECK_TYPE, false);
-        expect(openSpy).toHaveBeenCalledTimes(1);
-        expect(openSpy).toHaveBeenCalledWith({id: "book-a"}, {id: "deck-a"});
+        expect(getFirstDeckSpy).toHaveBeenCalledWith("char-f", DECK_TYPE, false);
+        expect(applySpy).toHaveBeenCalledWith(deck);
     });
 
-    it("un rebuild d'un AUTRE personnage n'ouvre rien ; le bon rebuild ouvre quand même correctement ensuite", () => {
-        vi.spyOn(TradingCards, "getFirstDeck")
-            .mockImplementation((actorId, typeFq) => (typeFq === SPELLBOOK_TYPE ? {id: `book-${actorId}`} : {id: `deck-${actorId}`}));
-        const openSpy = vi.spyOn(SpellbookWindow, "open").mockImplementation(() => {});
+    it("n'applique le brouillon qu'au signal de SON personnage, et une seule fois", async () => {
+        vi.spyOn(TradingCards, "getFirstDeck").mockImplementation(actorId => ({id: `deck-${actorId}`, cards: []}));
+        const {manager, applySpy} = levelUpWithDraft("char-b");
 
-        getHook("dnd5e.advancementManagerComplete")({actor: {id: "char-b"}});
+        getHook("dnd5e.advancementManagerComplete")(manager);
+        await getHook("fq-card-engine.deckRebuilt")("char-other");
+        expect(applySpy).not.toHaveBeenCalled();
 
-        getHook("fq-card-engine.deckRebuilt")("char-other"); // rebuild d'un autre personnage, jamais armé
-        expect(openSpy).not.toHaveBeenCalled();
-
-        getHook("fq-card-engine.deckRebuilt")("char-b"); // le bon rebuild
-        expect(openSpy).toHaveBeenCalledTimes(1);
-        expect(openSpy).toHaveBeenCalledWith({id: "book-char-b"}, {id: "deck-char-b"});
+        await getHook("fq-card-engine.deckRebuilt")("char-b");
+        await getHook("fq-card-engine.deckRebuilt")("char-b");
+        expect(applySpy).toHaveBeenCalledTimes(1);
+        expect(applySpy).toHaveBeenCalledWith({id: "deck-char-b", cards: []});
     });
 
-    it("un second signal de rebuild pour le même personnage, sans nouvel armement, n'ouvre pas une seconde fois", () => {
-        vi.spyOn(TradingCards, "getFirstDeck")
-            .mockImplementation((actorId, typeFq) => (typeFq === SPELLBOOK_TYPE ? {id: "book-c"} : {id: "deck-c"}));
-        const openSpy = vi.spyOn(SpellbookWindow, "open").mockImplementation(() => {});
+    it("deux personnages en parallèle reçoivent chacun leur brouillon", async () => {
+        vi.spyOn(TradingCards, "getFirstDeck").mockImplementation(actorId => ({id: `deck-${actorId}`, cards: []}));
+        const first = levelUpWithDraft("char-d");
+        const second = levelUpWithDraft("char-e");
 
-        getHook("dnd5e.advancementManagerComplete")({actor: {id: "char-c"}});
-        getHook("fq-card-engine.deckRebuilt")("char-c");
-        getHook("fq-card-engine.deckRebuilt")("char-c"); // second signal, sans nouvel armement entre les deux
+        getHook("dnd5e.advancementManagerComplete")(first.manager);
+        getHook("dnd5e.advancementManagerComplete")(second.manager);
+        await getHook("fq-card-engine.deckRebuilt")("char-d");
+        await getHook("fq-card-engine.deckRebuilt")("char-e");
 
-        expect(openSpy).toHaveBeenCalledTimes(1);
+        expect(first.applySpy).toHaveBeenCalledWith({id: "deck-char-d", cards: []});
+        expect(second.applySpy).toHaveBeenCalledWith({id: "deck-char-e", cards: []});
     });
 
-    it("un advancement sans acteur n'arme rien et ne plante pas", () => {
-        const openSpy = vi.spyOn(SpellbookWindow, "open").mockImplementation(() => {});
+    it("un advancement sans acteur n'arme rien et ne plante pas", async () => {
+        const {draft, applySpy} = levelUpWithDraft(undefined);
+        const managerWithoutActor = {};
+        setLevelUpDraft(managerWithoutActor, draft);
 
+        expect(() => getHook("dnd5e.advancementManagerComplete")(managerWithoutActor)).not.toThrow();
         expect(() => getHook("dnd5e.advancementManagerComplete")({actor: {}})).not.toThrow();
-        expect(() => getHook("dnd5e.advancementManagerComplete")({})).not.toThrow();
+        await getHook("fq-card-engine.deckRebuilt")(undefined);
 
-        getHook("fq-card-engine.deckRebuilt")(undefined);
-        expect(openSpy).not.toHaveBeenCalled();
+        expect(applySpy).not.toHaveBeenCalled();
     });
 
-    it("deux personnages armés en parallèle ouvrent chacun leur propre fenêtre, une fois chacun", () => {
-        vi.spyOn(TradingCards, "getFirstDeck")
-            .mockImplementation((actorId, typeFq) => (typeFq === SPELLBOOK_TYPE ? {id: `book-${actorId}`} : {id: `deck-${actorId}`}));
-        const openSpy = vi.spyOn(SpellbookWindow, "open").mockImplementation(() => {});
+    it("signale un brouillon qui ne s'applique pas", async () => {
+        vi.spyOn(TradingCards, "getFirstDeck").mockImplementation(() => ({id: "deck-g", cards: []}));
+        const {manager, applySpy} = levelUpWithDraft("char-g");
+        applySpy.mockRejectedValue(new Error("deck verrouillé"));
 
-        getHook("dnd5e.advancementManagerComplete")({actor: {id: "char-d"}});
-        getHook("dnd5e.advancementManagerComplete")({actor: {id: "char-e"}});
+        getHook("dnd5e.advancementManagerComplete")(manager);
+        await getHook("fq-card-engine.deckRebuilt")("char-g");
 
-        getHook("fq-card-engine.deckRebuilt")("char-d");
-        getHook("fq-card-engine.deckRebuilt")("char-e");
-
-        expect(openSpy).toHaveBeenCalledTimes(2);
-        expect(openSpy).toHaveBeenCalledWith({id: "book-char-d"}, {id: "deck-char-d"});
-        expect(openSpy).toHaveBeenCalledWith({id: "book-char-e"}, {id: "deck-char-e"});
+        expect(ui.notifications.error).toHaveBeenCalledWith("deck verrouillé");
     });
 });
 

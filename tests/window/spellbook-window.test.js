@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
 import DisplayCard from "../../src/domain/interface/card-svg/display-card.js";
 
 const {default: SpellbookWindow} = await import("../../src/domain/interface/window/spellbook-window.js");
+const {default: SpellbookView} = await import("../../src/domain/interface/window/spellbook-view.js");
 
 // `$(html)[0]` (jQuery) n'est fourni par aucune dépendance npm de ce projet :
 // en Foundry réel, jQuery est un global du client. Mock minimal suffisant
@@ -120,11 +121,11 @@ function makeCardElement({name = "Boule de feu", withInline = true, withBadge = 
     return el;
 }
 
-describe("SpellbookWindow.applyNameTooltip — bascule du libellé de nom vers le calque natif", () => {
+describe("SpellbookView.applyNameTooltip — bascule du libellé de nom vers le calque natif", () => {
     test("pose data-tooltip avec le libellé du span.fq-card-tooltip", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.applyNameTooltip(el);
+        SpellbookView.applyNameTooltip(el);
 
         expect(el.dataset.tooltip).toBe("Boule de feu");
     });
@@ -132,7 +133,7 @@ describe("SpellbookWindow.applyNameTooltip — bascule du libellé de nom vers l
     test("retire le span.fq-card-tooltip du DOM", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.applyNameTooltip(el);
+        SpellbookView.applyNameTooltip(el);
 
         expect(el.querySelector(".fq-card-tooltip")).toBeNull();
     });
@@ -140,7 +141,7 @@ describe("SpellbookWindow.applyNameTooltip — bascule du libellé de nom vers l
     test("retire l'attribut title de l'élément racine", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.applyNameTooltip(el);
+        SpellbookView.applyNameTooltip(el);
 
         expect(el.hasAttribute("title")).toBe(false);
     });
@@ -149,7 +150,7 @@ describe("SpellbookWindow.applyNameTooltip — bascule du libellé de nom vers l
         const el = makeCardElement({name: "Boule de feu", withBadge: true});
         const badge = el.querySelector(".fq-card-badge");
 
-        SpellbookWindow.applyNameTooltip(el);
+        SpellbookView.applyNameTooltip(el);
 
         expect(badge.dataset.tooltip).toBe("1/3 distribuées");
     });
@@ -157,7 +158,7 @@ describe("SpellbookWindow.applyNameTooltip — bascule du libellé de nom vers l
     test("repli sur l'attribut title, localisé, quand le span.fq-card-tooltip est absent", () => {
         const el = makeCardElement({name: "FQCARDTITLE.BouleDeFeu", withInline: false});
 
-        SpellbookWindow.applyNameTooltip(el);
+        SpellbookView.applyNameTooltip(el);
 
         expect(game.i18n.localize).toHaveBeenCalledWith("FQCARDTITLE.BouleDeFeu");
         expect(el.dataset.tooltip).toBe("FQCARDTITLE.BouleDeFeu");
@@ -167,7 +168,7 @@ describe("SpellbookWindow.applyNameTooltip — bascule du libellé de nom vers l
     test("libellé vide ou uniquement composé d'espaces : aucun data-tooltip n'est posé", () => {
         const el = makeCardElement({name: "   "});
 
-        SpellbookWindow.applyNameTooltip(el);
+        SpellbookView.applyNameTooltip(el);
 
         expect(el.hasAttribute("data-tooltip")).toBe(false);
     });
@@ -176,16 +177,16 @@ describe("SpellbookWindow.applyNameTooltip — bascule du libellé de nom vers l
         const el = makeCardElement({withInline: false});
         el.removeAttribute("title");
 
-        expect(() => SpellbookWindow.applyNameTooltip(el)).not.toThrow();
+        expect(() => SpellbookView.applyNameTooltip(el)).not.toThrow();
         expect(el.hasAttribute("data-tooltip")).toBe(false);
     });
 });
 
-describe("SpellbookWindow.applyLevelBadge — pastille de niveau à gauche du badge n/N", () => {
+describe("SpellbookView.applyLevelBadge — pastille de niveau à gauche du badge n/N", () => {
     test("crée une pastille portant le niveau en texte", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.applyLevelBadge(el, 3);
+        SpellbookView.applyLevelBadge(el, 3);
 
         const badge = el.querySelector(".fq-spellbook-card-level");
         expect(badge).not.toBeNull();
@@ -195,7 +196,7 @@ describe("SpellbookWindow.applyLevelBadge — pastille de niveau à gauche du ba
     test("affiche le niveau 0 comme les autres valeurs", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.applyLevelBadge(el, 0);
+        SpellbookView.applyLevelBadge(el, 0);
 
         expect(el.querySelector(".fq-spellbook-card-level").textContent).toBe("0");
     });
@@ -203,7 +204,7 @@ describe("SpellbookWindow.applyLevelBadge — pastille de niveau à gauche du ba
     test("pose le tooltip localisé via dataset.tooltip", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.applyLevelBadge(el, 5);
+        SpellbookView.applyLevelBadge(el, 5);
 
         expect(game.i18n.format).toHaveBeenCalledWith("FQCARDENGINE.SpellBookLevelTooltip", {level: 5});
         const badge = el.querySelector(".fq-spellbook-card-level");
@@ -214,38 +215,38 @@ describe("SpellbookWindow.applyLevelBadge — pastille de niveau à gauche du ba
         const el = document.createElement("div");
         el.className = "fq-card";
 
-        expect(() => SpellbookWindow.applyLevelBadge(el, 2)).not.toThrow();
+        expect(() => SpellbookView.applyLevelBadge(el, 2)).not.toThrow();
         expect(el.querySelector(".fq-spellbook-card-level")).toBeNull();
     });
 
     test("le texte est posé via textContent, jamais de HTML brut", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.applyLevelBadge(el, 3);
+        SpellbookView.applyLevelBadge(el, 3);
 
         const badge = el.querySelector(".fq-spellbook-card-level");
         expect(badge.children.length).toBe(0);
     });
 });
 
-describe("SpellbookWindow.isCombatLocked — prédicat unique de combat actif (D2-06)", () => {
+describe("SpellbookView.isCombatLocked — prédicat unique de combat actif (D2-06)", () => {
     test("renvoie true quand game.combat est renseigné (défaut de tests/setup.js)", () => {
-        expect(SpellbookWindow.isCombatLocked()).toBe(true);
+        expect(SpellbookView.isCombatLocked()).toBe(true);
     });
 
     test("renvoie false quand game.combat vaut null", () => {
         game.combat = null;
 
-        expect(SpellbookWindow.isCombatLocked()).toBe(false);
+        expect(SpellbookView.isCombatLocked()).toBe(false);
     });
 });
 
-describe("SpellbookWindow.patchCopyState — nettoyage avant re-application (RESEARCH Pitfall 2)", () => {
+describe("SpellbookView.patchCopyState — nettoyage avant re-application (RESEARCH Pitfall 2)", () => {
     test("appelé deux fois de suite laisse exactement un badge et une classe d'état", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.patchCopyState(el, {count: 1, max: 3, state: "partial"});
-        SpellbookWindow.patchCopyState(el, {count: 3, max: 3, state: "full"});
+        SpellbookView.patchCopyState(el, {count: 1, max: 3, state: "partial"});
+        SpellbookView.patchCopyState(el, {count: 3, max: 3, state: "full"});
 
         expect(el.querySelectorAll(".fq-spellbook-card-badge").length).toBe(1);
         const stateClasses = ["fq-spellbook-card--none", "fq-spellbook-card--partial", "fq-spellbook-card--full"]
@@ -256,8 +257,8 @@ describe("SpellbookWindow.patchCopyState — nettoyage avant re-application (RES
     test("le badge reflète le nouvel état", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.patchCopyState(el, {count: 0, max: 3, state: "none"});
-        SpellbookWindow.patchCopyState(el, {count: 3, max: 3, state: "full"});
+        SpellbookView.patchCopyState(el, {count: 0, max: 3, state: "none"});
+        SpellbookView.patchCopyState(el, {count: 3, max: 3, state: "full"});
 
         expect(el.querySelector(".fq-spellbook-card-badge").textContent).toContain("3/3");
     });
@@ -273,7 +274,7 @@ describe("SpellbookWindow — plancher du deck", () => {
             [{id: "c1", name: "Frappe de base"}, {id: "c2", name: "Frappe de base"}], 2
         );
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.deleteEmbeddedDocuments).not.toHaveBeenCalled();
         expect(deck.cards).toHaveLength(2);
@@ -287,7 +288,7 @@ describe("SpellbookWindow — plancher du deck", () => {
         const card = makeFakeCard({name: "Frappe de base", maxSameCard: 3});
         const deck = makeFakeDeck([{id: "c1", name: "Frappe de base"}, {id: "c2", name: "Autre"}], 1);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.createEmbeddedDocuments.mock.calls[0][1]).toHaveLength(2);
         expect(el.classList.contains("fq-spellbook-card--locked")).toBe(false);
@@ -302,7 +303,7 @@ describe("SpellbookWindow — plancher du deck", () => {
             {id: "c3", name: "Autre"}, {id: "c4", name: "Autre"}
         ], 2);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.deleteEmbeddedDocuments).toHaveBeenCalledTimes(1);
         expect(deck.cards.map(c => c.id)).toEqual(["c3", "c4"]);
@@ -311,7 +312,7 @@ describe("SpellbookWindow — plancher du deck", () => {
     test("applyCopyState : cadenas et classe verrouillée, tooltip dédié", () => {
         const el = makeCardElement({name: "Frappe de base"});
 
-        SpellbookWindow.applyCopyState(el, {count: 2, max: 2, state: "full", locked: true, min: 14});
+        SpellbookView.applyCopyState(el, {count: 2, max: 2, state: "full", locked: true, min: 14});
 
         const badge = el.querySelector(".fq-spellbook-card-badge");
         expect(el.classList.contains("fq-spellbook-card--locked")).toBe(true);
@@ -323,7 +324,7 @@ describe("SpellbookWindow — plancher du deck", () => {
     test("applyCopyState : une carte retirable ne porte ni cadenas ni classe verrouillée", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.applyCopyState(el, {count: 3, max: 3, state: "full", locked: false, min: 0});
+        SpellbookView.applyCopyState(el, {count: 3, max: 3, state: "full", locked: false, min: 0});
 
         expect(el.classList.contains("fq-spellbook-card--locked")).toBe(false);
         expect(el.querySelector(".fq-spellbook-card-badge i").className).toContain("fa-circle-check");
@@ -332,21 +333,21 @@ describe("SpellbookWindow — plancher du deck", () => {
     test("patchCopyState : un verrou posé puis levé ne laisse pas la classe derrière lui", () => {
         const el = makeCardElement({name: "Boule de feu"});
 
-        SpellbookWindow.patchCopyState(el, {count: 2, max: 2, state: "full", locked: true, min: 2});
-        SpellbookWindow.patchCopyState(el, {count: 2, max: 2, state: "full", locked: false, min: 2});
+        SpellbookView.patchCopyState(el, {count: 2, max: 2, state: "full", locked: true, min: 2});
+        SpellbookView.patchCopyState(el, {count: 2, max: 2, state: "full", locked: false, min: 2});
 
         expect(el.classList.contains("fq-spellbook-card--locked")).toBe(false);
     });
 });
 
-describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01..05, BOOK-04)", () => {
+describe("SpellbookView.toggleCardCopies — geste de bascule au clic (COPY-01..05, BOOK-04)", () => {
     test("hors combat, carte à 0/3 : création groupée en un seul appel, badge 3/3, classe complète", async () => {
         game.combat = null;
         const el = makeCardElement({name: "Boule de feu"});
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.createEmbeddedDocuments).toHaveBeenCalledTimes(1);
         expect(deck.createEmbeddedDocuments.mock.calls[0][1]).toHaveLength(3);
@@ -359,7 +360,7 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.createEmbeddedDocuments).not.toHaveBeenCalled();
         expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.SpellBookCombatLockedBanner");
@@ -372,7 +373,7 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.createEmbeddedDocuments).not.toHaveBeenCalled();
         expect(ui.notifications.warn).not.toHaveBeenCalled();
@@ -394,7 +395,7 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
             });
         });
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(sawBusyDuringCall).toBe(true);
         expect(el.dataset.busy).toBe("false");
@@ -409,7 +410,7 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
             {id: "c1", name: "Boule de feu"}, {id: "c2", name: "Boule de feu"}, {id: "c3", name: "Boule de feu"}
         ]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.deleteEmbeddedDocuments).toHaveBeenCalledTimes(1);
         expect(deck.deleteEmbeddedDocuments.mock.calls[0][1].sort()).toEqual(["c1", "c2", "c3"]);
@@ -423,7 +424,7 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([{id: "c1", name: "Boule de feu"}]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.createEmbeddedDocuments).toHaveBeenCalledTimes(1);
         expect(deck.createEmbeddedDocuments.mock.calls[0][1]).toHaveLength(2);
@@ -438,7 +439,7 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
             {id: "c1", name: "Boule de feu"}, {id: "c2", name: "Boule de feu"}, {id: "other", name: "Éclair"}
         ]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.deleteEmbeddedDocuments.mock.calls[0][1]).not.toContain("other");
         expect(deck.cards.find(c => c.id === "other")).toBeDefined();
@@ -453,7 +454,7 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
             {id: "c2", name: "Boule de feu", flags: {"fq-card-engine": {generated: true}}}
         ]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.deleteEmbeddedDocuments.mock.calls[0][1].sort()).toEqual(["c1", "c2"]);
     });
@@ -464,8 +465,8 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 2});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(el.querySelectorAll(".fq-spellbook-card-badge").length).toBe(1);
         const stateClasses = ["fq-spellbook-card--none", "fq-spellbook-card--partial", "fq-spellbook-card--full"]
@@ -480,11 +481,11 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
         const deck = makeFakeDeck([
             {id: "c1", name: "Boule de feu"}, {id: "c2", name: "Boule de feu"}, {id: "c3", name: "Boule de feu"}
         ]);
-        SpellbookWindow.patchCopyState(el, {count: 3, max: 3, state: "full"});
+        SpellbookView.patchCopyState(el, {count: 3, max: 3, state: "full"});
         const badgeBefore = el.querySelector(".fq-spellbook-card-badge").textContent;
         deck.deleteEmbeddedDocuments.mockRejectedValueOnce(new Error("échec réseau"));
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(ui.notifications.error).toHaveBeenCalledWith("échec réseau");
         expect(el.querySelector(".fq-spellbook-card-badge").textContent).toBe(badgeBefore);
@@ -511,8 +512,8 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
             });
         });
 
-        const firstCall = SpellbookWindow.toggleCardCopies(el, card, deck);
-        const secondCall = SpellbookWindow.toggleCardCopies(el, card, deck);
+        const firstCall = SpellbookView.toggleCardCopies(el, card, deck);
+        const secondCall = SpellbookView.toggleCardCopies(el, card, deck);
         resolveCreate();
         await Promise.all([firstCall, secondCall]);
 
@@ -527,7 +528,7 @@ describe("SpellbookWindow.toggleCardCopies — geste de bascule au clic (COPY-01
             {id: "c1", name: "Boule de feu"}, {id: "c2", name: "Boule de feu"}, {id: "c3", name: "Boule de feu"}
         ]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(deck.deleteEmbeddedDocuments).not.toHaveBeenCalled();
         expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.SpellBookCombatLockedBanner");
@@ -659,12 +660,12 @@ function makeFilterToolbar({withClassSelect = true, withLevelSelect = true, with
     return toolbar;
 }
 
-describe("SpellbookWindow.readFilters — lecture de l'état de filtre courant (D3-06)", () => {
+describe("SpellbookView.readFilters — lecture de l'état de filtre courant (D3-06)", () => {
     test("barre d'outils ne portant que le champ de recherche : renvoie les trois clés, les deux absentes valant la chaîne vide", () => {
         const toolbar = makeFilterToolbar({withClassSelect: false, withLevelSelect: false});
         toolbar.querySelector("[name=\"search\"]").value = "boule";
 
-        expect(SpellbookWindow.readFilters(toolbar)).toEqual({classKey: "", level: "", search: "boule"});
+        expect(SpellbookView.readFilters(toolbar)).toEqual({classKey: "", level: "", search: "boule"});
     });
 
     test("barre d'outils portant les trois contrôles : renvoie les trois valeurs sélectionnées", () => {
@@ -673,15 +674,15 @@ describe("SpellbookWindow.readFilters — lecture de l'état de filtre courant (
         toolbar.querySelector("[name=\"level\"]").value = "2";
         toolbar.querySelector("[name=\"search\"]").value = "boule";
 
-        expect(SpellbookWindow.readFilters(toolbar)).toEqual({classKey: "monk", level: "2", search: "boule"});
+        expect(SpellbookView.readFilters(toolbar)).toEqual({classKey: "monk", level: "2", search: "boule"});
     });
 });
 
-describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08)", () => {
+describe("SpellbookView.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08)", () => {
     test("critères vides : ne masque aucune carte, rétablit les comptes d'en-tête à leur forme non filtrée", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "", search: ""});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "", search: ""});
 
         expect(grid.querySelectorAll(".fq-spellbook-card--filtered-out").length).toBe(0);
         const counts = [...grid.querySelectorAll(".fq-spellbook-group-count")].map(el => el.textContent);
@@ -691,7 +692,7 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
     test("critère de recherche : masque les cartes non retenues, laisse les autres visibles", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "", search: "boule"});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "", search: "boule"});
 
         const cards = [...grid.querySelectorAll(".fq-spellbook-card")];
         const visible = cards.filter(c => !c.classList.contains("fq-spellbook-card--filtered-out"));
@@ -702,7 +703,7 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
     test("réécrit le compte d'en-tête en « visibles/total » dès qu'un critère est actif", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "", search: "boule"});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "", search: "boule"});
 
         const counts = [...grid.querySelectorAll(".fq-spellbook-group-count")].map(el => el.textContent);
         expect(counts).toEqual(["(1/2)", "(0/1)"]);
@@ -711,7 +712,7 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
     test("marque comme vide un groupe dont plus aucune carte n'est visible, en-tête compris", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "", search: "boule"});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "", search: "boule"});
 
         const groups = [...grid.querySelectorAll(".fq-spellbook-group")];
         expect(groups[0].classList.contains("fq-spellbook-group--empty")).toBe(false);
@@ -721,10 +722,10 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
     test("révèle le bloc « aucun résultat » quand plus rien n'est visible, le remasque dès qu'une carte l'est de nouveau", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "", search: "introuvable"});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "", search: "introuvable"});
         expect(grid.querySelector(".fq-spellbook-no-results").hidden).toBe(false);
 
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "", search: ""});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "", search: ""});
         expect(grid.querySelector(".fq-spellbook-no-results").hidden).toBe(true);
     });
 
@@ -736,7 +737,7 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
         badge.className = "fq-spellbook-card-badge";
         card.appendChild(badge);
 
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "", search: "introuvable"});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "", search: "introuvable"});
 
         expect(card.classList.contains("fq-spellbook-card--partial")).toBe(true);
         expect(card.querySelector(".fq-spellbook-card-badge")).not.toBeNull();
@@ -745,7 +746,7 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
     test("critère de classe seul : ne laisse visibles que les cartes de cette classe, marque les autres groupes vides", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "trapper", level: "", search: ""});
+        SpellbookView.applyFilters(grid, {classKey: "trapper", level: "", search: ""});
 
         const groups = [...grid.querySelectorAll(".fq-spellbook-group")];
         expect(groups[0].classList.contains("fq-spellbook-group--empty")).toBe(true);
@@ -755,7 +756,7 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
     test("critère de niveau seul : ne laisse visibles que les cartes de ce niveau, à travers plusieurs groupes", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "1", search: ""});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "1", search: ""});
 
         const visibleNames = [...grid.querySelectorAll(".fq-spellbook-card")]
             .filter(c => !c.classList.contains("fq-spellbook-card--filtered-out"))
@@ -766,7 +767,7 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
     test("classe et niveau combinés : ne laisse visible que l'intersection des deux", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "monk", level: "1", search: ""});
+        SpellbookView.applyFilters(grid, {classKey: "monk", level: "1", search: ""});
 
         const visibleNames = [...grid.querySelectorAll(".fq-spellbook-card")]
             .filter(c => !c.classList.contains("fq-spellbook-card--filtered-out"))
@@ -777,35 +778,35 @@ describe("SpellbookWindow.applyFilters — masquage DOM pur (D3-05, D3-07, D3-08
     test("les trois critères combinés : ne laisse visible que la carte satisfaisant les trois, révèle l'état aucun résultat si aucune", () => {
         const grid = makeFilterableGrid();
 
-        SpellbookWindow.applyFilters(grid, {classKey: "monk", level: "1", search: "boule"});
+        SpellbookView.applyFilters(grid, {classKey: "monk", level: "1", search: "boule"});
         expect(grid.querySelector(".fq-spellbook-no-results").hidden).toBe(true);
 
-        SpellbookWindow.applyFilters(grid, {classKey: "monk", level: "1", search: "eclair"});
+        SpellbookView.applyFilters(grid, {classKey: "monk", level: "1", search: "eclair"});
         expect(grid.querySelector(".fq-spellbook-no-results").hidden).toBe(false);
     });
 });
 
-describe("SpellbookWindow.refreshFilters — point unique de mise à jour du filtrage", () => {
+describe("SpellbookView.refreshFilters — point unique de mise à jour du filtrage", () => {
     test("pose la classe d'état filtré quand au moins un critère est actif, la retire quand aucun ne l'est", () => {
         const toolbar = makeFilterToolbar();
         const grid = makeFilterableGrid();
         toolbar.querySelector("[name=\"search\"]").value = "boule";
 
-        SpellbookWindow.refreshFilters(toolbar, grid);
+        SpellbookView.refreshFilters(toolbar, grid);
         expect(toolbar.classList.contains("fq-spellbook-toolbar--filtered")).toBe(true);
 
         toolbar.querySelector("[name=\"search\"]").value = "";
-        SpellbookWindow.refreshFilters(toolbar, grid);
+        SpellbookView.refreshFilters(toolbar, grid);
         expect(toolbar.classList.contains("fq-spellbook-toolbar--filtered")).toBe(false);
     });
 });
 
-describe("SpellbookWindow.resetFilterControls — remise à zéro des contrôles nommés", () => {
+describe("SpellbookView.resetFilterControls — remise à zéro des contrôles nommés", () => {
     test("barre d'outils ne portant que le champ de recherche : remet le champ à la chaîne vide", () => {
         const toolbar = makeFilterToolbar({withClassSelect: false, withLevelSelect: false});
         toolbar.querySelector("[name=\"search\"]").value = "boule";
 
-        SpellbookWindow.resetFilterControls(toolbar);
+        SpellbookView.resetFilterControls(toolbar);
 
         expect(toolbar.querySelector("[name=\"search\"]").value).toBe("");
     });
@@ -816,18 +817,18 @@ describe("SpellbookWindow.resetFilterControls — remise à zéro des contrôles
         toolbar.querySelector("[name=\"level\"]").value = "2";
         toolbar.querySelector("[name=\"search\"]").value = "boule";
 
-        SpellbookWindow.resetFilterControls(toolbar);
+        SpellbookView.resetFilterControls(toolbar);
 
-        expect(SpellbookWindow.readFilters(toolbar)).toEqual({classKey: "", level: "", search: ""});
+        expect(SpellbookView.readFilters(toolbar)).toEqual({classKey: "", level: "", search: ""});
     });
 });
 
-describe("SpellbookWindow.bindFilterControls — écouteurs manuels change/input (RESEARCH, actions ne gère que click)", () => {
+describe("SpellbookView.bindFilterControls — écouteurs manuels change/input (RESEARCH, actions ne gère que click)", () => {
     test("saisie dans le champ de recherche : déclenche le rappel avec les critères courants, masque les cartes non retenues", () => {
         const toolbar = makeFilterToolbar();
         const grid = makeFilterableGrid();
         const onFiltersChanged = vi.fn();
-        SpellbookWindow.bindFilterControls(toolbar, grid, onFiltersChanged);
+        SpellbookView.bindFilterControls(toolbar, grid, onFiltersChanged);
 
         const input = toolbar.querySelector("[name=\"search\"]");
         input.value = "boule";
@@ -842,7 +843,7 @@ describe("SpellbookWindow.bindFilterControls — écouteurs manuels change/input
         const grid = makeFilterableGrid();
         const onFiltersChanged = vi.fn();
 
-        SpellbookWindow.bindFilterControls(toolbar, grid, onFiltersChanged);
+        SpellbookView.bindFilterControls(toolbar, grid, onFiltersChanged);
 
         expect(onFiltersChanged).not.toHaveBeenCalled();
     });
@@ -851,7 +852,7 @@ describe("SpellbookWindow.bindFilterControls — écouteurs manuels change/input
         const toolbar = makeFilterToolbar();
         const grid = makeFilterableGrid();
         const onFiltersChanged = vi.fn();
-        SpellbookWindow.bindFilterControls(toolbar, grid, onFiltersChanged);
+        SpellbookView.bindFilterControls(toolbar, grid, onFiltersChanged);
 
         const select = toolbar.querySelector("[name=\"classKey\"]");
         select.value = "monk";
@@ -866,7 +867,7 @@ describe("SpellbookWindow.bindFilterControls — écouteurs manuels change/input
         const toolbar = makeFilterToolbar();
         const grid = makeFilterableGrid();
         const onFiltersChanged = vi.fn();
-        SpellbookWindow.bindFilterControls(toolbar, grid, onFiltersChanged);
+        SpellbookView.bindFilterControls(toolbar, grid, onFiltersChanged);
 
         const select = toolbar.querySelector("[name=\"level\"]");
         select.value = "2";
@@ -895,13 +896,13 @@ function makeDeckSizeRoot() {
     return {root, counter};
 }
 
-describe("SpellbookWindow.applyDeckSize — indicateur de taille de deck (D3-09, D3-10)", () => {
+describe("SpellbookView.applyDeckSize — indicateur de taille de deck (D3-09, D3-10)", () => {
     test("écrit le total et le plancher dans leurs nœuds, et le reste du libellé autour d'eux", () => {
         vi.spyOn(game.i18n, "localize").mockImplementation(key =>
             (key === "FQCARDENGINE.SpellBookDeckSize" ? "Deck : {count}/{min} carte(s)" : key));
         const {root, counter} = makeDeckSizeRoot();
 
-        SpellbookWindow.applyDeckSize(root, 17, 14);
+        SpellbookView.applyDeckSize(root, 17, 14);
 
         expect(counter.querySelector(".fq-spellbook-deck-size-count").textContent).toBe("17");
         expect(counter.querySelector(".fq-spellbook-deck-size-min").textContent).toBe("14");
@@ -911,11 +912,11 @@ describe("SpellbookWindow.applyDeckSize — indicateur de taille de deck (D3-09,
     test("deck au plancher : le libellé porte le modificateur qui l'annonce", () => {
         const {root, counter} = makeDeckSizeRoot();
 
-        SpellbookWindow.applyDeckSize(root, 14, 14);
+        SpellbookView.applyDeckSize(root, 14, 14);
         const atMin = counter.querySelector(".fq-spellbook-deck-size-label")
             .classList.contains("fq-spellbook-deck-size-label--at-min");
 
-        SpellbookWindow.applyDeckSize(root, 15, 14);
+        SpellbookView.applyDeckSize(root, 15, 14);
         const aboveMin = counter.querySelector(".fq-spellbook-deck-size-label")
             .classList.contains("fq-spellbook-deck-size-label--at-min");
 
@@ -925,7 +926,7 @@ describe("SpellbookWindow.applyDeckSize — indicateur de taille de deck (D3-09,
     test("deck sans plancher : jamais de modificateur, même à zéro carte", () => {
         const {root, counter} = makeDeckSizeRoot();
 
-        SpellbookWindow.applyDeckSize(root, 0, 0);
+        SpellbookView.applyDeckSize(root, 0, 0);
 
         expect(counter.querySelector(".fq-spellbook-deck-size-label")
             .classList.contains("fq-spellbook-deck-size-label--at-min")).toBe(false);
@@ -934,8 +935,8 @@ describe("SpellbookWindow.applyDeckSize — indicateur de taille de deck (D3-09,
     test("appelée deux fois de suite ne laisse qu'un seul libellé dans l'indicateur", () => {
         const {root, counter} = makeDeckSizeRoot();
 
-        SpellbookWindow.applyDeckSize(root, 3);
-        SpellbookWindow.applyDeckSize(root, 5);
+        SpellbookView.applyDeckSize(root, 3);
+        SpellbookView.applyDeckSize(root, 5);
 
         expect(counter.querySelectorAll(".fq-spellbook-deck-size-label").length).toBe(1);
         expect(counter.querySelector(".fq-spellbook-deck-size-count").textContent).toBe("5");
@@ -944,31 +945,31 @@ describe("SpellbookWindow.applyDeckSize — indicateur de taille de deck (D3-09,
     test("racine sans indicateur : aucune erreur", () => {
         const root = document.createElement("div");
 
-        expect(() => SpellbookWindow.applyDeckSize(root, 3)).not.toThrow();
+        expect(() => SpellbookView.applyDeckSize(root, 3)).not.toThrow();
     });
 
     test("racine nulle : aucune erreur", () => {
-        expect(() => SpellbookWindow.applyDeckSize(null, 3)).not.toThrow();
-        expect(() => SpellbookWindow.applyDeckSize(undefined, 3)).not.toThrow();
+        expect(() => SpellbookView.applyDeckSize(null, 3)).not.toThrow();
+        expect(() => SpellbookView.applyDeckSize(undefined, 3)).not.toThrow();
     });
 
     test("chaîne localisée sans marqueur {count} (localisation simulée des tests) : le compte reste présent dans son propre nœud", () => {
         const {root, counter} = makeDeckSizeRoot();
 
-        SpellbookWindow.applyDeckSize(root, 4);
+        SpellbookView.applyDeckSize(root, 4);
 
         expect(counter.querySelector(".fq-spellbook-deck-size-count").textContent).toBe("4");
     });
 });
 
-describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D21-01..D21-06)", () => {
+describe("SpellbookView.addOneCopy — geste additif au clic droit (COPY-07, D21-01..D21-06)", () => {
     test("hors combat, carte à 0/3 : création groupée d'UN seul exemplaire, badge 1/3, classe partielle", async () => {
         game.combat = null;
         const el = makeCardElement({name: "Boule de feu"});
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(deck.createEmbeddedDocuments).toHaveBeenCalledTimes(1);
         expect(deck.createEmbeddedDocuments.mock.calls[0][1]).toHaveLength(1);
@@ -982,7 +983,7 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([{id: "c1", name: "Boule de feu"}, {id: "c2", name: "Boule de feu"}]);
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(deck.createEmbeddedDocuments.mock.calls[0][1]).toHaveLength(1);
         expect(el.querySelector(".fq-spellbook-card-badge").textContent).toContain("3/3");
@@ -994,7 +995,7 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(deck.createEmbeddedDocuments).not.toHaveBeenCalled();
         expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.SpellBookCombatLockedBanner");
@@ -1007,7 +1008,7 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(deck.createEmbeddedDocuments).not.toHaveBeenCalled();
         expect(ui.notifications.warn).not.toHaveBeenCalled();
@@ -1029,7 +1030,7 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
             });
         });
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(sawBusyDuringCall).toBe(true);
         expect(el.dataset.busy).toBe("false");
@@ -1041,11 +1042,11 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
         const el = makeCardElement({name: "Boule de feu"});
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([{id: "c1", name: "Boule de feu"}]);
-        SpellbookWindow.patchCopyState(el, {count: 1, max: 3, state: "partial"});
+        SpellbookView.patchCopyState(el, {count: 1, max: 3, state: "partial"});
         const badgeBefore = el.querySelector(".fq-spellbook-card-badge").textContent;
         deck.createEmbeddedDocuments.mockRejectedValueOnce(new Error("échec réseau"));
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(ui.notifications.error).toHaveBeenCalledWith("échec réseau");
         expect(el.querySelector(".fq-spellbook-card-badge").textContent).toBe(badgeBefore);
@@ -1063,7 +1064,7 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
         ]);
         const badge = el.querySelector(".fq-spellbook-card-badge");
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(deck.createEmbeddedDocuments).not.toHaveBeenCalled();
         expect(ui.notifications.error).not.toHaveBeenCalled();
@@ -1077,9 +1078,9 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
         const deck = makeFakeDeck([
             {id: "c1", name: "Boule de feu"}, {id: "c2", name: "Boule de feu"}, {id: "c3", name: "Boule de feu"}
         ]);
-        SpellbookWindow.patchCopyState(el, {count: 3, max: 3, state: "full"});
+        SpellbookView.patchCopyState(el, {count: 3, max: 3, state: "full"});
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(el.querySelector(".fq-spellbook-card-badge").textContent).toContain("3/3");
         expect(el.classList.contains("fq-spellbook-card--full")).toBe(true);
@@ -1093,7 +1094,7 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
         ]);
         const badge = el.querySelector(".fq-spellbook-card-badge");
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(ui.notifications.warn).toHaveBeenCalledWith("FQCARDENGINE.SpellBookCombatLockedBanner");
         expect(badge.classList.contains("fq-spellbook-card-badge--shake")).toBe(false);
@@ -1118,9 +1119,9 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
             });
         });
 
-        const firstCall = SpellbookWindow.addOneCopy(el, card, deck);
-        const secondCall = SpellbookWindow.addOneCopy(el, card, deck);
-        const thirdCall = SpellbookWindow.addOneCopy(el, card, deck);
+        const firstCall = SpellbookView.addOneCopy(el, card, deck);
+        const secondCall = SpellbookView.addOneCopy(el, card, deck);
+        const thirdCall = SpellbookView.addOneCopy(el, card, deck);
         resolveCreate();
         await Promise.all([firstCall, secondCall, thirdCall]);
 
@@ -1129,12 +1130,12 @@ describe("SpellbookWindow.addOneCopy — geste additif au clic droit (COPY-07, D
     });
 });
 
-describe("SpellbookWindow.signalMaxReached — signal ponctuel « maximum atteint » (D21-02)", () => {
+describe("SpellbookView.signalMaxReached — signal ponctuel « maximum atteint » (D21-02)", () => {
     test("carte portant un badge, hors mouvement réduit : le badge porte la classe de secousse, aucune notification", () => {
         const el = makeCardElement({name: "Boule de feu", withBadge: true});
         const badge = el.querySelector(".fq-spellbook-card-badge");
 
-        SpellbookWindow.signalMaxReached(el, 3);
+        SpellbookView.signalMaxReached(el, 3);
 
         expect(badge.classList.contains("fq-spellbook-card-badge--shake")).toBe(true);
         expect(ui.notifications.info).not.toHaveBeenCalled();
@@ -1144,8 +1145,8 @@ describe("SpellbookWindow.signalMaxReached — signal ponctuel « maximum attein
         const el = makeCardElement({name: "Boule de feu", withBadge: true});
         const badge = el.querySelector(".fq-spellbook-card-badge");
 
-        SpellbookWindow.signalMaxReached(el, 3);
-        SpellbookWindow.signalMaxReached(el, 3);
+        SpellbookView.signalMaxReached(el, 3);
+        SpellbookView.signalMaxReached(el, 3);
 
         const occurrences = badge.className.split(" ").filter(c => c === "fq-spellbook-card-badge--shake");
         expect(occurrences).toHaveLength(1);
@@ -1157,7 +1158,7 @@ describe("SpellbookWindow.signalMaxReached — signal ponctuel « maximum attein
         const el = makeCardElement({name: "Boule de feu", withBadge: true});
         const badge = el.querySelector(".fq-spellbook-card-badge");
 
-        SpellbookWindow.signalMaxReached(el, 4);
+        SpellbookView.signalMaxReached(el, 4);
 
         expect(badge.classList.contains("fq-spellbook-card-badge--shake")).toBe(false);
         expect(ui.notifications.info).toHaveBeenCalledWith(
@@ -1169,7 +1170,7 @@ describe("SpellbookWindow.signalMaxReached — signal ponctuel « maximum attein
     test("carte sans badge : notification d'information émise (un signal au moins toujours produit)", () => {
         const el = makeCardElement({name: "Boule de feu", withBadge: false});
 
-        expect(() => SpellbookWindow.signalMaxReached(el, 2)).not.toThrow();
+        expect(() => SpellbookView.signalMaxReached(el, 2)).not.toThrow();
 
         expect(ui.notifications.info).toHaveBeenCalledWith(
             game.i18n.format("FQCARDENGINE.SpellBookMaxReached", {max: 2})
@@ -1180,21 +1181,21 @@ describe("SpellbookWindow.signalMaxReached — signal ponctuel « maximum attein
         const el = makeCardElement({name: "Boule de feu", withBadge: true});
         const badge = el.querySelector(".fq-spellbook-card-badge");
 
-        SpellbookWindow.signalMaxReached(el, 3);
+        SpellbookView.signalMaxReached(el, 3);
         badge.dispatchEvent(new Event("animationend"));
 
         expect(badge.classList.contains("fq-spellbook-card-badge--shake")).toBe(false);
     });
 });
 
-describe("SpellbookWindow.bindAddOneCopy — liaison déléguée du menu contextuel sur la grille (D21-04, D21-05)", () => {
+describe("SpellbookView.bindAddOneCopy — liaison déléguée du menu contextuel sur la grille (D21-04, D21-05)", () => {
     test("événement de menu contextuel depuis un descendant d'une carte : annulé et déclenche la création", async () => {
         game.combat = null;
         const {grid, card} = makeSpellbookGrid({cardId: "card1"});
         const fakeCard = makeFakeCard({name: "Boule de feu", maxSameCard: 3, id: "card1"});
         const spellBook = {cards: {get: vi.fn(id => (id === "card1" ? fakeCard : undefined))}};
         const deck = makeFakeDeck([]);
-        SpellbookWindow.bindAddOneCopy(grid, spellBook, deck);
+        SpellbookView.bindAddOneCopy(grid, spellBook, deck);
         const inner = card.querySelector(".fq-card-inner");
         const event = new MouseEvent("contextmenu", {bubbles: true, cancelable: true});
 
@@ -1210,7 +1211,7 @@ describe("SpellbookWindow.bindAddOneCopy — liaison déléguée du menu context
         const fakeCard = makeFakeCard({name: "Boule de feu", maxSameCard: 3, id: "card1"});
         const spellBook = {cards: {get: vi.fn(() => fakeCard)}};
         const deck = makeFakeDeck([]);
-        SpellbookWindow.bindAddOneCopy(grid, spellBook, deck);
+        SpellbookView.bindAddOneCopy(grid, spellBook, deck);
         const event = new MouseEvent("contextmenu", {bubbles: true, cancelable: true});
 
         cardsContainer.dispatchEvent(event);
@@ -1223,7 +1224,7 @@ describe("SpellbookWindow.bindAddOneCopy — liaison déléguée du menu context
         const {grid, header} = makeSpellbookGrid({cardId: "card1"});
         const spellBook = {cards: {get: vi.fn()}};
         const deck = makeFakeDeck([]);
-        SpellbookWindow.bindAddOneCopy(grid, spellBook, deck);
+        SpellbookView.bindAddOneCopy(grid, spellBook, deck);
         const event = new MouseEvent("contextmenu", {bubbles: true, cancelable: true});
 
         header.dispatchEvent(event);
@@ -1237,7 +1238,7 @@ describe("SpellbookWindow.bindAddOneCopy — liaison déléguée du menu context
         const {grid, card} = makeSpellbookGrid({cardId: "unknown-id"});
         const spellBook = {cards: {get: vi.fn(() => undefined)}};
         const deck = makeFakeDeck([]);
-        SpellbookWindow.bindAddOneCopy(grid, spellBook, deck);
+        SpellbookView.bindAddOneCopy(grid, spellBook, deck);
         const event = new MouseEvent("contextmenu", {bubbles: true, cancelable: true});
 
         card.dispatchEvent(event);
@@ -1247,11 +1248,11 @@ describe("SpellbookWindow.bindAddOneCopy — liaison déléguée du menu context
     });
 });
 
-describe("SpellbookWindow.applyCombatLock — modificateur de fenêtre pendant un combat (D2-06)", () => {
+describe("SpellbookView.applyCombatLock — modificateur de fenêtre pendant un combat (D2-06)", () => {
     test("pose la classe fq-spellbook-window--combat-locked quand le verrou est actif", () => {
         const root = document.createElement("div");
 
-        SpellbookWindow.applyCombatLock(root, true);
+        SpellbookView.applyCombatLock(root, true);
 
         expect(root.classList.contains("fq-spellbook-window--combat-locked")).toBe(true);
     });
@@ -1260,7 +1261,7 @@ describe("SpellbookWindow.applyCombatLock — modificateur de fenêtre pendant u
         const root = document.createElement("div");
         root.classList.add("fq-spellbook-window--combat-locked");
 
-        SpellbookWindow.applyCombatLock(root, false);
+        SpellbookView.applyCombatLock(root, false);
 
         expect(root.classList.contains("fq-spellbook-window--combat-locked")).toBe(false);
     });
@@ -1268,8 +1269,8 @@ describe("SpellbookWindow.applyCombatLock — modificateur de fenêtre pendant u
     test("un double appel avec le même état ne laisse pas la classe en double", () => {
         const root = document.createElement("div");
 
-        SpellbookWindow.applyCombatLock(root, true);
-        SpellbookWindow.applyCombatLock(root, true);
+        SpellbookView.applyCombatLock(root, true);
+        SpellbookView.applyCombatLock(root, true);
 
         expect(root.className.split(" ").filter(c => c === "fq-spellbook-window--combat-locked")).toHaveLength(1);
     });
@@ -1303,7 +1304,7 @@ function mountCardInDeckSizeRoot(cardElement) {
     return {body, counter};
 }
 
-describe("SpellbookWindow.toggleCardCopies / addOneCopy — patch de l'indicateur de taille de deck (D3-10, D3-11)", () => {
+describe("SpellbookView.toggleCardCopies / addOneCopy — patch de l'indicateur de taille de deck (D3-10, D3-11)", () => {
     test("après une bascule réussie, le total affiché correspond au nombre de cartes du deck, sans rouvrir la fenêtre", async () => {
         game.combat = null;
         const el = makeCardElement({name: "Boule de feu"});
@@ -1311,7 +1312,7 @@ describe("SpellbookWindow.toggleCardCopies / addOneCopy — patch de l'indicateu
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(counter.querySelector(".fq-spellbook-deck-size-count").textContent).toBe("3");
     });
@@ -1323,7 +1324,7 @@ describe("SpellbookWindow.toggleCardCopies / addOneCopy — patch de l'indicateu
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([{id: "other", name: "Autre carte"}]);
 
-        await SpellbookWindow.addOneCopy(el, card, deck);
+        await SpellbookView.addOneCopy(el, card, deck);
 
         expect(counter.querySelector(".fq-spellbook-deck-size-count").textContent).toBe("2");
     });
@@ -1337,7 +1338,7 @@ describe("SpellbookWindow.toggleCardCopies / addOneCopy — patch de l'indicateu
             {id: "c1", name: "Boule de feu"}, {id: "c2", name: "Boule de feu"}, {id: "c3", name: "Boule de feu"}
         ]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(counter.querySelector(".fq-spellbook-deck-size-count").textContent).toBe("0");
     });
@@ -1348,7 +1349,7 @@ describe("SpellbookWindow.toggleCardCopies / addOneCopy — patch de l'indicateu
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await expect(SpellbookWindow.toggleCardCopies(el, card, deck)).resolves.toBeUndefined();
+        await expect(SpellbookView.toggleCardCopies(el, card, deck)).resolves.toBeUndefined();
         expect(el.querySelector(".fq-spellbook-card-badge").textContent).toContain("3/3");
     });
 
@@ -1360,7 +1361,7 @@ describe("SpellbookWindow.toggleCardCopies / addOneCopy — patch de l'indicateu
         const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
         const deck = makeFakeDeck([]);
 
-        await SpellbookWindow.toggleCardCopies(el, card, deck);
+        await SpellbookView.toggleCardCopies(el, card, deck);
 
         expect(counter.querySelector(".fq-spellbook-deck-size-count").textContent).toBe("3");
         expect(el.classList.contains("fq-spellbook-card--filtered-out")).toBe(true);
@@ -1385,13 +1386,13 @@ function makeRenderedCardHtml({name = "Boule de feu", id = "card1", innate = fal
         + "</div>";
 }
 
-describe("SpellbookWindow.renderPreviewCard — fragment du panneau, même chemin de rendu que la grille (D3-04)", () => {
+describe("SpellbookView.renderPreviewCard — fragment du panneau, même chemin de rendu que la grille (D3-04)", () => {
     let renderTemplateSpy;
 
     beforeEach(() => {
         renderTemplateSpy = vi.spyOn(foundry.applications.handlebars, "renderTemplate")
             .mockResolvedValue(makeRenderedCardHtml());
-        vi.spyOn(SpellbookWindow, "buildCardRenderData");
+        vi.spyOn(SpellbookView, "buildCardRenderData");
         vi.spyOn(DisplayCard, "fitDescriptionSize");
     });
 
@@ -1412,9 +1413,9 @@ describe("SpellbookWindow.renderPreviewCard — fragment du panneau, même chemi
         const previewElement = makePreviewElement();
         const card = makeFakeCard({name: "Boule de feu"});
 
-        await SpellbookWindow.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card);
 
-        expect(SpellbookWindow.buildCardRenderData).toHaveBeenCalledWith(card);
+        expect(SpellbookView.buildCardRenderData).toHaveBeenCalledWith(card);
         expect(renderTemplateSpy).toHaveBeenCalled();
         expect(previewElement.querySelector(".fq-spellbook-preview-empty")).toBeNull();
         expect(previewElement.querySelector(".fq-spellbook-preview-card")).not.toBeNull();
@@ -1424,7 +1425,7 @@ describe("SpellbookWindow.renderPreviewCard — fragment du panneau, même chemi
         const previewElement = makePreviewElement();
         const card = makeFakeCard({name: "Boule de feu"});
 
-        await SpellbookWindow.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card);
 
         const el = previewElement.querySelector(".fq-spellbook-preview-card");
         expect(el.classList.contains("fq-spellbook-card")).toBe(false);
@@ -1436,7 +1437,7 @@ describe("SpellbookWindow.renderPreviewCard — fragment du panneau, même chemi
         const previewElement = makePreviewElement();
         const card = makeFakeCard({name: "Boule de feu"});
 
-        await SpellbookWindow.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card);
 
         const el = previewElement.querySelector(".fq-spellbook-preview-card");
         expect(el.querySelector(".fq-spellbook-card-badge")).toBeNull();
@@ -1448,7 +1449,7 @@ describe("SpellbookWindow.renderPreviewCard — fragment du panneau, même chemi
         const previewElement = makePreviewElement();
         const card = makeFakeCard({name: "Boule de feu"});
 
-        await SpellbookWindow.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card);
 
         const el = previewElement.querySelector(".fq-spellbook-preview-card");
         expect(el.querySelector(".fq-card-badge--innate")).not.toBeNull();
@@ -1458,7 +1459,7 @@ describe("SpellbookWindow.renderPreviewCard — fragment du panneau, même chemi
         const previewElement = makePreviewElement();
         const card = makeFakeCard({name: "Boule de feu"});
 
-        await SpellbookWindow.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card);
 
         const el = previewElement.querySelector(".fq-spellbook-preview-card");
         expect(el.querySelector(".fq-card-badge--innate")).toBeNull();
@@ -1468,7 +1469,7 @@ describe("SpellbookWindow.renderPreviewCard — fragment du panneau, même chemi
         const previewElement = makePreviewElement();
         const card = makeFakeCard({name: "Boule de feu"});
 
-        await SpellbookWindow.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card);
 
         const el = previewElement.querySelector(".fq-spellbook-preview-card");
         expect(el.classList.contains("fq-spellbook-card--none")).toBe(false);
@@ -1480,7 +1481,7 @@ describe("SpellbookWindow.renderPreviewCard — fragment du panneau, même chemi
         const previewElement = makePreviewElement();
         const card = makeFakeCard({name: "Boule de feu"});
 
-        await SpellbookWindow.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card);
 
         expect(DisplayCard.fitDescriptionSize).toHaveBeenCalled();
         const insertedElement = DisplayCard.fitDescriptionSize.mock.calls[0][0];
@@ -1579,7 +1580,7 @@ describe("SpellbookWindow — panneau d'aperçu au survol prolongé (D3-01, D3-0
     });
 
     test("survoler une seconde carte avant l'expiration de la première annule celui de la première : la seconde s'affiche, une seule fois", async () => {
-        const renderSpy = vi.spyOn(SpellbookWindow, "renderPreviewCard").mockResolvedValue(undefined);
+        const renderSpy = vi.spyOn(SpellbookView, "renderPreviewCard").mockResolvedValue(undefined);
         const [, secondCardElement] = grid.querySelectorAll(".fq-spellbook-card");
 
         cardElement.dispatchEvent(new MouseEvent("mouseenter"));
@@ -1623,6 +1624,43 @@ describe("SpellbookWindow — panneau d'aperçu au survol prolongé (D3-01, D3-0
         win.element = null;
 
         expect(() => win._onClose({})).not.toThrow();
+    });
+});
+
+describe("SpellbookView — marque « Nouveau » des cartes que la montée de niveau débloque", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    test("applyNewBadge pose la marque dans la carte, en texte brut", () => {
+        const el = makeCardElement();
+
+        SpellbookView.applyNewBadge(el);
+
+        const badge = el.querySelector(".fq-card-inner .fq-spellbook-card-new");
+        expect(badge.textContent).toBe("FQCARDENGINE.SpellBookNewCard");
+        expect(badge.dataset.tooltip).toBe("FQCARDENGINE.SpellBookNewCardTooltip");
+        expect(el.classList.contains("fq-spellbook-card--new")).toBe(true);
+    });
+
+    test("la vue ne marque que les cartes nommées", async () => {
+        game.combat = null;
+        vi.spyOn(foundry.applications.handlebars, "renderTemplate").mockImplementation(async () => makeRenderedCardHtml());
+        const fresh = makeFakeCard({name: "Eclair", id: "card2"});
+        const old = makeFakeCard({name: "Boule de feu", id: "card1"});
+        const spellBook = {cards: {contents: [old, fresh], get: id => [old, fresh].find(c => c.id === id)}};
+        const view = new SpellbookView(spellBook, makeFakeDeck([]), {newNames: new Set(["Eclair"])});
+        const root = document.createElement("div");
+        const context = view.prepareContext();
+        const container = document.createElement("div");
+        container.className = "fq-spellbook-cards";
+        container.dataset.spellbookCards = context.groups[0].classKey;
+        root.appendChild(container);
+
+        await view.mount(root);
+
+        const marked = [...root.querySelectorAll(".fq-spellbook-card--new")].map(el => el.dataset.cardName);
+        expect(marked).toEqual(["Eclair"]);
     });
 });
 

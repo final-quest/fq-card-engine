@@ -10,14 +10,15 @@ import Facing from "../../domain/engine/shared/facing.js";
 import Fx from "../../domain/engine/shared/fx.js";
 import TargetingPredicates from "../../domain/engine/shared/targeting-predicates.js";
 import OpportunityAttack from "../../domain/engine/reaction/opportunity-attack.js";
-import TradingCards, {DECK_TYPE, SPELLBOOK_TYPE} from "../../domain/trading/trading-cards.js";
-import SpellbookWindow from "../../domain/interface/window/spellbook-window.js";
+import TradingCards, {DECK_TYPE} from "../../domain/trading/trading-cards.js";
 import {removeModeToggle, stripEditingContextOptions} from "../../domain/interface/sheet/sheet-play-mode.js";
 import HitPointsGuard from "../../domain/system/actors/hit-points-guard.js";
 import CurrencyGuard from "../../domain/system/actors/currency-guard.js";
 import BuildItemsGuard from "../../domain/system/actors/build-items-guard.js";
 import StatTiles from "../../domain/interface/advancement/stat-tiles.js";
 import AbilityTiles from "../../domain/interface/advancement/ability-tiles.js";
+import CardsStep from "../../domain/interface/advancement/cards-step.js";
+import {levelUpDraft} from "../../domain/interface/advancement/level-up-draft.js";
 
 /**
  * Types d'activité qui INFLIGENT des dégâts, et dont la résolution passe donc
@@ -378,41 +379,53 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
 });
 
 /**
- * Identifiants d'ACTEUR en attente d'ouverture automatique du grimoire
- * (LEVEL-04, D4-04) : un `Set`, jamais un scalaire, pour que deux advancements
- * entrelacés sur deux personnages différents n'effacent jamais l'attente l'un
- * de l'autre. Armé par le hook système d'avancement de dnd5e ci-dessous — un
- * hook système local au SEUL client qui a fait tourner l'`AdvancementManager`
- * jusqu'au bout, contrairement aux hooks de document CRUD (`updateItem`…)
- * rejoués sur chaque client connecté : c'est ce qui garantit que la fenêtre
- * ne s'ouvre jamais que chez le déclencheur, sans avoir besoin de comparer un
- * `userId` de socket. Consommé par le signal explicite de fin de rebuild émis
- * par `TradingCards.updateDeckWhenChange` une fois celui-ci réellement résolu :
- * un délai calé sur la durée du debounce serait non déterministe face aux
- * `await Cards.create`/`deleteDocuments` réseau qu'il enchaîne.
+ * Les brouillons de l'étape « Cartes » en attente, par ACTEUR, de la fin de la
+ * reconstruction de ses jeux après une montée de niveau validée. La montée de
+ * niveau n'ouvre pas le grimoire : le deck se compose dans l'assistant.
  *
- * @type {Set<string>}
+ * Une `Map`, jamais un scalaire, pour que deux montées de niveau entrelacées
+ * sur deux personnages différents n'effacent jamais l'attente l'une de l'autre.
+ * Armée par le hook système d'avancement de dnd5e ci-dessous — un hook local au
+ * SEUL client qui a fait tourner l'`AdvancementManager` jusqu'au bout,
+ * contrairement aux hooks de document CRUD (`updateItem`…) rejoués sur chaque
+ * client connecté : le brouillon ne s'applique donc qu'une fois, chez le
+ * déclencheur, sans comparer un `userId` de socket. Consommée par le signal
+ * explicite de fin de reconstruction émis par `TradingCards.updateDeckWhenChange`
+ * une fois celle-ci réellement résolue : un délai calé sur la durée du debounce
+ * serait non déterministe face aux `await Cards.create`/`deleteDocuments`
+ * réseau qu'elle enchaîne.
+ *
+ * @type {Map<string, import("../../domain/trading/draft-deck.js").default>}
  */
-const pendingSpellbookOpens = new Set();
+const pendingDrafts = new Map();
 
 Hooks.on("dnd5e.advancementManagerComplete", (manager) => {
     const actorId = manager.actor?.id;
-    if (!actorId) return;
-    pendingSpellbookOpens.add(actorId);
+    const draft = levelUpDraft(manager);
+    if (!actorId || !draft) return;
+    pendingDrafts.set(actorId, draft);
 });
 
-Hooks.on("fq-card-engine.deckRebuilt", (actorId) => {
-    if (!pendingSpellbookOpens.has(actorId)) return;
-    pendingSpellbookOpens.delete(actorId);
+Hooks.on("fq-card-engine.deckRebuilt", async (actorId) => {
+    const draft = pendingDrafts.get(actorId);
+    if (!draft) return;
+    pendingDrafts.delete(actorId);
 
     // Sans avertissement : une reconstruction interrompue en a déjà émis un,
     // le joueur en recevrait un second pour la même cause.
-    const spellBook = TradingCards.getFirstDeck(actorId, SPELLBOOK_TYPE, false);
     const deck = TradingCards.getFirstDeck(actorId, DECK_TYPE, false);
-    if (spellBook && deck) {
-        SpellbookWindow.open(spellBook, deck);
+    try {
+        if (deck) await draft.applyTo(deck);
+    } catch (err) {
+        ui.notifications.error(err.message);
     }
 });
+
+// Étape « Cartes » de la montée de niveau (cf. CardsStep) : insérée en tête de
+// l'assistant à son premier rendu, qui s'élargit pour elle et reprend sa largeur
+// sur les autres étapes.
+Hooks.on("dnd5e.preAdvancementManagerRender", CardsStep.insert);
+Hooks.on("renderAdvancementManager", CardsStep.fitManager);
 
 // Points de vie de montée de niveau : le joueur limité prend la moyenne et rien
 // d'autre (cf. HitPointsGuard, dont `forceAverage` s'enregistre dans

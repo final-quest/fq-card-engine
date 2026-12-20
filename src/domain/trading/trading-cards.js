@@ -18,9 +18,9 @@ export const NEUTRAL_PATTERN_DECK_NAME = "Neutral Base";
 
 /**
  * Niveau des cartes de départ : le premier niveau du jeu. Le deck de combat
- * est créé avec tous les exemplaires des cartes de ce niveau appartenant à la
- * classe FQ principale, et le total de ces exemplaires fixe le plancher du
- * deck, figé dans `system.fq.minSize` à sa création (cf.
+ * est créé avec tous les exemplaires des cartes de ce niveau de la classe FQ
+ * principale et du deck neutre, et le total de ces exemplaires fixe le
+ * plancher du deck, figé dans `system.fq.minSize` à sa création (cf.
  * {@link TradingCards.buildStartingCards} et {@link TradingCards.deckMinSize}) :
  * le joueur peut ensuite remplacer ces cartes par d'autres, jamais descendre
  * sous ce nombre. Il n'existe pas de niveau 0.
@@ -216,9 +216,9 @@ export default class TradingCards {
      * MJ, seul habilité à créer des documents `Cards`.
      * Une fois le rebuild réellement résolu, émet chez tous les clients un hook custom
      * portant l'id de l'ACTEUR : c'est l'unique signal fiable de fin de reconstruction
-     * (D4-07), consommé par `src/hook/integration/dnd5e.hook.js` pour ouvrir automatiquement
-     * le grimoire du personnage monté de niveau (LEVEL-04) sans jamais l'ouvrir avant que
-     * les nouvelles cartes ne soient réellement en place.
+     * (D4-07), consommé par `src/hook/integration/dnd5e.hook.js` pour appliquer au deck
+     * le brouillon de l'étape « Cartes » de la montée de niveau une fois le grimoire
+     * réellement reconstruit.
      *
      * @example
      * // Déclaration du Hook au chargement du module
@@ -303,8 +303,8 @@ export default class TradingCards {
      *
      * À sa création — c'est-à-dire quand le personnage reçoit sa première
      * classe FQ — le deck de combat reçoit les cartes de départ de la classe
-     * principale (cf. {@link TradingCards.buildStartingCards}) et fige leur
-     * nombre comme plancher (`system.fq.minSize`). C'est le seul peuplement
+     * principale et du deck neutre (cf. {@link TradingCards.buildStartingCards})
+     * et fige leur nombre comme plancher (`system.fq.minSize`). C'est le seul peuplement
      * automatique du deck ET le seul calcul du plancher : un deck existant
      * n'est plus jamais ni rempli ni recalculé, quoi qu'il arrive ensuite aux
      * classes du personnage. Perdre toutes ses classes FQ n'est pas un cas
@@ -364,30 +364,15 @@ export default class TradingCards {
         // --- Calcul des niveaux actuels par classe et recréation du spellbook ---
         let spellBook = TradingCards.getFirstDeck(actor.id, SPELLBOOK_TYPE, false);
         const oldClassLevels = spellBook?.system?.fq?.classLevels ?? {};
-        const newClassLevels = {};
-        allFQClasses.forEach(c => {
-            newClassLevels[c.name] = Number(c.system.levels) ? Number(c.system.levels) : 0;
-        });
+        const newClassLevels = TradingCards.classLevels(allFQClasses);
         if (spellBook) {
             await Cards.deleteDocuments([spellBook.id]);
         }
 
-        let allCards = [];
-        for (const i in allFQClasses) {
-            const classe = allFQClasses[i];
-            const level = Number(classe.system.levels) ? Number(classe.system.levels) : 0;
-            const nameOriginPatternDeck = classe?.name + " Base";
-            const deckCompendium = compendium.find(pack => pack.name === nameOriginPatternDeck);
-            let classeCards = deckCompendium ? [...deckCompendium.cards] : [];
-            allCards = allCards.concat(classeCards.filter(c => c.system.fq.level <= level));
-        }
-        // Cartes neutres : débloquées au niveau global (somme des niveaux des classes
-        // FQ), indépendamment de la classe. Deck absent du compendium => ignoré,
-        // comme un deck de classe manquant.
+        const allCards = TradingCards.unlockedCards(compendium, newClassLevels);
         const neutralDeck = compendium.find(pack => pack.name === NEUTRAL_PATTERN_DECK_NAME);
         const neutralCards = neutralDeck ? [...neutralDeck.cards] : [];
         const newGlobalLevel = Object.values(newClassLevels).reduce((sum, level) => sum + level, 0);
-        allCards = allCards.concat(neutralCards.filter(c => c.system.fq.level <= newGlobalLevel));
         let spellBookName = game.i18n.localize("FQCARDENGINE.SpellBookPrefixName") + actor.name;
         spellBook = await Cards.create({
             ...originDeck,
@@ -440,7 +425,7 @@ export default class TradingCards {
         if (!deck) {
             // Cartes de départ et plancher ne sont calculés QUE sur ce chemin :
             // un deck déjà né n'y repasse jamais.
-            const startingCards = TradingCards.buildStartingCards(originDeck.cards ? [...originDeck.cards] : []);
+            const startingCards = TradingCards.buildStartingCards([...(originDeck.cards ?? []), ...neutralCards]);
             let deckName = game.i18n.localize("FQCARDENGINE.DeckPrefixName") + actor.name;
             deck = await Cards.create({
                 ...originDeck,
@@ -451,9 +436,9 @@ export default class TradingCards {
                 ownership
             });
             // Unique peuplement automatique du deck, et unique calcul de son
-            // plancher : les cartes de départ de la classe principale, posées
-            // une seule fois à la création. Tout le reste de la construction
-            // appartient ensuite au joueur.
+            // plancher : les cartes de départ de la classe principale et du deck
+            // neutre, posées une seule fois à la création. Tout le reste de la
+            // construction appartient ensuite au joueur.
             if (startingCards.length) {
                 await TradingCards.createCardsForDeck(deck, startingCards);
             }
@@ -468,15 +453,54 @@ export default class TradingCards {
     }
 
     /**
+     * Le niveau de chaque classe FQ d'un personnage, par nom de classe — la
+     * forme que garde le grimoire (`system.fq.classLevels`) et que lit
+     * {@link TradingCards.unlockedCards}. Un niveau absent ou non numérique
+     * vaut zéro.
+     *
+     * @param {object[]} classes - Les objets de classe FQ du personnage.
+     *
+     * @returns {Record<string, number>} Le niveau par nom de classe.
+     */
+    static classLevels(classes) {
+        return Object.fromEntries(classes.map(classItem => [classItem.name, Number(classItem.system?.levels) || 0]));
+    }
+
+    /**
+     * Les cartes que débloquent des niveaux de classe : celles du deck patron de
+     * chaque classe (`"<Classe> Base"`) jusqu'au niveau de la classe, puis celles
+     * du deck neutre (cf. {@link NEUTRAL_PATTERN_DECK_NAME}) jusqu'au niveau
+     * global, somme des niveaux de classe. Un deck patron absent du compendium
+     * ne débloque rien.
+     *
+     * C'est le contenu du grimoire : la reconstruction l'y écrit, et l'étape
+     * « Cartes » de la montée de niveau le lit aux niveaux visés, avant qu'ils
+     * ne soient acquis.
+     *
+     * @param {object[]} patterns    - Les decks patrons du compendium.
+     * @param {Record<string, number>} classLevels - Le niveau par nom de classe
+     *                                 (cf. {@link TradingCards.classLevels}).
+     *
+     * @returns {object[]} Les cartes débloquées, classe par classe, puis les neutres.
+     */
+    static unlockedCards(patterns, classLevels) {
+        const upTo = (pattern, level) => [...(pattern?.cards ?? [])].filter(card => card.system.fq.level <= level);
+        const unlocked = Object.entries(classLevels).flatMap(([className, level]) =>
+            upTo(patterns.find(pattern => pattern.name === className + " Base"), level));
+        const globalLevel = Object.values(classLevels).reduce((sum, level) => sum + level, 0);
+        return unlocked.concat(upTo(patterns.find(pattern => pattern.name === NEUTRAL_PATTERN_DECK_NAME), globalLevel));
+    }
+
+    /**
      * Cartes de départ d'un deck de combat : tous les exemplaires
      * (`maxSameCard`, 1 à défaut) de chaque carte de niveau
-     * {@link STARTING_CARD_LEVEL} du patron fourni — celui de la classe FQ
-     * principale. Le tableau renvoyé porte une entrée PAR EXEMPLAIRE : c'est
-     * exactement ce qui est créé dans le deck, et sa longueur est le plancher
-     * du deck. Un patron sans carte de premier niveau donne un tableau vide,
-     * donc aucun plancher.
+     * {@link STARTING_CARD_LEVEL} des patrons fournis — celui de la classe FQ
+     * principale, puis le deck neutre. Le tableau renvoyé porte une entrée PAR
+     * EXEMPLAIRE : c'est exactement ce qui est créé dans le deck, et sa
+     * longueur est le plancher du deck. Des patrons sans carte de premier
+     * niveau donnent un tableau vide, donc aucun plancher.
      *
-     * @param {Card[]|object[]} patternCards - Les cartes du deck patron de la classe principale.
+     * @param {Card[]|object[]} patternCards - Les cartes des decks patrons de départ.
      *
      * @returns {object[]} Les cartes de départ, un élément par exemplaire.
      */
@@ -604,8 +628,8 @@ export default class TradingCards {
      * Plancher d'un deck de combat : le nombre de cartes sous lequel il ne peut
      * pas descendre, figé une fois pour toutes dans `system.fq.minSize` à sa
      * création, sur le total des exemplaires de départ de la classe FQ
-     * principale (cf. {@link TradingCards.buildStartingCards}). Jamais recalculé
-     * après coup : la valeur lue est celle du document, pour que la grille du
+     * principale et du deck neutre (cf. {@link TradingCards.buildStartingCards}).
+     * Jamais recalculé après coup : la valeur lue est celle du document, pour que la grille du
      * grimoire, l'indicateur de taille et le garde de suppression parlent
      * toujours du même nombre, sans lecture de compendium sur un chemin
      * synchrone.

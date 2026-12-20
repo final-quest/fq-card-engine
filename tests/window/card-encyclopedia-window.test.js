@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
 import DisplayCard from "../../src/domain/interface/card-svg/display-card.js";
-import SpellbookWindow from "../../src/domain/interface/window/spellbook-window.js";
+import SpellbookView from "../../src/domain/interface/window/spellbook-view.js";
 
 const {default: CardEncyclopediaWindow} = await import(
     "../../src/domain/interface/window/card-encyclopedia-window.js");
@@ -179,7 +179,7 @@ describe("CardEncyclopediaWindow._onRender — grille de cartes en lecture seule
     });
 
     test("le filtre de niveau retient la carte générée par son propre niveau", () => {
-        SpellbookWindow.applyFilters(grid, {classKey: "", level: "1", search: ""});
+        SpellbookView.applyFilters(grid, {classKey: "", level: "1", search: ""});
 
         const [playable, generated] = grid.querySelectorAll(".fq-spellbook-card");
         expect(playable.classList.contains("fq-spellbook-card--filtered-out")).toBe(true);
