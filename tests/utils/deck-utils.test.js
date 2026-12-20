@@ -526,6 +526,23 @@ describe("TradingCards", () => {
             expect(updateMock.mock.calls[1][0]["flags.fq"].logs[0].actorTokenId).toBeNull();
         });
 
+        // Une activité dnd5e ne porte pas son coût dans son contenu : il est
+        // journalisé à part, et seulement quand l'appelant en fournit un.
+        it("journalise le coût à part du contenu, et n'écrit pas le champ sans coût fourni", () => {
+            const updateMock = vi.fn();
+            game.combat = {flags: {fq: {logs: []}}, round: 2, turn: 1, update: updateMock};
+            const cost = {action: -1, mana: -2, zeal: 0};
+
+            PlayCard.logCardPlayed([], {damage: "2d6"}, "me", ["target1"], null, "tok-1", cost);
+            const logged = updateMock.mock.calls[0][0]["flags.fq"].logs[0];
+            expect(logged.cost).toEqual(cost);
+            expect(logged.cost).not.toBe(cost);
+            expect(logged.cardContent).toEqual({damage: "2d6"});
+
+            PlayCard.logCardPlayed([], {damage: "2d6"}, "me", ["target1"]);
+            expect(updateMock.mock.calls[1][0]["flags.fq"].logs[0]).not.toHaveProperty("cost");
+        });
+
         it("n'ajoute pas l'entrée dans le tableau des flags : muter en place viderait le diff de update()", () => {
             const existing = [{actorId: "before", round: 1}];
             const updateMock = vi.fn();

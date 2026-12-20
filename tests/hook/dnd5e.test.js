@@ -322,10 +322,45 @@ describe("integration/dnd5e", () => {
             expect(Fx.handleSpecialEffect).toHaveBeenCalled();
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token-1", 5, "healFQ");
             expect(ResultChatLog.publish).toHaveBeenCalledWith(actor, expect.any(RollReport));
-            // Le jeton de l'acteur est journalisé à côté de son id.
+            // Le jeton de l'acteur est journalisé à côté de son id ; l'objet n'a
+            // aucun coût FQ, et le journal n'en reçoit donc pas.
             expect(socket.executeAsGM)
                 .toHaveBeenCalledWith("logCardPlayed", expect.any(Array), expect.objectContaining({heal: "1d8"}),
-                    expect.any(String), expect.any(Array), null, "token-1");
+                    expect.any(String), expect.any(Array), null, "token-1", null);
+        });
+
+        it("journalise le coût FQ de l'activité à part de son contenu, une seule fois pour tous ses jets", async () => {
+            const hook = getHook("dnd5e.rollDamageV2");
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(ResourceHandler, "applyHpModification").mockImplementation(() => {});
+            vi.spyOn(Damage, "addCriticalEvasionToDamage").mockResolvedValue([]);
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+
+            const actor = {id: "actor-1", system: {fq: {bonus: {damage: ""}}}};
+            const item = {actor, system: {fq: {action: -1, mana: -2, zeal: 0, hp: -3}}};
+            const subject = {item, actor, type: "attack", range: {value: 0, reach: 5}};
+            socket.executeAsGM.mockClear();
+
+            // Une arme enflammée : deux jets de dégâts pour une seule attaque payée.
+            await hook([
+                {formula: "2d6", total: 7, options: {type: "slashing"}},
+                {formula: "1d4", total: 2, options: {type: "fire"}}
+            ], {subject});
+
+            const logCalls = socket.executeAsGM.mock.calls.filter(call => call[0] === "logCardPlayed");
+            expect(logCalls).toHaveLength(2);
+            // Les réserves seules, sans les points de vie — et sur la première
+            // entrée uniquement : relu deux fois, le coût serait compté double.
+            expect(logCalls[0][7]).toEqual({action: -1, mana: -2, zeal: 0});
+            expect(logCalls[1][7]).toBeNull();
+            // Le contenu journalisé, lui, ne porte aucun coût : c'est lui que lit
+            // `lastPlayedCardCostMana`, et une attaque d'arme n'est pas un sort.
+            for (const [, , logged] of logCalls) {
+                expect(logged).not.toHaveProperty("action");
+                expect(logged).not.toHaveProperty("mana");
+                expect(logged).not.toHaveProperty("zeal");
+            }
         });
 
         it("journalise le jeton propre d'un PNJ non lié, pas celui d'un jumeau du même acteur", async () => {
@@ -507,6 +542,8 @@ describe("integration/dnd5e", () => {
             // son jumeau, qu'une contre-attaque mesurera sa portée.
             const logCall = socket.executeAsGM.mock.calls.findLast(call => call[0] === "logCardPlayed");
             expect(logCall[6]).toBe("token-2");
+            // Gratuite, donc sans coût au journal — l'objet en porte pourtant un.
+            expect(logCall[7]).toBeNull();
         });
 
         it("attaque d'opportunité : gratuite même quand dnd5e change d'instance d'activité entre l'usage et le jet", async () => {

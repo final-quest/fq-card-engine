@@ -241,6 +241,31 @@ export default class ResourceHandler {
     }
 
     /**
+     * Relève ce qu'un prélèvement déplace dans chaque réserve — action, mana,
+     * zèle — sous la forme d'un objet simple, prêt à être journalisé : négatif
+     * pour un coût, positif pour un gain, comme dans les ressources lues. Les
+     * points de vie n'en font pas partie, pas plus que dans
+     * {@link ResourceHandler.consumeResources}.
+     *
+     * Lecture adossée à la table des réserves : le relevé et le prélèvement ne
+     * peuvent diverger ni sur la liste des réserves, ni sur la numérisation
+     * d'un montant écrit en texte.
+     *
+     * @param {object} resources - Les ressources lues (action, mana, zeal).
+     *
+     * @returns {?{action: number, mana: number, zeal: number}} Le montant de
+     *          chaque réserve, ou null quand aucune ne bouge.
+     */
+    static poolAmounts(resources) {
+        const amounts = {};
+        for (const {field} of ResourceHandler.#POOLS) {
+            const amount = Number(resources?.[field] ?? 0);
+            amounts[field] = Number.isFinite(amount) ? amount : 0;
+        }
+        return Object.values(amounts).some(Boolean) ? amounts : null;
+    }
+
+    /**
      * Publie un message d'avertissement stylisé attribué à l'acteur : au chat pour
      * la table, et en notification Foundry pour le joueur dont le geste vient d'être
      * refusé — c'est le seul canal que les calques du module ne recouvrent pas.

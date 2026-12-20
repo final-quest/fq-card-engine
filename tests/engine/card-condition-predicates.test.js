@@ -257,6 +257,17 @@ describe("CardCondition — prédicats de logs de combat", () => {
         expect(CardCondition.lastPlayedCardCostMana()).toBe(false);
     });
 
+    // Le coût d'une activité dnd5e est journalisé à côté du contenu (`cost`), pas
+    // dedans : une attaque d'arme qui coûte du mana n'est pas un sort.
+    it("lastPlayedCardCostMana : ignore le coût d'une activité dnd5e, journalisé hors du contenu", () => {
+        mountScene({tokens: [me()], logs: [
+            {actorId: "me", targetsId: [], round: 1, resultArray: {}, cardName: null,
+                cardContent: {damage: "2d6"}, cost: {action: -1, mana: -2, zeal: 0}}
+        ]});
+
+        expect(CardCondition.lastPlayedCardCostMana()).toBe(false);
+    });
+
     it("lastPlayedDamageCardOnOtherTarget : dernière carte = attaque mono-cible sur une autre cible", () => {
         const enemy = foe();
         const propagationReady = {actorId: "me", targetsId: ["autre"], round: 2, resultArray: {},

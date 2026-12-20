@@ -243,10 +243,14 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
         return;
     }
 
-    if (!opportunityTarget && ROLL_CONSUMING_TYPES.includes(subject.type)) {
+    const paysCost = !opportunityTarget && ROLL_CONSUMING_TYPES.includes(subject.type);
+    if (paysCost) {
         ResourceHandler.consumeResources(item.system?.fq, subject.actor);
         ResourceHandler.applyHpModification(item.system?.fq, subject.actor);
     }
+    // Ce que l'activité vient de payer, pour le journal de combat : une attaque
+    // d'opportunité est gratuite et n'y inscrit donc rien.
+    let loggedCost = paysCost ? ResourceHandler.poolAmounts(item.system?.fq) : null;
     // Le profil de toucher de l'activité voyage avec le contenu, comme les
     // cibles imposées : c'est l'activité qui porte le modificateur d'attaque ou
     // le DD de sauvegarde, pas des champs de carte.
@@ -359,8 +363,14 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
             const {forcedTargets: _forcedTargets, hitProfile: _hitProfile, ...loggedContent} = cardContent;
             // Nom de carte null : une attaque dnd5e n'est pas une carte, et le journal
             // ne doit pas la faire reconnaître comme telle par les conditions de carte.
+            // Le coût voyage à côté du contenu, pas dedans : `loggedContent` est ce
+            // que lisent les conditions de carte (cf. `PlayCard.logCardPlayed`).
             await socket.executeAsGM("logCardPlayed", resultArray, loggedContent, item.actor.id,
-                TargetingPredicates.resolveTargetActorIds(cardContent, item.actor), null, token?.id ?? null);
+                TargetingPredicates.resolveTargetActorIds(cardContent, item.actor), null, token?.id ?? null,
+                loggedCost);
+            // Payé une fois pour l'activité, journalisé une fois : une activité à
+            // plusieurs jets écrit une entrée par jet, et seule la première le porte.
+            loggedCost = null;
         }
     }
 });

@@ -371,16 +371,27 @@ export default class PlayCard {
      * portée vers le premier jumeau de la scène (cf.
      * `CardCondition.attackerWithinReach`).
      *
+     * Le COÛT d'une activité dnd5e est journalisé à part, dans `cost`, et jamais
+     * dans `cardContent`. Une carte porte le sien dans son contenu, et c'est ce
+     * contenu que lit `CardCondition.lastPlayedCardCostMana` pour reconnaître un
+     * sort : écrit là, le mana d'une attaque d'arme la ferait passer pour un
+     * sort. Le champ n'existe que sur les entrées qui en reçoivent un, et aucun
+     * prédicat du moteur ne le lit — il sert aux modules qui mesurent ce que
+     * dépense un acteur (FQ Arcades).
+     *
      * @param {object[]} initResultatArray - Le tableau des résultats de l'effet joué.
      * @param {object}   cardContent       - Le contenu (choix) de la carte jouée.
      * @param {string}   actorId           - L'id de l'acteur qui joue la carte.
      * @param {string[]} targetsId         - Les ids des acteurs ciblés.
      * @param {?string}  [cardName]        - Le nom de la carte jouée (clé i18n), null hors carte.
      * @param {?string}  [actorTokenId]    - L'id du jeton de l'acteur qui joue, null s'il n'en a pas.
+     * @param {?object}  [cost]            - Ce que l'activité a déplacé dans les réserves
+     *                                       (cf. `ResourceHandler.poolAmounts`), null pour une carte.
      *
      * @returns {void}
      */
-    static logCardPlayed(initResultatArray, cardContent, actorId, targetsId, cardName = null, actorTokenId = null) {
+    static logCardPlayed(initResultatArray, cardContent, actorId, targetsId, cardName = null, actorTokenId = null,
+        cost = null) {
         if (game.combat) {
             // Copie du tableau : muter en place celui des flags rendrait le diff
             // de `update()` vide, et l'entrée ne serait ni persistée ni diffusée.
@@ -393,7 +404,8 @@ export default class PlayCard {
                 "round": game.combat.round,
                 "turn": game.combat.turn,
                 resultArray: {...initResultatArray},
-                "cardContent": {...cardContent}
+                "cardContent": {...cardContent},
+                ...(cost ? {cost: {...cost}} : {})
             });
 
             game.combat.update({

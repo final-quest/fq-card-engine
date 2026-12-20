@@ -134,6 +134,26 @@ describe("ResourceHandler", () => {
         });
     });
 
+    // ─── poolAmounts — ce qu'un prélèvement déplace, prêt à journaliser ────────
+
+    describe("ResourceHandler.poolAmounts", () => {
+        it("relève les trois réserves, coût négatif et gain positif, sans les points de vie", () => {
+            expect(ResourceHandler.poolAmounts({action: -1, mana: -2, zeal: 1, hp: -3, drop: -1}))
+                .toEqual({action: -1, mana: -2, zeal: 1});
+        });
+
+        it("numérise un montant écrit en texte, comme le prélèvement", () => {
+            expect(ResourceHandler.poolAmounts({action: "-2", mana: "", zeal: "abc"}))
+                .toEqual({action: -2, mana: 0, zeal: 0});
+        });
+
+        it("rend null quand aucune réserve ne bouge : il n'y a rien à journaliser", () => {
+            expect(ResourceHandler.poolAmounts({action: 0, mana: 0, zeal: 0, hp: -3})).toBeNull();
+            expect(ResourceHandler.poolAmounts({})).toBeNull();
+            expect(ResourceHandler.poolAmounts(undefined)).toBeNull();
+        });
+    });
+
     // ─── applyHpModification — plafond effectif et numérisation ────────────────
 
     describe("ResourceHandler.applyHpModification", () => {
