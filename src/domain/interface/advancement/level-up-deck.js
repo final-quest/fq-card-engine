@@ -79,6 +79,37 @@ export async function readLevelUpDeck(actor, classItem, level) {
 }
 
 /**
+ * La lecture du deck déjà lancée pour chaque flux d'avancement.
+ * @type {WeakMap<object, Promise<{source: ?string, summary: ?object}>>}
+ */
+const flowDecks = new WeakMap();
+
+/**
+ * Lit le deck qui fonde le conseil d'un flux d'avancement, une seule fois par
+ * flux.
+ *
+ * dnd5e garde le même flux d'un rendu à l'autre et le rend après chaque point
+ * posé, alors que le deck, lui, ne bouge pas tant que la montée de niveau n'est
+ * pas validée : sans cette mémoire, un personnage sans deck relirait le
+ * compendium des decks patrons à chaque clic. Une lecture qui échoue est
+ * oubliée, pour être retentée au rendu suivant.
+ *
+ * @param {object} flow - Le flux d'avancement.
+ *
+ * @returns {Promise<{source: ?string, summary: ?object}>} Voir `readLevelUpDeck`.
+ */
+export function readFlowDeck(flow) {
+    let reading = flowDecks.get(flow);
+    if (!reading) {
+        const advancement = flow.advancement;
+        reading = readLevelUpDeck(advancement.actor, advancement.item, flow.level);
+        flowDecks.set(flow, reading);
+        reading.catch(() => flowDecks.delete(flow));
+    }
+    return reading;
+}
+
+/**
  * La phrase qui dit au joueur d'où vient le conseil affiché.
  *
  * @param {?string} source  - L'origine des cartes (`DECK_SOURCE`).
@@ -108,7 +139,7 @@ export function sourceNote(source, summary) {
 export function readNumber(object, paths) {
     for (const path of paths) {
         const value = path.split(".").reduce((node, key) => node?.[key], object);
-        if (Number.isFinite(Number(value)) && value !== null && value !== undefined && value !== "") {
+        if (value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))) {
             return Number(value);
         }
     }

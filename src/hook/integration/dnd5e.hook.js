@@ -16,6 +16,8 @@ import {removeModeToggle, stripEditingContextOptions} from "../../domain/interfa
 import HitPointsGuard from "../../domain/system/actors/hit-points-guard.js";
 import CurrencyGuard from "../../domain/system/actors/currency-guard.js";
 import BuildItemsGuard from "../../domain/system/actors/build-items-guard.js";
+import StatTiles from "../../domain/interface/advancement/stat-tiles.js";
+import AbilityTiles from "../../domain/interface/advancement/ability-tiles.js";
 
 /**
  * Types d'activité qui INFLIGENT des dégâts, et dont la résolution passe donc
@@ -419,6 +421,14 @@ Hooks.on("fq-card-engine.deckRebuilt", (actorId) => {
 Hooks.on("renderHitPointsFlow", HitPointsGuard.hideAverageOption);
 Hooks.on("renderHitPointsFlow", HitPointsGuard.lockRollInput);
 Hooks.on("dnd5e.preAdvancementManagerComplete", HitPointsGuard.validateRolledHitPoints);
+
+// Montée de niveau en tuiles : le choix de statistiques FQ et l'amélioration de
+// caractéristiques se lisent par tuile, chacune avec ce qu'elle fait et ce que le
+// deck du personnage en tire. Les deux écrans se posent SUR le rendu de dnd5e,
+// qui garde la main sur la validation et l'application : à la moindre erreur,
+// c'est son affichage d'origine que le joueur retrouve.
+Hooks.on("renderItemChoiceFlow", StatTiles.enhance);
+Hooks.on("renderAbilityScoreImprovementFlow", AbilityTiles.enhance);
 
 // Bourse : sous « Limitation des droits du joueur », un joueur ne touche plus à
 // son argent (cf. CurrencyGuard). Les champs de monnaie et le bouton du

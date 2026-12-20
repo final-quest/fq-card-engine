@@ -441,51 +441,51 @@ function statReason(stat, deck, value) {
         return {reason: null, advised: false};
     }
     switch (stat) {
-        case "mana": {
-            const {cards, copies} = deck.mana;
-            return cards
-                ? {
-                    reason: {key: "FQCARDENGINE.LevelUpReasonMana", data: {count: cards, total: deck.distinct}},
-                    advised: copies / deck.copies >= ADVISED_DECK_SHARE
-                }
-                : {reason: {key: "FQCARDENGINE.LevelUpReasonManaNone", data: {}}, advised: false};
-        }
-        case "action": {
-            const {average} = deck.action;
-            return average === null
-                ? {reason: null, advised: false}
-                : {
-                    reason: {key: "FQCARDENGINE.LevelUpReasonAction", data: {average, value}},
-                    advised: average * ADVISED_CARDS_PER_TURN > value
-                };
-        }
-        case "zeal": {
-            const {spenders, earners} = deck.zeal;
-            return spenders || earners
-                ? {reason: {key: "FQCARDENGINE.LevelUpReasonZeal", data: {spenders, earners}}, advised: false}
-                : {reason: null, advised: false};
-        }
-        case "critical":
-            return deck.strikes.cards
-                ? {
-                    reason: {
-                        key: "FQCARDENGINE.LevelUpReasonCritical",
-                        data: {count: deck.strikes.cards, total: deck.distinct}
-                    },
-                    advised: false
-                }
-                : {reason: null, advised: false};
-        case "moving": {
-            const {cards, copies} = deck.contact;
-            return cards
-                ? {
-                    reason: {key: "FQCARDENGINE.LevelUpReasonMoving", data: {count: cards, total: deck.distinct}},
-                    advised: copies / deck.copies >= ADVISED_DECK_SHARE
-                }
-                : {reason: null, advised: false};
-        }
-        default:
-            return {reason: null, advised: false};
+    case "mana": {
+        const {cards, copies} = deck.mana;
+        return cards
+            ? {
+                reason: {key: "FQCARDENGINE.LevelUpReasonMana", data: {count: cards, total: deck.distinct}},
+                advised: copies / deck.copies >= ADVISED_DECK_SHARE
+            }
+            : {reason: {key: "FQCARDENGINE.LevelUpReasonManaNone", data: {}}, advised: false};
+    }
+    case "action": {
+        const {average} = deck.action;
+        return average === null
+            ? {reason: null, advised: false}
+            : {
+                reason: {key: "FQCARDENGINE.LevelUpReasonAction", data: {average, value}},
+                advised: average * ADVISED_CARDS_PER_TURN > value
+            };
+    }
+    case "zeal": {
+        const {spenders, earners} = deck.zeal;
+        return spenders || earners
+            ? {reason: {key: "FQCARDENGINE.LevelUpReasonZeal", data: {spenders, earners}}, advised: false}
+            : {reason: null, advised: false};
+    }
+    case "critical":
+        return deck.strikes.cards
+            ? {
+                reason: {
+                    key: "FQCARDENGINE.LevelUpReasonCritical",
+                    data: {count: deck.strikes.cards, total: deck.distinct}
+                },
+                advised: false
+            }
+            : {reason: null, advised: false};
+    case "moving": {
+        const {cards, copies} = deck.contact;
+        return cards
+            ? {
+                reason: {key: "FQCARDENGINE.LevelUpReasonMoving", data: {count: cards, total: deck.distinct}},
+                advised: copies / deck.copies >= ADVISED_DECK_SHARE
+            }
+            : {reason: null, advised: false};
+    }
+    default:
+        return {reason: null, advised: false};
     }
 }
 

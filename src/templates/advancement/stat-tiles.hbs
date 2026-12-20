@@ -1,0 +1,48 @@
+{{!-- Tuiles de statistiques FQ d'une étape de choix d'objets (cf. stat-tiles.js).
+      Les boutons ne portent que l'identifiant de l'objet à cocher ou décocher :
+      c'est la case d'origine de dnd5e, masquée, qui fait le travail. --}}
+<section class="fq-level-up-stats" aria-label="{{localize 'FQCARDENGINE.LevelUpStatsTitle'}}">
+    {{#if source}}<p class="fq-level-up-source">{{source}}</p>{{/if}}
+    <p class="fq-level-up-points{{#if done}} done{{/if}}" role="status">{{points}}</p>
+
+    <ul class="fq-tiles">
+        {{#each tiles}}
+        <li class="fq-tile{{#if advised}} advised{{/if}}{{#if closed}} closed{{/if}}{{#if selected}} selected{{/if}}"
+            data-fq-tile="{{stat}}">
+            <div class="fq-tile-head">
+                {{#if img}}<img class="fq-tile-icon" src="{{img}}" alt="">{{/if}}
+                <h4 class="fq-tile-name">{{label}}</h4>
+                <span class="fq-tile-badges">
+                    {{#if advised}}<span class="fq-badge advised">{{localize "FQCARDENGINE.LevelUpBadgeAdvised"}}</span>{{/if}}
+                    {{#if rare}}<span class="fq-badge rare">{{localize "FQCARDENGINE.LevelUpBadgeRare"}}</span>{{/if}}
+                </span>
+            </div>
+
+            <button type="button" class="fq-tile-step minus" data-fq-step="remove" aria-label="{{removeLabel}}"
+                    {{#if removeUuid}}data-fq-uuid="{{removeUuid}}"{{else}}disabled{{/if}}>
+                <i class="fa-solid fa-minus" inert></i>
+            </button>
+            <p class="fq-tile-score">
+                <span class="fq-tile-number">{{value}}</span>
+                {{#if next}}
+                <span class="fq-tile-arrow" aria-hidden="true">→</span>
+                <span class="fq-visually-hidden">{{localize "FQCARDENGINE.LevelUpBecomes"}}</span>
+                <span class="fq-tile-number next">{{next}}</span>
+                {{/if}}
+            </p>
+            <button type="button" class="fq-tile-step plus" data-fq-step="add" aria-label="{{addLabel}}"
+                    {{#if addUuid}}data-fq-uuid="{{addUuid}}"{{else}}disabled{{/if}}>
+                <i class="fa-solid fa-plus" inert></i>
+            </button>
+
+            <div class="fq-tile-notes">
+                <p class="fq-tile-help">{{help}}</p>
+                {{#if reason}}<p class="fq-tile-reason">{{reason}}</p>{{/if}}
+                <p class="fq-tile-availability">{{availability}}</p>
+            </div>
+        </li>
+        {{/each}}
+    </ul>
+
+    <p class="fq-level-up-hint">{{localize "FQCARDENGINE.LevelUpStatKeepHint"}}</p>
+</section>

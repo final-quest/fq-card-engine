@@ -1,0 +1,297 @@
+/* ============================================================
+   FQ CARD ENGINE — Montée de niveau : tuiles de statistiques et de
+   caractéristiques, posées sur les étapes d'avancement de dnd5e
+   (cf. src/domain/interface/advancement/).
+
+   Les tuiles vivent DANS la fenêtre de dnd5e : fonds, liserés et couleur du
+   texte viennent de ses variables, pour suivre son thème clair comme son thème
+   sombre. Seules les pastilles portent une couleur du module, sur un fond plein
+   qui garde son contraste dans les deux thèmes.
+   ============================================================ */
+
+/* La fenêtre d'avancement fait 460 px : deux colonnes de tuiles y seraient à
+   l'étroit. Elle s'élargit le temps qu'une étape en tuiles y est affichée. */
+.application.advancement.manager:has(.fq-level-up) {
+    min-width: 600px;
+}
+
+.advancement.flow.fq-level-up {
+    --fq-tile-muted: var(--color-text-secondary, currentColor);
+    --fq-tile-accent: rgb(var(--fq-success-rgb));
+}
+
+/* ── Ce que les tuiles remplacent ──
+   Les lignes d'origine restent dans le formulaire : ce sont leurs cases que les
+   boutons de tuile cochent. `!important` parce que dnd5e leur donne un
+   `display: flex` de classe, plus fort que l'attribut `hidden`. */
+.advancement.flow .fq-tiled {
+    display: none !important;
+}
+
+/* Le temps de lire le deck, la liste d'origine ne clignote pas. */
+.advancement.flow.fq-level-up-pending .items-section,
+.advancement.flow.fq-level-up-pending .ability-scores {
+    visibility: hidden;
+}
+
+/* ── En-tête : origine du conseil, points à répartir ── */
+.advancement.flow .fq-level-up-source,
+.advancement.flow .fq-level-up-hint {
+    margin: 0 0 8px;
+    font-size: var(--font-size-12);
+    line-height: 1.4;
+    color: var(--fq-tile-muted);
+}
+
+.advancement.flow .fq-level-up-stats .fq-level-up-hint {
+    margin: 8px 0 0;
+}
+
+.advancement.flow .fq-level-up-points {
+    margin: 0 0 8px;
+    font-size: var(--font-size-16);
+    font-weight: bold;
+    text-align: center;
+}
+
+/* ── Grille ── */
+.advancement.flow.fq-level-up .fq-tiles,
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores.fq-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    text-align: start;
+}
+
+/* ── Tuile ──
+   Trois rangées : le nom et ses pastilles, le compteur entre ses deux boutons,
+   puis les explications. Les noms de zone `label`, `minus` et `plus` sont ceux
+   que dnd5e donne déjà aux enfants d'une ligne de caractéristique. */
+.advancement.flow.fq-level-up .fq-tile,
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile {
+    position: relative;
+    display: grid;
+    grid-template: none;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        "label label badges"
+        "minus score plus"
+        "notes notes notes";
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0;
+    padding: 10px;
+    background: var(--dnd5e-background-card);
+    border: var(--dnd5e-border-gold);
+    border-radius: 6px;
+    box-shadow: 0 0 6px var(--dnd5e-shadow-15);
+}
+
+.advancement.flow.fq-level-up .fq-tile.advised {
+    border-color: var(--fq-tile-accent);
+    box-shadow: inset 0 0 0 1px var(--fq-tile-accent);
+}
+
+.advancement.flow.fq-level-up .fq-tile.closed {
+    opacity: 0.55;
+}
+
+/* En-tête d'une tuile de statistique : icône, nom, pastilles. */
+.advancement.flow.fq-level-up .fq-tile-head {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.advancement.flow.fq-level-up .fq-tile-icon {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: var(--dnd5e-border-gold);
+    border-radius: 4px;
+    object-fit: cover;
+}
+
+.advancement.flow.fq-level-up .fq-tile-name,
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile > label:first-child {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    border: none;
+    font-size: var(--font-size-14);
+    font-weight: bold;
+    text-align: start;
+}
+
+/* ── Pastilles ── */
+.advancement.flow.fq-level-up .fq-tile-badges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.advancement.flow.fq-level-up .fq-tile > .fq-tile-badges {
+    grid-area: badges;
+}
+
+.advancement.flow.fq-level-up .fq-badge {
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: var(--font-size-11);
+    font-weight: bold;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.advancement.flow.fq-level-up .fq-badge.advised {
+    background: rgb(var(--fq-success-deep-rgb));
+    color: var(--fq-text-white);
+}
+
+.advancement.flow.fq-level-up .fq-badge.rare {
+    background: var(--fq-gold-dark);
+    color: var(--fq-text-white);
+}
+
+.advancement.flow.fq-level-up .fq-badge.primary {
+    border: 1px solid currentColor;
+}
+
+/* ── Compteur ── */
+.advancement.flow.fq-level-up .fq-tile-score {
+    grid-area: score;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0 6px;
+    margin: 0;
+    font-size: var(--font-size-24);
+    font-weight: bold;
+    line-height: 1.1;
+}
+
+/* La valeur gagnée se lit à la flèche qui la précède ; la couleur ne fait que
+   l'appuyer. */
+.advancement.flow.fq-level-up .fq-tile-number.next {
+    color: var(--fq-tile-accent);
+}
+
+.advancement.flow.fq-level-up .fq-tile-arrow {
+    font-size: var(--font-size-16);
+    font-weight: normal;
+}
+
+.advancement.flow.fq-level-up .fq-tile-modifier {
+    flex-basis: 100%;
+    font-size: var(--font-size-12);
+    font-weight: normal;
+    text-align: center;
+    color: var(--fq-tile-muted);
+}
+
+/* ── Boutons ──
+   Cible de 36 px, et un anneau de focus dessiné dans la couleur du texte : il
+   se voit sur le parchemin comme sur le thème sombre. */
+.advancement.flow.fq-level-up .fq-tile-step,
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile > button {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: var(--dnd5e-border-gold);
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: var(--font-size-14);
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.advancement.flow.fq-level-up .fq-tile-step.minus {
+    grid-area: minus;
+}
+
+.advancement.flow.fq-level-up .fq-tile-step.plus {
+    grid-area: plus;
+}
+
+.advancement.flow.fq-level-up .fq-tile-step:hover:not(:disabled),
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile > button:hover:not(:disabled) {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.advancement.flow.fq-level-up .fq-tile-step:focus-visible,
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile > button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.advancement.flow.fq-level-up .fq-tile-step:disabled,
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile > button:disabled {
+    opacity: 0.33;
+    cursor: var(--cursor-default, default);
+}
+
+/* ── Explications ── */
+.advancement.flow.fq-level-up .fq-tile-notes {
+    grid-area: notes;
+    display: grid;
+    gap: 4px;
+}
+
+.advancement.flow.fq-level-up .fq-tile-notes p {
+    margin: 0;
+    font-size: var(--font-size-12);
+    line-height: 1.35;
+}
+
+.advancement.flow.fq-level-up .fq-tile-help,
+.advancement.flow.fq-level-up .fq-tile-availability,
+.advancement.flow.fq-level-up .fq-tile-examples {
+    color: var(--fq-tile-muted);
+}
+
+.advancement.flow.fq-level-up .fq-tile-reason {
+    padding-inline-start: 6px;
+    border-inline-start: 2px solid var(--dnd5e-color-gold);
+}
+
+.advancement.flow.fq-level-up .fq-tile-examples {
+    font-style: italic;
+}
+
+/* ── Caractéristiques : ce qui reste de la ligne de dnd5e ── */
+
+/* Les points restants de dnd5e, au-dessus des tuiles. */
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores.fq-tiles > label {
+    grid-column: 1 / -1;
+    font-size: var(--font-size-16);
+    font-weight: bold;
+    text-align: center;
+}
+
+/* Le champ et l'écart de dnd5e portent la valeur de BASE : la tuile affiche la
+   valeur effective à leur place. Ils restent dans le formulaire — c'est le
+   champ que les boutons font varier — mais hors de la vue. */
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile > input,
+.advancement.flow.fq-level-up[data-type="AbilityScoreImprovement"] .ability-scores li.fq-tile > .delta,
+.advancement.flow .fq-visually-hidden {
+    position: absolute;
+    grid-area: auto;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

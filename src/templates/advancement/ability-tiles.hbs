@@ -1,0 +1,35 @@
+{{!-- Compléments des tuiles de caractéristiques (cf. ability-tiles.js). Ce gabarit
+      n'est pas inséré tel quel : l'introduction va au-dessus de la liste de
+      dnd5e, et le contenu de chaque bloc `data-fq-ability` rejoint la ligne de
+      sa caractéristique, à côté des boutons et du champ d'origine. --}}
+<div class="fq-level-up-intro">
+    {{#if source}}<p class="fq-level-up-source">{{source}}</p>{{/if}}
+    <p class="fq-level-up-hint">{{localize "FQCARDENGINE.LevelUpAbilityIntro"}}</p>
+</div>
+
+{{#each tiles}}
+<div data-fq-ability="{{key}}" data-fq-add-label="{{addLabel}}" data-fq-remove-label="{{removeLabel}}"
+     {{#if advised}}data-fq-advised{{/if}}>
+    <span class="fq-tile-badges">
+        {{#if advised}}<span class="fq-badge advised">{{localize "FQCARDENGINE.LevelUpBadgeAdvised"}}</span>{{/if}}
+        {{#if primary}}<span class="fq-badge primary" data-tooltip="FQCARDENGINE.LevelUpBadgePrimaryHint">{{localize "FQCARDENGINE.LevelUpBadgePrimary"}}</span>{{/if}}
+    </span>
+
+    <p class="fq-tile-score">
+        {{#if before}}
+        <span class="fq-tile-number">{{before}}</span>
+        <span class="fq-tile-arrow" aria-hidden="true">→</span>
+        <span class="fq-visually-hidden">{{localize "FQCARDENGINE.LevelUpBecomes"}}</span>
+        {{/if}}
+        <span class="fq-tile-number{{#if before}} next{{/if}}">{{score}}</span>
+        <span class="fq-tile-modifier">{{modifier}}</span>
+    </p>
+
+    <div class="fq-tile-notes">
+        <p class="fq-tile-help">{{help}}</p>
+        {{#if reason}}<p class="fq-tile-reason">{{reason}}</p>{{/if}}
+        {{#if examples}}<p class="fq-tile-examples">{{examples}}</p>{{/if}}
+        <p class="fq-tile-availability">{{next}}</p>
+    </div>
+</div>
+{{/each}}

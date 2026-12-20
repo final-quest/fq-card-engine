@@ -58,6 +58,7 @@
     "styles/card-engine/spellbook-window.css",
     "styles/card-engine/encyclopedia-window.css",
     "styles/card-engine/result-window.css",
+    "styles/card-engine/level-up.css",
     "styles/fq-dnd5e-sheet.css"
   ],
   "socket": true,

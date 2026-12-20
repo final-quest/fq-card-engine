@@ -47,7 +47,9 @@ Hooks.on("setup", function () {
         "modules/fq-card-engine/src/templates/board/hand-container.hbs",
         "modules/fq-card-engine/src/templates/board/hand.hbs",
         "modules/fq-card-engine/src/templates/chat-message.hbs",
-        "modules/fq-card-engine/src/templates/dialog-play.hbs"];
+        "modules/fq-card-engine/src/templates/dialog-play.hbs",
+        "modules/fq-card-engine/src/templates/advancement/stat-tiles.hbs",
+        "modules/fq-card-engine/src/templates/advancement/ability-tiles.hbs"];
 
     foundry.applications.handlebars.loadTemplates(templatePaths).then(() => {
         console.info("Better Hand templates preloaded");
