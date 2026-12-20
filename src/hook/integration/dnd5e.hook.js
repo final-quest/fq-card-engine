@@ -360,7 +360,7 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
             // Nom de carte null : une attaque dnd5e n'est pas une carte, et le journal
             // ne doit pas la faire reconnaître comme telle par les conditions de carte.
             await socket.executeAsGM("logCardPlayed", resultArray, loggedContent, item.actor.id,
-                TargetingPredicates.resolveTargetActorIds(cardContent, item.actor), null);
+                TargetingPredicates.resolveTargetActorIds(cardContent, item.actor), null, token?.id ?? null);
         }
     }
 });

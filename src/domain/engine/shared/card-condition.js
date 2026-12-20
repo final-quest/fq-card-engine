@@ -346,11 +346,35 @@ export default class CardCondition {
         const lastHit = CardCondition.#logsThisRound()
             .filter(l => CardCondition.#damageEntries(l, victimToken.id).length)
             .at(-1);
-        const attackerToken = lastHit ? Constants.actorToken(lastHit.actorId) : undefined;
+        const attackerToken = CardCondition.#authorTokenOf(lastHit);
         if (!attackerToken) {
             return false;
         }
         return Geometry.distanceBetweenTokens(victimToken, attackerToken) <= maxCases;
+    }
+
+    /**
+     * Le jeton de l'auteur d'une entrée de log. Le jeton INSCRIT au journal
+     * d'abord (`actorTokenId`) : deux monstres posés depuis le même acteur
+     * partagent leur id d'acteur, et la recherche par id rendrait le premier venu
+     * de la scène — la contre-attaque mesurait alors sa portée vers le jumeau de
+     * l'assaillant. Un jeton inscrit qui a quitté la scène ne se remplace pas par
+     * un jumeau : l'assaillant n'est plus là. Seules les entrées antérieures à
+     * l'inscription du jeton — un combat déjà en cours — gardent la recherche
+     * par id d'acteur.
+     *
+     * @param {?object} log - L'entrée de log.
+     *
+     * @returns {object|undefined} Le document token de l'auteur, ou undefined.
+     */
+    static #authorTokenOf(log) {
+        if (!log) {
+            return undefined;
+        }
+        if (log.actorTokenId) {
+            return game.canvas?.scene?.tokens?.find(t => t.id === log.actorTokenId);
+        }
+        return Constants.actorToken(log.actorId);
     }
 
     /**

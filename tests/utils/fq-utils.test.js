@@ -131,8 +131,9 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         expect(Damage.buildDamageDiceLauncher).toHaveBeenCalled();
         expect(Damage.buildHealDiceLauncher).toHaveBeenCalled();
         expect(ResultChatLog.publish).toHaveBeenCalled();
+        // Le jeton du harnais ne porte pas d'id : le jeton journalisé est null.
         expect(socket.executeAsGM).toHaveBeenCalledWith("logCardPlayed", expect.any(Array), cardContent,
-            expect.any(String), expect.any(Array), card.name);
+            expect.any(String), expect.any(Array), card.name, null);
     });
 
     it("applyCardEffect - branche cardContent null : publie InfoMsgNoAddedEffect", async () => {

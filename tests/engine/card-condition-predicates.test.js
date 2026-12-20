@@ -141,6 +141,40 @@ describe("CardCondition — prédicats de logs de combat", () => {
         expect(CardCondition.attackerWithinReach(1)).toBe(false);
     });
 
+    describe("attackerWithinReach : deux assaillants posés depuis le même acteur", () => {
+        // Le premier de la scène est loin, le second est au contact.
+        const farTwin = () => makeToken({id: "tokFoe1", actorId: "foe", x: 6 * GRID, y: 0});
+        const nearTwin = () => makeToken({id: "tokFoe2", actorId: "foe", x: GRID, y: 0});
+        const hitBy = actorTokenId => ({...damageLog({}), actorTokenId});
+
+        it("la portée se mesure vers le jumeau qui a frappé, pas vers le premier de la scène", () => {
+            mountScene({tokens: [me(), farTwin(), nearTwin()], logs: [hitBy("tokFoe2")]});
+            expect(CardCondition.attackerWithinReach(1)).toBe(true);
+
+            mountScene({tokens: [me(), farTwin(), nearTwin()], logs: [hitBy("tokFoe1")]});
+            expect(CardCondition.attackerWithinReach(1)).toBe(false);
+            expect(CardCondition.attackerWithinReach(6)).toBe(true);
+        });
+
+        it("c'est le dernier coup du round qui désigne l'assaillant", () => {
+            mountScene({tokens: [me(), farTwin(), nearTwin()], logs: [hitBy("tokFoe2"), hitBy("tokFoe1")]});
+
+            expect(CardCondition.attackerWithinReach(1)).toBe(false);
+        });
+
+        it("un assaillant qui a quitté la scène n'est pas remplacé par son jumeau", () => {
+            mountScene({tokens: [me(), nearTwin()], logs: [hitBy("tokFoe1")]});
+
+            expect(CardCondition.attackerWithinReach(6)).toBe(false);
+        });
+
+        it("une entrée antérieure à l'inscription du jeton garde la recherche par id d'acteur", () => {
+            mountScene({tokens: [me(), nearTwin()], logs: [damageLog({})]});
+
+            expect(CardCondition.attackerWithinReach(1)).toBe(true);
+        });
+    });
+
     it("wasTargetedThisRound : vrai pour toute action d'un autre acteur qui m'a ciblé", () => {
         mountScene({tokens: [me()], logs: [damageLog({cardContent: {mana: -1}})]});
         expect(CardCondition.wasTargetedThisRound()).toBe(true);

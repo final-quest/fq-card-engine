@@ -215,7 +215,7 @@ export default class CardEffect {
 
             ResultChatLog.publish(Constants.actorCurrent, report);
             await socket.executeAsGM("logCardPlayed", resultArray, cardContent, Constants.actorCurrent?.id,
-                TargetingPredicates.resolveTargetActorIds(cardContent), card?.name);
+                TargetingPredicates.resolveTargetActorIds(cardContent), card?.name, Constants.myToken?.id ?? null);
         } else {
             createInfo(game.i18n.localize("FQCARDENGINE.InfoMsgNoAddedEffect"), {actor: Constants.actorCurrent});
         }

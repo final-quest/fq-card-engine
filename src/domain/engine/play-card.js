@@ -365,21 +365,29 @@ export default class PlayCard {
      * (cf. `CardCondition.lastPlayedCardIs`). Il vaut null pour une attaque dnd5e,
      * qui n'est pas une carte.
      *
+     * Le JETON de l'auteur est journalisé à côté de son id d'acteur : deux PNJ non
+     * liés posés depuis le même acteur partagent cet id, et lui seul ne dit pas
+     * lequel des deux a frappé. Sans ce champ, la contre-attaque mesurait sa
+     * portée vers le premier jumeau de la scène (cf.
+     * `CardCondition.attackerWithinReach`).
+     *
      * @param {object[]} initResultatArray - Le tableau des résultats de l'effet joué.
      * @param {object}   cardContent       - Le contenu (choix) de la carte jouée.
      * @param {string}   actorId           - L'id de l'acteur qui joue la carte.
      * @param {string[]} targetsId         - Les ids des acteurs ciblés.
      * @param {?string}  [cardName]        - Le nom de la carte jouée (clé i18n), null hors carte.
+     * @param {?string}  [actorTokenId]    - L'id du jeton de l'acteur qui joue, null s'il n'en a pas.
      *
      * @returns {void}
      */
-    static logCardPlayed(initResultatArray, cardContent, actorId, targetsId, cardName = null) {
+    static logCardPlayed(initResultatArray, cardContent, actorId, targetsId, cardName = null, actorTokenId = null) {
         if (game.combat) {
             // Copie du tableau : muter en place celui des flags rendrait le diff
             // de `update()` vide, et l'entrée ne serait ni persistée ni diffusée.
             const FQLogs = [...(game.combat.flags.fq?.logs ?? [])];
             FQLogs.push({
                 "actorId": actorId,
+                "actorTokenId": actorTokenId ?? null,
                 "targetsId": targetsId ?? [],
                 "cardName": cardName ?? null,
                 "round": game.combat.round,

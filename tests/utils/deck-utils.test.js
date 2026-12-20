@@ -512,6 +512,20 @@ describe("TradingCards", () => {
             expect(logs[0].cardName).toBeNull();
         });
 
+        // L'id d'acteur ne distingue pas deux PNJ non liés posés depuis le même
+        // acteur : c'est le jeton qui dit lequel a joué.
+        it("journalise le jeton de l'auteur, ou null quand l'appelant n'en fournit pas", () => {
+            const updateMock = vi.fn();
+            game.combat = {flags: {fq: {logs: []}}, round: 2, turn: 1, update: updateMock};
+
+            PlayCard.logCardPlayed([], {targetType: "Default"}, "spider", ["target1"], null, "tok-2");
+            expect(updateMock.mock.calls[0][0]["flags.fq"].logs[0]).toEqual(
+                expect.objectContaining({actorId: "spider", actorTokenId: "tok-2"}));
+
+            PlayCard.logCardPlayed([], {targetType: "Default"}, "spider", ["target1"]);
+            expect(updateMock.mock.calls[1][0]["flags.fq"].logs[0].actorTokenId).toBeNull();
+        });
+
         it("n'ajoute pas l'entrée dans le tableau des flags : muter en place viderait le diff de update()", () => {
             const existing = [{actorId: "before", round: 1}];
             const updateMock = vi.fn();

@@ -322,9 +322,28 @@ describe("integration/dnd5e", () => {
             expect(Fx.handleSpecialEffect).toHaveBeenCalled();
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token-1", 5, "healFQ");
             expect(ResultChatLog.publish).toHaveBeenCalledWith(actor, expect.any(RollReport));
+            // Le jeton de l'acteur est journalisé à côté de son id.
             expect(socket.executeAsGM)
                 .toHaveBeenCalledWith("logCardPlayed", expect.any(Array), expect.objectContaining({heal: "1d8"}),
-                    expect.any(String), expect.any(Array), null);
+                    expect.any(String), expect.any(Array), null, "token-1");
+        });
+
+        it("journalise le jeton propre d'un PNJ non lié, pas celui d'un jumeau du même acteur", async () => {
+            const hook = getHook("dnd5e.rollDamageV2");
+            vi.spyOn(Damage, "addCriticalToHeal").mockResolvedValue([]);
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+            // Deux jetons du même acteur sur la scène ; celui qui agit est le second.
+            game.canvas.scene.tokens = [{id: "tok-1", actorId: "spider"}, {id: "tok-2", actorId: "spider"}];
+            const actor = {id: "spider", token: game.canvas.scene.tokens[1], system: {fq: {bonus: {heal: ""}}}};
+            const subject = {item: {actor}, actor, type: "heal", range: {value: 0, reach: 0}};
+            socket.executeAsGM.mockClear();
+
+            await hook([{formula: "1d8", total: 8, options: {type: "fire"}}], {subject});
+
+            const logCall = socket.executeAsGM.mock.calls.find(call => call[0] === "logCardPlayed");
+            expect(logCall[3]).toBe("spider");
+            expect(logCall[6]).toBe("tok-2");
         });
 
         it("consomme les ressources FQ au jet pour une activité de dégâts (consommation différée)", async () => {
@@ -484,6 +503,10 @@ describe("integration/dnd5e", () => {
             // message de chat, qui la rendent tous deux depuis ce seul champ.
             const report = published.mock.calls[0][1];
             expect(report.header.tag).toContain("FQCARDENGINE.ChatMessagePartOpportunityAttack");
+            // Le journal retient le jeton qui a réagi : c'est vers lui, et non vers
+            // son jumeau, qu'une contre-attaque mesurera sa portée.
+            const logCall = socket.executeAsGM.mock.calls.findLast(call => call[0] === "logCardPlayed");
+            expect(logCall[6]).toBe("token-2");
         });
 
         it("attaque d'opportunité : gratuite même quand dnd5e change d'instance d'activité entre l'usage et le jet", async () => {
