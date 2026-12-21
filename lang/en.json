@@ -33,6 +33,8 @@
   "FQCARDENGINE.DiscardForActionSettingHint": "In combat, on their own turn, Shift + left click on a card in hand discards it and gives 1 action point back to its holder. No confirmation: the card goes on click.",
   "FQCARDENGINE.LineOfSightSetting": "Walls block targeting",
   "FQCARDENGINE.LineOfSightSettingHint": "A target with no line of sight to the caster cannot be targeted: cards, spells, weapons and features are refused before anything is spent, and automatic targeting (adjacent, combat) no longer acquires it. A zone must be placed within sight of the caster, and only affects what its origin can see. An opponent who cannot see a fleeing creature where it leaves their reach makes no opportunity attack against it.",
+  "FQCARDENGINE.NoAsiFeatsSetting": "No feat on ability score improvements",
+  "FQCARDENGINE.NoAsiFeatsSettingHint": "Ability score improvements during level up no longer offer a feat instead of the points: no recommended feat, no browsing, no \"Ability Score Improvement\" feat. Applies to the 2024 rules as well as to the \"Allow Feats\" variant of the 2014 rules. A feat already taken stays on the sheet.",
   "FQCARDENGINE.FaceUpModeSetting": "Face Up Mode",
   "FQCARDENGINE.FaceUpModeSettingHint": "Disables the ability to flip and shows the face when using the module",
   "FQCARDENGINE.ActorList": "Character List",

@@ -102,6 +102,17 @@ Hooks.on("setup", function () {
     // flux d'avancement, qui se rend alors sans champ de saisie ni dé de vie.
     libWrapper.register(FqCardEngineModule.moduleName, "dnd5e.documents.advancement.HitPointsAdvancement.prototype.apply", HitPointsGuard.forceAverage, "WRAPPER");
 
+    // Réglage « Pas de don à l'amélioration de caractéristiques » : dnd5e tire
+    // de ce seul accesseur toute l'offre de dons du flux d'avancement — section
+    // des dons, don recommandé, recherche, type posé d'office à « asi ». En
+    // règles 2024 il est vrai pour toute amélioration de classe sans réglage du
+    // système pour l'éteindre ; en 2014 il suit la variante « Autoriser les
+    // dons ». Relu à chaque appel, le réglage vaut sans rechargement.
+    libWrapper.register(FqCardEngineModule.moduleName, "dnd5e.documents.advancement.AbilityScoreImprovementAdvancement.prototype.allowFeat",
+        function (wrapped) {
+            return game.settings.get(FqCardEngineModule.moduleName, "NoFeatsOnAbilityImprovement") ? false : wrapped();
+        }, "MIXED");
+
     // Sous « Limitation des droits du joueur », le mode jeu est verrouillé sur
     // TOUTES les feuilles d'objet, et pas seulement sur les cinq types que le
     // module enregistre : l'espèce, l'historique, la classe ou un conteneur

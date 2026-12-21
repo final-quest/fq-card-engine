@@ -156,6 +156,17 @@ export function registerSettings() {
         default: true,
         filePicker: false,  // set true with a String `type` to use a file picker input
     });
+    game.settings.register(FqCardEngineModule.moduleName, "NoFeatsOnAbilityImprovement", {
+        name: game.i18n.localize("FQCARDENGINE.NoAsiFeatsSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.NoAsiFeatsSettingHint"),
+        scope: "world",
+        config: true,
+        type: Boolean,
+        // Activé par défaut : la progression d'un personnage passe par ses
+        // cartes, et un don de dnd5e ouvrirait une seconde voie que le moteur ne
+        // tient pas. Le MJ qui veut les dons le décoche.
+        default: true,
+    });
     game.settings.register(FqCardEngineModule.moduleName, "FaceUpMode", {
         name: game.i18n.localize("FQCARDENGINE.FaceUpModeSetting"),
         hint: game.i18n.localize("FQCARDENGINE.FaceUpModeSettingHint"),
