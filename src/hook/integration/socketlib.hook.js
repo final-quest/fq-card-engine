@@ -51,6 +51,9 @@ Hooks.once("socketlib.ready", () => {
     // Le clignotement de dégâts se joue dans le canvas de CHAQUE client : il ne
     // passe pas par le document du token, qui en persisterait l'opacité basse.
     socket.register("blinkToken", Fx.blinkToken);
+    // Le fondu d'un token qui tombe, pour la même raison : écrit sur son
+    // document, il survivrait à une suppression qui n'aurait pas lieu.
+    socket.register("vanishToken", Fx.vanishToken);
     // Le résultat s’affiche chez TOUT LE MONDE : sans chat animé ni dés 3D, un
     // spectateur privé de cette fenêtre ne verrait plus rien du jet, seulement
     // des barres de vie qui tombent sans explication.

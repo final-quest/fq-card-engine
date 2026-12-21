@@ -574,6 +574,264 @@ describe("Fx", () => {
         });
     });
 
+    describe("habillage d'une chute (playDefeat)", () => {
+        const SOUND = "modules/fq-card-engine/sounds/evasion/1.mp3";
+        const TOKEN_UUID = "Scene.s.Token.t";
+        let pickSound;
+        let placeable;
+        let token;
+
+        beforeEach(() => {
+            game.modules.set("sequencer", {active: true});
+            globalThis.Sequence = vi.fn().mockImplementation(function () {
+                return makeChainableSequence();
+            });
+            pickSound = vi.spyOn(ObjectUtils, "getRandomFileFromFolder").mockResolvedValue(SOUND);
+            token = {uuid: TOKEN_UUID, hidden: false, width: 1, height: 1};
+            placeable = {document: token, center: {x: 150, y: 250}};
+            token.object = placeable;
+        });
+
+        afterEach(() => {
+            pickSound.mockRestore();
+            delete globalThis.fromUuidSync;
+        });
+
+        /**
+         * La première séquence que la chute a construite.
+         *
+         * @returns {object|undefined} Le stub de séquence, s'il y en a un.
+         */
+        function sequence() {
+            return globalThis.Sequence.mock.results[0]?.value;
+        }
+
+        it("sbire : un anneau de fumée là où il se tenait, le fondu demandé à tous, et son souffle", async () => {
+            await Fx.playDefeat(token, {minion: true, vanish: true});
+
+            expect(sequence().file).toHaveBeenCalledWith(visualEffectData.generics.defeat.minion);
+            expect(sequence().atLocation).toHaveBeenCalledWith({x: 150, y: 250});
+            expect(sequence().size).toHaveBeenCalledWith(Fx.DEFEAT_SCALE, {gridUnits: true});
+            expect(sequence().play).toHaveBeenCalledTimes(1);
+            expect(socket.executeForEveryone).toHaveBeenCalledWith("vanishToken", TOKEN_UUID);
+            expect(pickSound).toHaveBeenCalledWith("modules/fq-card-engine/sounds/evasion");
+            expect(foundry.audio.AudioHelper.play)
+                .toHaveBeenCalledWith(expect.objectContaining({src: SOUND, volume: Fx.DEFEAT_VOLUME}), true);
+        });
+
+        it("le visuel désigne un point, jamais le jeton : il survit à sa suppression", async () => {
+            await Fx.playDefeat(token, {minion: true, vanish: true});
+
+            expect(sequence().atLocation).not.toHaveBeenCalledWith(placeable);
+            expect(sequence().atLocation).not.toHaveBeenCalledWith(token);
+        });
+
+        it("PNJ dont le corps reste : l'éclaboussure et son son, mais le jeton ne s'efface pas", async () => {
+            await Fx.playDefeat(token);
+
+            expect(sequence().file).toHaveBeenCalledWith(visualEffectData.generics.defeat.npc);
+            expect(pickSound).toHaveBeenCalledWith("modules/fq-card-engine/sounds/necrotic");
+            expect(socket.executeForEveryone).not.toHaveBeenCalled();
+        });
+
+        it("le visuel suit la taille du jeton", async () => {
+            token.width = 2;
+            token.height = 3;
+
+            await Fx.playDefeat(token, {vanish: true});
+
+            expect(sequence().size).toHaveBeenCalledWith(3 * Fx.DEFEAT_SCALE, {gridUnits: true});
+        });
+
+        it("accepte aussi le jeton du canvas", async () => {
+            await Fx.playDefeat(placeable, {minion: true, vanish: true});
+
+            expect(sequence().atLocation).toHaveBeenCalledWith({x: 150, y: 250});
+            expect(socket.executeForEveryone).toHaveBeenCalledWith("vanishToken", TOKEN_UUID);
+        });
+
+        it("jeton d'une scène que ce client n'affiche pas : pas de visuel, le fondu et le son partent", async () => {
+            token.object = null;
+
+            await Fx.playDefeat(token, {minion: true, vanish: true});
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(socket.executeForEveryone).toHaveBeenCalledWith("vanishToken", TOKEN_UUID);
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(1);
+        });
+
+        it("sans Sequencer ou sans JB2A : pas de visuel, le fondu et le son restent", async () => {
+            game.modules.delete("sequencer");
+            await Fx.playDefeat(token, {minion: true, vanish: true});
+
+            game.modules.set("sequencer", {active: true});
+            game.modules.delete("JB2A_DnD5e");
+            await Fx.playDefeat(token, {minion: true, vanish: true});
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(socket.executeForEveryone).toHaveBeenCalledTimes(2);
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(2);
+        });
+
+        it("un jeton caché aux joueurs n'a aucun habillage : rien ne trahit sa place", async () => {
+            token.hidden = true;
+
+            await Fx.playDefeat(token, {minion: true, vanish: true});
+            await Fx.playDefeat(placeable, {minion: true, vanish: true});
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(socket.executeForEveryone).not.toHaveBeenCalled();
+            expect(pickSound).not.toHaveBeenCalled();
+        });
+
+        it("un jeton qui s'efface déjà n'est pas habillé une seconde fois", async () => {
+            vi.useFakeTimers();
+            globalThis.fromUuidSync = vi.fn(() => token);
+            Fx.vanishToken(TOKEN_UUID);
+            await vi.advanceTimersByTimeAsync(Fx.VANISH_DELAY);
+
+            await Fx.playDefeat(token, {minion: true});
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(pickSound).not.toHaveBeenCalled();
+        });
+
+        it("sans jeton : rien n'est joué, sans erreur", async () => {
+            await expect(Fx.playDefeat(null, {minion: true, vanish: true})).resolves.toBeUndefined();
+
+            expect(globalThis.Sequence).not.toHaveBeenCalled();
+            expect(foundry.audio.AudioHelper.play).not.toHaveBeenCalled();
+        });
+
+        it("ne lève jamais : une animation qui échoue ne retient pas le combattant", async () => {
+            const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+            globalThis.Sequence = vi.fn(() => {
+                throw new Error("Sequencer en panne");
+            });
+
+            await expect(Fx.playDefeat(token, {minion: true, vanish: true})).resolves.toBeUndefined();
+
+            expect(logged).toHaveBeenCalled();
+            logged.mockRestore();
+        });
+    });
+
+    describe("fondu d'un jeton qui tombe (vanishToken)", () => {
+        const TOKEN_UUID = "Scene.s.Token.t";
+        const FADED = Fx.VANISH_DELAY + Fx.VANISH_DURATION + Fx.BLINK_FRAME_DURATION;
+        let opacities;
+        let placeable;
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+            opacities = [];
+            let alpha = 1;
+            const mesh = {};
+            Object.defineProperty(mesh, "alpha", {
+                get: () => alpha,
+                set: value => {
+                    alpha = value;
+                    opacities.push(value);
+                }
+            });
+            placeable = {alpha: 1, mesh, document: {alpha: 1}};
+            globalThis.fromUuidSync = vi.fn(() => ({object: placeable}));
+        });
+
+        afterEach(() => {
+            delete globalThis.fromUuidSync;
+        });
+
+        it("laisse voir le coup porter, puis efface le jeton jusqu'à l'invisible", async () => {
+            Fx.vanishToken(TOKEN_UUID);
+
+            await vi.advanceTimersByTimeAsync(Fx.VANISH_DELAY - 1);
+            expect(placeable.mesh.alpha).toBe(1);
+
+            await vi.advanceTimersByTimeAsync(Fx.VANISH_DURATION / 2);
+            expect(placeable.mesh.alpha).toBeGreaterThan(0);
+            expect(placeable.mesh.alpha).toBeLessThan(1);
+
+            await vi.advanceTimersByTimeAsync(Fx.VANISH_DURATION);
+            expect(placeable.mesh.alpha).toBe(0);
+            expect(placeable.alpha).toBe(0);
+        });
+
+        it("tient le jeton invisible jusqu'à sa suppression, même si Foundry le rafraîchit", async () => {
+            const vanish = Fx.vanishToken(TOKEN_UUID);
+            await vi.advanceTimersByTimeAsync(FADED);
+
+            // Le changement de tour qui précède la suppression rafraîchit le jeton.
+            placeable.alpha = 1;
+            placeable.mesh.alpha = 1;
+            await vi.advanceTimersByTimeAsync(Fx.BLINK_FRAME_DURATION);
+            expect(placeable.mesh.alpha).toBe(0);
+
+            placeable.destroyed = true;
+            await vi.advanceTimersByTimeAsync(Fx.BLINK_FRAME_DURATION);
+            await expect(vanish).resolves.toBeUndefined();
+            expect(placeable.mesh.alpha).toBe(0);
+        });
+
+        it("rend son opacité au jeton que personne n'a finalement supprimé", async () => {
+            placeable.document.alpha = 0.5;
+
+            const vanish = Fx.vanishToken(TOKEN_UUID);
+            await vi.advanceTimersByTimeAsync(FADED + Fx.VANISH_HOLD + Fx.BLINK_FRAME_DURATION);
+            await vanish;
+
+            expect(placeable.mesh.alpha).toBe(0.5);
+            expect(placeable.alpha).toBe(0.5);
+        });
+
+        it("prend la main sur le clignotement du coup fatal : l'opacité ne remonte plus", async () => {
+            const blink = Fx.blinkToken(TOKEN_UUID, 100, 8);
+            Fx.vanishToken(TOKEN_UUID);
+
+            await vi.advanceTimersByTimeAsync(Fx.VANISH_DELAY + Fx.BLINK_FRAME_DURATION);
+            opacities.length = 0;
+            await vi.advanceTimersByTimeAsync(Fx.VANISH_DURATION);
+            await blink;
+
+            expect(opacities.length).toBeGreaterThan(0);
+            expect(opacities).toEqual([...opacities].sort((a, b) => b - a));
+            expect(placeable.mesh.alpha).toBe(0);
+        });
+
+        it("part de l'opacité de repos, même pris au creux d'un battement", async () => {
+            Fx.blinkToken(TOKEN_UUID, 100, 8);
+            Fx.vanishToken(TOKEN_UUID);
+
+            await vi.advanceTimersByTimeAsync(Fx.VANISH_DELAY);
+
+            expect(placeable.mesh.alpha).toBe(1);
+        });
+
+        it("un second fondu demandé pour le même jeton ne relance rien", async () => {
+            Fx.vanishToken(TOKEN_UUID);
+            await vi.advanceTimersByTimeAsync(Fx.VANISH_DELAY + Fx.VANISH_DURATION / 2);
+            const halfway = placeable.mesh.alpha;
+
+            await expect(Fx.vanishToken(TOKEN_UUID)).resolves.toBeUndefined();
+
+            expect(placeable.mesh.alpha).toBe(halfway);
+        });
+
+        it("un jeton absent du canvas ne jette pas", async () => {
+            globalThis.fromUuidSync = vi.fn(() => null);
+
+            await expect(Fx.vanishToken("Scene.s.Token.absent")).resolves.toBeUndefined();
+        });
+
+        it("sans socketlib ni uuid, le fondu se joue au moins sur ce client", async () => {
+            Fx.broadcastVanish(placeable);
+            await vi.advanceTimersByTimeAsync(FADED);
+
+            expect(socket.executeForEveryone).not.toHaveBeenCalled();
+            expect(placeable.mesh.alpha).toBe(0);
+        });
+    });
+
     describe("import des macros de compendium", () => {
 
         const GM_ID = "gm-user-id";

@@ -2,7 +2,7 @@ import {OriginFQEffectLabel} from "../domain/constants.js";
 import TradingCards, {DECK_TYPE, HAND_TYPE} from "../domain/trading/trading-cards.js";
 import CombatTurn from "../domain/engine/combat-turn.js";
 import AutoCard from "../domain/engine/auto-card.js";
-import {deathSaveSkipsTurn} from "../core/utils/enhanced-combat.utils.js";
+import {COMBATANT_FALLEN_HOOK, deathSaveSkipsTurn} from "../core/utils/enhanced-combat.utils.js";
 import Damage from "../domain/engine/roll/damage.js";
 import Minion from "../domain/engine/shared/minion.js";
 import ZoneWall from "../domain/engine/shared/zone-wall.js";
@@ -31,6 +31,36 @@ Hooks.on("deleteCombat", async function (combat, _delta) {
                 });
             }
         });
+    }
+});
+
+/**
+ * Chute d'un PNJ ou d'un sbire à 0 point de vie, signalée par fq-enhanced-combat
+ * à l'instant où il l'annonce : le moteur l'habille pendant le temps de lecture
+ * qui précède le retrait du combattant. Le jeton ne s'efface que s'il va quitter
+ * la scène — le corps d'un PNJ que le MJ garde reste visible.
+ *
+ * Aucun garde de MJ ici : le hook ne tire que chez le client qui résout la
+ * chute, et `Fx.playDefeat` diffuse lui-même ce qu'il joue.
+ */
+Hooks.on(COMBATANT_FALLEN_HOOK, function ({token, minion, deleteToken} = {}) {
+    // Volontairement non attendu : l'habillage accompagne la chute, sans la retarder.
+    Fx.playDefeat(token, {minion, vanish: deleteToken});
+});
+
+/**
+ * Dissipation d'un fantôme : il quitte la scène dans l'instant — c'est la règle
+ * du tour qu'on lui a volé — et sa fumée se joue donc à la place qu'il laisse,
+ * sans fondu. Un fantôme tombé à 0 point de vie a déjà été habillé par sa
+ * chute ; `Fx.playDefeat` ne le rejoue pas.
+ *
+ * `preDeleteToken` ne tire que chez le client qui demande la suppression, alors
+ * que le jeton est encore sur le canvas : l'habillage n'est joué qu'une fois, et
+ * il sait encore où.
+ */
+Hooks.on("preDeleteToken", function (tokenDocument) {
+    if (Minion.isGhostToken(tokenDocument)) {
+        Fx.playDefeat(tokenDocument, {minion: true});
     }
 });
 

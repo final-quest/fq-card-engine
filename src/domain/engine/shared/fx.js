@@ -53,6 +53,46 @@ export default class Fx {
     static TICK_BLINKS = 3;
 
     /**
+     * L'habillage d'une CHUTE — un PNJ ou un sbire tombé à 0 point de vie —
+     * reste à l'échelle du jeton qui tombe, et son plus bas qu'une carte : il
+     * s'ajoute au coup qui l'a provoqué, il ne doit pas le couvrir.
+     */
+    static DEFEAT_VOLUME = 0.3;
+
+    /** Taille du visuel d'une chute, en multiple de celle du jeton. */
+    static DEFEAT_SCALE = 1.5;
+
+    /**
+     * Dossier de sons d'une chute, selon qui tombe : le souffle de l'esquive
+     * pour le sbire qui se dissipe, un son nécrotique pour le PNJ qui s'effondre.
+     */
+    static DEFEAT_SOUNDS = {minion: "evasion", npc: "necrotic"};
+
+    /**
+     * Délai (ms) avant qu'un jeton qui tombe ne commence à s'effacer : le temps
+     * de voir le coup porter — son impact, un battement de clignotement.
+     */
+    static VANISH_DELAY = 400;
+
+    /** Durée (ms) du fondu qui efface un jeton qui tombe. */
+    static VANISH_DURATION = 800;
+
+    /**
+     * Durée (ms) pendant laquelle un jeton effacé est tenu invisible, dans
+     * l'attente de sa suppression. Au-delà, il retrouve son opacité : un jeton
+     * que personne n'a finalement supprimé ne doit pas rester invisible.
+     */
+    static VANISH_HOLD = 5000;
+
+    /**
+     * Les jetons du canvas en train de s'effacer. Tant qu'un jeton y figure,
+     * son opacité n'appartient qu'à son fondu : le clignotement de dégâts du
+     * coup fatal, qui bat encore, ne doit ni la faire remonter ni la restaurer.
+     * @type {WeakSet<object>}
+     */
+    static #vanishing = new WeakSet();
+
+    /**
      * True si la bibliothèque JB2A est installée et active dans le monde.
      *
      * @returns {boolean}
@@ -245,6 +285,61 @@ export default class Fx {
             const sound = await ObjectUtils.getRandomFileFromFolder(Fx.SOUND_PATH + (heal ? "heal" : kind));
             if (sound) {
                 Fx._playAudioOnly(sound, Fx.TICK_VOLUME);
+            }
+        } catch (error) {
+            console.error(error);
+        }
+    }
+
+    /**
+     * Restitution audiovisuelle d'une CHUTE : un PNJ ou un sbire tombé à 0
+     * point de vie, qui quitte le combat. Un visuel là où il se tenait — un
+     * anneau de fumée pour le sbire qui se dissipe, une éclaboussure pour le
+     * PNJ qui s'effondre —, un son, et, quand son jeton va quitter la scène
+     * (`vanish`), un fondu qui l'efface au lieu de le laisser disparaître
+     * d'un coup.
+     *
+     * Le visuel est posé sur un POINT et non sur le jeton : celui-ci va être
+     * supprimé, parfois dans l'instant, et un effet désigné par un document
+     * déjà disparu ne se jouerait pas chez les clients qui le reçoivent après.
+     *
+     * Un jeton déjà en train de s'effacer n'est pas habillé une seconde fois :
+     * sa chute a été jouée, sa suppression n'en est que la fin.
+     *
+     * Mêmes règles que {@link Fx.playTick} : jouée par le client qui résout la
+     * chute et vue de tous, aucun habillage pour un jeton caché aux joueurs, et
+     * jamais d'erreur levée — une animation qui échoue ne doit pas retenir un
+     * combattant sur la scène.
+     *
+     * @param {?object} token     - Le jeton qui tombe (document ou placeable).
+     * @param {object}  [options] - Les options.
+     * @param {boolean} [options.minion] - True pour un sbire, qui se dissipe.
+     * @param {boolean} [options.vanish] - True si le jeton va être supprimé : il s'efface en fondu.
+     *
+     * @returns {Promise<void>}
+     */
+    static async playDefeat(token, {minion = false, vanish = false} = {}) {
+        try {
+            const tokenDocument = token?.document ?? token;
+            const placeable = tokenDocument?.object;
+            if (!tokenDocument || tokenDocument.hidden || Fx.#vanishing.has(placeable)) {
+                return;
+            }
+            const kind = minion ? "minion" : "npc";
+            const file = Fx._availableFile(visualEffectData.generics.defeat[kind]);
+            if (file && placeable?.center && game.modules.get("sequencer")?.active) {
+                new Sequence().effect().file(file)
+                    .atLocation({x: placeable.center.x, y: placeable.center.y})
+                    .size(Math.max(tokenDocument.width ?? 1, tokenDocument.height ?? 1) * Fx.DEFEAT_SCALE,
+                        {gridUnits: true})
+                    .play();
+            }
+            if (vanish) {
+                Fx.broadcastVanish(tokenDocument);
+            }
+            const sound = await ObjectUtils.getRandomFileFromFolder(Fx.SOUND_PATH + Fx.DEFEAT_SOUNDS[kind]);
+            if (sound) {
+                Fx._playAudioOnly(sound, Fx.DEFEAT_VOLUME);
             }
         } catch (error) {
             console.error(error);
@@ -570,6 +665,9 @@ export default class Fx {
      * base, un client qui s'interrompt en plein battement (rechargement, changement
      * de scène) retrouve donc un token intact.
      *
+     * Un token qui s'efface ne clignote plus : le battement s'arrête dès que le
+     * fondu de sa chute prend la main (voir {@link Fx.vanishToken}).
+     *
      * @param {object} placeable - Le token du canvas à faire clignoter.
      * @param {number} fadeIn    - La durée du fondu (ms).
      * @param {number} repeats   - Le nombre de clignotements.
@@ -581,7 +679,7 @@ export default class Fx {
             return;
         }
         try {
-            for (let beat = 0; beat < repeats && !placeable.destroyed; beat++) {
+            for (let beat = 0; beat < repeats && !placeable.destroyed && !Fx.#vanishing.has(placeable); beat++) {
                 await Fx.#fadeTokenOpacity(placeable, Fx.BLINK_MIN_OPACITY, fadeIn);
                 await Fx.#fadeTokenOpacity(placeable, Fx.#restingOpacity(placeable), Fx.BLINK_STEP_DURATION);
             }
@@ -591,21 +689,108 @@ export default class Fx {
     }
 
     /**
-     * Fait glisser l'opacité d'un token jusqu'à une valeur cible, par pas de
-     * {@link Fx.BLINK_FRAME_DURATION}.
+     * Demande à tous les clients d'effacer en fondu un token qui va être
+     * supprimé. Repli local, comme pour {@link Fx.broadcastBlink}, faute d'uuid
+     * ou de socketlib.
      *
-     * @param {object} placeable - Le token du canvas.
-     * @param {number} to        - L'opacité visée.
-     * @param {number} duration  - La durée du fondu (ms).
+     * @param {object} token - Le token qui tombe (placeable ou document).
+     *
+     * @returns {void}
+     */
+    static broadcastVanish(token) {
+        const tokenUuid = (token?.document ?? token)?.uuid;
+        if (tokenUuid && socket) {
+            socket.executeForEveryone("vanishToken", tokenUuid);
+            return;
+        }
+        Fx.#playVanish(token?.object ?? token);
+    }
+
+    /**
+     * Efface en fondu, sur ce client, un token qui va être supprimé. Point
+     * d'entrée socketlib : reçoit un uuid, la seule forme d'un token qui
+     * traverse le réseau.
+     *
+     * @param {string} tokenUuid - L'uuid du token qui tombe.
      *
      * @returns {Promise<void>}
      */
-    static async #fadeTokenOpacity(placeable, to, duration) {
+    static vanishToken(tokenUuid) {
+        return Fx.#playVanish(fromUuidSync(tokenUuid)?.object);
+    }
+
+    /**
+     * Efface un token du canvas : après {@link Fx.VANISH_DELAY}, son opacité
+     * glisse jusqu'à zéro, puis y est TENUE jusqu'à sa suppression — Foundry
+     * rafraîchit un token à chaque changement de tour ou de combattant, et lui
+     * rendrait son opacité juste avant qu'il ne parte.
+     *
+     * Le fondu part de l'opacité de repos, et non de celle de l'instant : pris
+     * au creux d'un battement de clignotement, le token serait déjà presque
+     * invisible, et disparaîtrait d'un coup au lieu de s'effacer.
+     *
+     * Comme le clignotement, rien n'est écrit en base : si la suppression
+     * attendue ne vient pas, le token retrouve son opacité de repos au bout de
+     * {@link Fx.VANISH_HOLD}, et un client qui recharge le retrouve intact.
+     *
+     * @param {object} placeable - Le token du canvas à effacer.
+     *
+     * @returns {Promise<void>}
+     */
+    static async #playVanish(placeable) {
+        if (!placeable || placeable.destroyed || Fx.#vanishing.has(placeable)) {
+            return;
+        }
+        await Fx.#pause(Fx.VANISH_DELAY);
+        if (placeable.destroyed || Fx.#vanishing.has(placeable)) {
+            return;
+        }
+        Fx.#vanishing.add(placeable);
+        try {
+            Fx.#setTokenOpacity(placeable, Fx.#restingOpacity(placeable));
+            await Fx.#fadeTokenOpacity(placeable, 0, Fx.VANISH_DURATION, {vanishing: true});
+            for (let held = 0; held < Fx.VANISH_HOLD && !placeable.destroyed; held += Fx.BLINK_FRAME_DURATION) {
+                Fx.#setTokenOpacity(placeable, 0);
+                await Fx.#pause(Fx.BLINK_FRAME_DURATION);
+            }
+        } finally {
+            Fx.#vanishing.delete(placeable);
+            Fx.restoreTokenOpacity(placeable);
+        }
+    }
+
+    /**
+     * Attend un délai.
+     *
+     * @param {number} duration - Le délai (ms).
+     *
+     * @returns {Promise<void>}
+     */
+    static #pause(duration) {
+        return new Promise(resolve => setTimeout(resolve, duration));
+    }
+
+    /**
+     * Fait glisser l'opacité d'un token jusqu'à une valeur cible, par pas de
+     * {@link Fx.BLINK_FRAME_DURATION}.
+     *
+     * Le fondu s'interrompt si le token se met à s'effacer entre-temps, sauf
+     * s'il est lui-même ce fondu-là (`vanishing`).
+     *
+     * @param {object}  placeable - Le token du canvas.
+     * @param {number}  to        - L'opacité visée.
+     * @param {number}  duration  - La durée du fondu (ms).
+     * @param {object}  [options] - Les options.
+     * @param {boolean} [options.vanishing] - True pour le fondu qui efface le token.
+     *
+     * @returns {Promise<void>}
+     */
+    static async #fadeTokenOpacity(placeable, to, duration, {vanishing = false} = {}) {
         const from = placeable.mesh?.alpha ?? placeable.alpha ?? 1;
         const frames = Math.max(1, Math.round(duration / Fx.BLINK_FRAME_DURATION));
         for (let frame = 1; frame <= frames; frame++) {
-            await new Promise(resolve => setTimeout(resolve, Fx.BLINK_FRAME_DURATION));
-            if (placeable.destroyed) {
+            await Fx.#pause(Fx.BLINK_FRAME_DURATION);
+            if (placeable.destroyed || (!vanishing && Fx.#vanishing.has(placeable))) {
                 return;
             }
             Fx.#setTokenOpacity(placeable, from + (to - from) * (frame / frames));
@@ -647,7 +832,8 @@ export default class Fx {
     /**
      * Rend au token son opacité de repos. Appelée à la fin de chaque clignotement,
      * y compris interrompu : un token qui a clignoté ne doit jamais rester estompé
-     * sur la scène.
+     * sur la scène. Sans effet sur un token qui s'efface : son opacité lui sera
+     * rendue par son propre fondu, s'il n'est finalement pas supprimé.
      *
      * @param {object} token - Le token (placeable ou document) à restaurer.
      *
@@ -655,7 +841,7 @@ export default class Fx {
      */
     static restoreTokenOpacity(token) {
         const placeable = token?.object ?? token;
-        if (!placeable || placeable.destroyed) {
+        if (!placeable || placeable.destroyed || Fx.#vanishing.has(placeable)) {
             return;
         }
         Fx.#setTokenOpacity(placeable, Fx.#restingOpacity(placeable));

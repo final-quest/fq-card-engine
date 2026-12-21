@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 
-// Les 19 handlers enregistrés côté MJ par socket-lib.js au hook "socketlib.ready".
+// Les 20 handlers enregistrés côté MJ par socket-lib.js au hook "socketlib.ready".
 // Cette liste sert aussi de verrou pour T-04-03 (surface exposée sans auth) :
 // tout ajout/retrait de handler doit être reflété ici consciemment.
 const HANDLER_NAMES = [
@@ -31,6 +31,9 @@ const HANDLER_NAMES = [
     // Purement visuel : fait battre l'opacité d'un token dans le canvas de chaque
     // client pour signaler des dégâts, sans jamais écrire sur son document.
     "blinkToken",
+    // Purement visuel : efface en fondu, dans le canvas de chaque client, un token
+    // qui tombe et va être supprimé, sans jamais écrire sur son document.
+    "vanishToken",
     // Purement visuel : n'écrit rien, se contente d'afficher chez les spectateurs
     // le rapport de jet que le lanceur vient de leur diffuser.
     "showResultWindow"
@@ -44,7 +47,7 @@ describe("socket-lib", () => {
         globalThis.FqCardEngineModule = undefined;
     });
 
-    it("enregistre les 19 handlers socket au hook socketlib.ready", () => {
+    it("enregistre les 20 handlers socket au hook socketlib.ready", () => {
         const registeredSocket = {register: vi.fn()};
         globalThis.socketlib = {registerModule: vi.fn(() => registeredSocket)};
         globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};

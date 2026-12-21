@@ -26,6 +26,12 @@ export const JB2A_PATH = "modules/JB2A_DnD5e/Library/";
  * fait son œuvre, et une massue qui s'abat toute seule sur un jeton ne dit pas
  * ce qui se passe. Les trois éléments physiques y sont donc une giclée de sang.
  *
+ * Les effets de CHUTE habillent le PNJ ou le sbire tombé à 0 point de vie, joués
+ * là où il se tenait : un anneau de fumée pour le sbire, qui se dissipe, une
+ * éclaboussure pour le PNJ, qui s'effondre. L'anneau n'est pas la bouffée de
+ * l'esquive : deux fumées identiques diraient la même chose de deux issues
+ * opposées.
+ *
  * @type {object}
  */
 export const visualEffectData = {
@@ -66,6 +72,10 @@ export const visualEffectData = {
             bludgeoning: JB2A_PATH + "Generic/Liquid/LiquidSplash02_01_Regular_Red_500x500.webm",
             piercing: JB2A_PATH + "Generic/Liquid/LiquidSplash02_01_Regular_Red_500x500.webm",
             slashing: JB2A_PATH + "Generic/Liquid/LiquidSplash02_01_Regular_Red_500x500.webm"
+        },
+        defeat: {
+            minion: JB2A_PATH + "Generic/Smoke/SmokePuffRing01_01_Regular_White_400x400.webm",
+            npc: JB2A_PATH + "Generic/Liquid/LiquidSplash02_01_Regular_Red_500x500.webm"
         },
         other: {
             buff: JB2A_PATH + "1st_Level/Bardic_Inspiration/BardicInspiration_01_Regular_GreenOrange_400x400.webm",

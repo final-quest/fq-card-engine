@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import TradingCards, {DECK_TYPE, HAND_TYPE} from "../../src/domain/trading/trading-cards.js";
 import {OriginFQEffectLabel} from "../../src/domain/constants.js";
@@ -120,6 +120,81 @@ describe("hook/combat.hook.js", () => {
             expect(getHook("createCombat")).toBeTypeOf("function");
             expect(getHook("userConnected")).toBeTypeOf("function");
             expect(getHook("combatTurnChange")).toBeTypeOf("function");
+        });
+    });
+
+    describe("chute d'un PNJ ou d'un sbire (fqEnhancedCombat.combatantFallen)", () => {
+        const FALLEN = "fqEnhancedCombat.combatantFallen";
+
+        it("habille la chute, et n'efface le jeton que s'il va quitter la scène", () => {
+            const playDefeat = vi.spyOn(Fx, "playDefeat").mockResolvedValue(undefined);
+            const token = {id: "t1"};
+
+            getHook(FALLEN)({token, actor: {}, minion: true, deleteToken: true});
+            getHook(FALLEN)({token, actor: {}, minion: false, deleteToken: false});
+
+            expect(playDefeat.mock.calls).toEqual([
+                [token, {minion: true, vanish: true}],
+                [token, {minion: false, vanish: false}]
+            ]);
+        });
+
+        it("n'attend pas d'être premier MJ actif : le hook ne tire que chez celui qui résout la chute", () => {
+            const playDefeat = vi.spyOn(Fx, "playDefeat").mockResolvedValue(undefined);
+            game.users = Object.assign([], {activeGM: {id: "autre-mj"}});
+
+            getHook(FALLEN)({token: {id: "t1"}, minion: true, deleteToken: true});
+
+            expect(playDefeat).toHaveBeenCalledTimes(1);
+        });
+
+        it("un signal sans argument ne lève pas", () => {
+            vi.spyOn(Fx, "playDefeat").mockResolvedValue(undefined);
+
+            expect(() => getHook(FALLEN)()).not.toThrow();
+        });
+    });
+
+    describe("dissipation d'un fantôme (preDeleteToken)", () => {
+        let originalModule;
+
+        beforeEach(() => {
+            // L'estampille du fantôme se lit sous le nom du module.
+            originalModule = globalThis.FqCardEngineModule;
+            globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+        });
+
+        afterEach(() => {
+            globalThis.FqCardEngineModule = originalModule;
+        });
+
+        /**
+         * Un document de jeton tel que le hook le reçoit.
+         *
+         * @param {string} [minionType] - Le type de sbire estampillé sur son acteur.
+         *
+         * @returns {object} Le document de jeton simulé.
+         */
+        function makeToken(minionType) {
+            return {id: "t1", actor: {flags: {"fq-card-engine": minionType ? {minionType} : {}}}};
+        }
+
+        it("joue la fumée du fantôme à la place qu'il quitte, sans fondu", () => {
+            const playDefeat = vi.spyOn(Fx, "playDefeat").mockResolvedValue(undefined);
+            const ghost = makeToken("ghost");
+
+            getHook("preDeleteToken")(ghost, {}, GM_ID);
+
+            expect(playDefeat.mock.calls).toEqual([[ghost, {minion: true}]]);
+        });
+
+        it("laisse partir sans habillage le jeton qui n'est pas un fantôme", () => {
+            const playDefeat = vi.spyOn(Fx, "playDefeat").mockResolvedValue(undefined);
+
+            getHook("preDeleteToken")(makeToken("beast"), {}, GM_ID);
+            getHook("preDeleteToken")(makeToken(), {}, GM_ID);
+
+            expect(playDefeat).not.toHaveBeenCalled();
         });
     });
 

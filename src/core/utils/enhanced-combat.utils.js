@@ -7,7 +7,9 @@
  *
  * Le moteur de cartes a toutefois besoin de SAVOIR qu'un début de tour est pris en
  * charge là-bas : un porteur à terre ne pioche pas, ne reçoit pas de main et ne
- * rejoue pas ses cartes automatiques. D'où cette interrogation, et elle seule.
+ * rejoue pas ses cartes automatiques. D'où cette interrogation. Il habille aussi
+ * la chute des PNJ et des sbires que ce module sort du combat, et se branche
+ * pour cela sur le hook qu'il appelle.
  *
  * La dépendance est OPTIONNELLE : sans fq-enhanced-combat, personne ne résout les
  * débuts de tour à 0 point de vie, et le tour se déroule normalement — le
@@ -20,6 +22,20 @@
  * @type {string}
  */
 const ENHANCED_COMBAT_ID = "fq-enhanced-combat";
+
+/**
+ * Hook que fq-enhanced-combat appelle quand un PNJ ou un sbire tombé à 0 point de
+ * vie quitte le combat, avec `{token, actor, minion, deleteToken}` en argument,
+ * avant de retirer son combattant et, si `deleteToken`, son jeton. Il ne tire que
+ * chez le premier MJ actif.
+ *
+ * Le nom est aussi donné par son API (`deathSave.fallenHook`) ; il est repris ici
+ * pour que `hook/` puisse s'y brancher dès le chargement, avant que l'API du
+ * module frère n'existe.
+ *
+ * @type {string}
+ */
+export const COMBATANT_FALLEN_HOOK = "fqEnhancedCombat.combatantFallen";
 
 /**
  * L'API publique de fq-enhanced-combat, si le module est actif et prêt.
