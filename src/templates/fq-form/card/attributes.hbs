@@ -677,6 +677,10 @@
                     {{formInput ../fields.fq.fields.choices.element.fields.visual.fields.onTarget
                                 value=choice.visual.onTarget
                                 name=(concat "system.fq.choices." i ".visual.onTarget") rootId=../rootId}}
+                    <label>{{localize "FQCARDENGINE.CardVisualOnCaster"}}</label>
+                    {{formInput ../fields.fq.fields.choices.element.fields.visual.fields.onCaster
+                                value=choice.visual.onCaster
+                                name=(concat "system.fq.choices." i ".visual.onCaster") rootId=../rootId}}
                 </div>
             </fieldset>
         </fieldset>

@@ -503,6 +503,7 @@ export default class CardFqSystem extends foundry.abstract.TypeDataModel {
             visual: new SchemaField({
                 path: new StringField({required: true, label: "FQCARDENGINE.CardVisual"}),
                 onTarget: new BooleanField({required: true, label: "FQCARDENGINE.CardVisualOnTarget"}),
+                onCaster: new BooleanField({required: true, label: "FQCARDENGINE.CardVisualOnCaster"}),
             }),
 
             playedRound: new StringField({required: false}),

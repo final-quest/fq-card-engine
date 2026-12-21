@@ -394,21 +394,55 @@ export default class Fx {
             return;
         }
         try {
-            const effectFile = Fx._getEffectFile(cardContent, typeEffect);
-            if (effectFile) {
-                // Volontairement non attendu : le préchargement accompagne
-                // l'animation, il ne doit pas la retarder.
-                Sequencer.Preloader.preloadForClients(effectFile);
+            const effectFiles = [Fx._getEffectFile(cardContent, typeEffect)];
+            if (Fx._isCasterVisual(cardContent)) {
+                effectFiles.push(Fx._getEffectFile(Fx._withoutCustomVisual(cardContent), typeEffect));
             }
+            // Volontairement non attendu : le préchargement accompagne
+            // l'animation, il ne doit pas la retarder.
+            effectFiles.filter(Boolean).forEach(effectFile => Sequencer.Preloader.preloadForClients(effectFile));
         } catch (error) {
             console.error(error);
         }
     }
 
     /**
+     * Indique si le visuel personnalisé d'une carte est réservé à son lanceur
+     * (case « Sur le lanceur » du formulaire) : une frappe qui dresse un bouclier
+     * sur celui qui la porte, par exemple. Sans visuel personnalisé, la case
+     * n'a rien à déplacer.
+     *
+     * @param {object} cardContent - Le contenu (choix) de la carte jouée.
+     *
+     * @returns {boolean} True si le visuel personnalisé habille le lanceur.
+     */
+    static _isCasterVisual(cardContent) {
+        return !!(cardContent.visual?.path && cardContent.visual.onCaster);
+    }
+
+    /**
+     * Le contenu d'une carte privé de son visuel personnalisé, en copie : c'est
+     * ce que voient les cibles d'une carte dont le visuel est réservé au
+     * lanceur — le visuel générique de ses dégâts, de son soin ou de son bonus.
+     *
+     * @param {object} cardContent - Le contenu (choix) de la carte jouée.
+     *
+     * @returns {object} Le contenu, sans chemin de visuel personnalisé.
+     */
+    static _withoutCustomVisual(cardContent) {
+        return {...cardContent, visual: {...cardContent.visual, path: ""}};
+    }
+
+    /**
      * Construit et joue les séquences Sequencer d'un effet de carte : effet de
      * critique sur le lanceur, puis un effet par cible (si portée) ou un effet
      * sur soi à défaut.
+     *
+     * Une carte dont le visuel est réservé au lanceur (voir
+     * {@link Fx._isCasterVisual}) le joue sur lui EN PLUS de l'habillage de ses
+     * cibles, qui retombent sur le visuel générique. Sans cible à habiller, il
+     * n'y a rien à séparer : le visuel de la carte se joue de toute façon sur
+     * le lanceur.
      *
      * @param {object}   cardContent - Le contenu (choix) de la carte jouée.
      * @param {object}   myToken     - Le token source (le lanceur).
@@ -419,9 +453,12 @@ export default class Fx {
      * @returns {void}
      */
     static _handleSequencerEffects(cardContent, myToken, targets, resultArray, typeEffect) {
-        const effectFile = Fx._getEffectFile(cardContent, typeEffect);
-        const criticalFile = Fx._availableFile(visualEffectData.generics.other.critical);
         const hasTargets = targets.length > 0;
+        const reachesTargets = !!cardContent.zonePlacement || (hasTargets && !!cardContent.maxReach);
+        const casterVisual = reachesTargets && Fx._isCasterVisual(cardContent);
+        const targetContent = casterVisual ? Fx._withoutCustomVisual(cardContent) : cardContent;
+        const effectFile = Fx._getEffectFile(targetContent, typeEffect);
+        const criticalFile = Fx._availableFile(visualEffectData.generics.other.critical);
 
         [...resultArray].forEach((result) => {
             if (result.critical && criticalFile) {
@@ -441,7 +478,7 @@ export default class Fx {
             targets.forEach(target => {
                 const isEvade = [...resultArray].find(res => res.targetTokenId === target.id)?.evasion;
                 if (effectFile) {
-                    Fx._createSequenceForTarget(effectFile, myToken, target, cardContent, isEvade);
+                    Fx._createSequenceForTarget(effectFile, myToken, target, targetContent, isEvade);
                 } else {
                     // Sans JB2A, il ne reste que le retour visuel propre à la cible.
                     Fx._createTargetFeedback(target, cardContent, isEvade);
@@ -449,6 +486,11 @@ export default class Fx {
             });
         } else if (effectFile) {
             Fx._createSequenceForSelf(effectFile, myToken);
+        }
+
+        const casterFile = casterVisual ? Fx._availableFile(cardContent.visual.path) : null;
+        if (casterFile) {
+            Fx._createSequenceForSelf(casterFile, myToken);
         }
     }
 

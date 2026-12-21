@@ -164,11 +164,12 @@ describe("CardFqSystem.getChoiceSchema", () => {
         ]));
     });
 
-    it("expose la structure du visuel (path/onTarget)", () => {
+    it("expose la structure du visuel (path/onTarget/onCaster)", () => {
         const choice = CardFqSystem.getChoiceSchema();
 
         expect(choice.visual).toHaveProperty("path");
         expect(choice.visual).toHaveProperty("onTarget");
+        expect(choice.visual).toHaveProperty("onCaster");
     });
 });
 

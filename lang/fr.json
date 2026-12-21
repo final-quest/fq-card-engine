@@ -328,6 +328,7 @@
   "FQCARDENGINE.CardSound": "Son",
   "FQCARDENGINE.CardVisual": "FX",
   "FQCARDENGINE.CardVisualOnTarget": "Sur la cible",
+  "FQCARDENGINE.CardVisualOnCaster": "Sur le lanceur",
   "FQCARDENGINE.Minions": "Sbires",
   "FQCARDENGINE.MinionName": "Nom du sbire",
   "FQCARDENGINE.MinionMax": "Nombre max en jeu",

@@ -328,6 +328,7 @@
   "FQCARDENGINE.CardSound": "Sound",
   "FQCARDENGINE.CardVisual": "FX",
   "FQCARDENGINE.CardVisualOnTarget": "On target",
+  "FQCARDENGINE.CardVisualOnCaster": "On caster",
   "FQCARDENGINE.Minions": "Minions",
   "FQCARDENGINE.MinionName": "Minion name",
   "FQCARDENGINE.MinionMax": "Max in play",

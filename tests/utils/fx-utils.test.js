@@ -208,6 +208,147 @@ describe("Fx", () => {
         });
     });
 
+    describe("visuel réservé au lanceur (visual.onCaster)", () => {
+
+        const SHIELD = "jb2a.shield.01.complete.01.blue";
+        const caster = {id: "lanceur"};
+        const target = {id: "cible", document: {uuid: "Scene.s1.Token.cible"}};
+
+        /**
+         * Les séquences jouées qui portent un fichier donné.
+         *
+         * @param {string} file - Le fichier visuel recherché.
+         *
+         * @returns {object[]} Les stubs de séquence concernés.
+         */
+        function sequencesPlaying(file) {
+            return globalThis.Sequence.mock.results.map(result => result.value)
+                .filter(seq => seq.file.mock.calls.some(call => call[0] === file));
+        }
+
+        beforeEach(() => {
+            game.modules.set("sequencer", {active: true});
+            globalThis.Sequence = vi.fn().mockImplementation(function () {
+                return makeChainableSequence();
+            });
+        });
+
+        afterEach(() => {
+            delete globalThis.Sequencer;
+        });
+
+        it("frappe de mêlée -> le visuel de la carte sur le lanceur, l'impact générique sur la cible", async () => {
+            const cardContent = {damage: "1d6", maxReach: 1, targetType: "Default",
+                visual: {path: SHIELD, onTarget: false, onCaster: true}};
+
+            await Fx.handleSpecialEffect(cardContent, [], caster, "fire", [target]);
+
+            const [shield, ...others] = sequencesPlaying(SHIELD);
+            expect(others).toHaveLength(0);
+            expect(shield.atLocation).toHaveBeenCalledWith(caster);
+            expect(shield.atLocation).not.toHaveBeenCalledWith(target);
+            expect(shield.play).toHaveBeenCalled();
+
+            const [impact] = sequencesPlaying(visualEffectData.generics.melee.fire);
+            expect(impact.atLocation).toHaveBeenCalledWith(target);
+            expect(impact.thenDo).toHaveBeenCalled();
+        });
+
+        it("case décochée -> le visuel de la carte reste sur la cible, rien sur le lanceur", async () => {
+            const cardContent = {damage: "1d6", maxReach: 1, targetType: "Default",
+                visual: {path: SHIELD, onTarget: false, onCaster: false}};
+
+            await Fx.handleSpecialEffect(cardContent, [], caster, "fire", [target]);
+
+            const [shield, ...others] = sequencesPlaying(SHIELD);
+            expect(others).toHaveLength(0);
+            expect(shield.atLocation).toHaveBeenCalledWith(target);
+            expect(sequencesPlaying(visualEffectData.generics.melee.fire)).toHaveLength(0);
+        });
+
+        it("attaque à distance -> le projectile générique part du lanceur, le visuel de la carte reste sur lui", async () => {
+            const cardContent = {damage: "1d6", maxReach: 6, targetType: "Default",
+                visual: {path: SHIELD, onTarget: false, onCaster: true}};
+
+            await Fx.handleSpecialEffect(cardContent, [], caster, "fire", [target]);
+
+            const [projectile] = sequencesPlaying(visualEffectData.generics.range.fire);
+            expect(projectile.atLocation).toHaveBeenCalledWith(caster);
+            expect(projectile.stretchTo).toHaveBeenCalledWith(target);
+
+            const [shield] = sequencesPlaying(SHIELD);
+            expect(shield.atLocation).toHaveBeenCalledWith(caster);
+            expect(shield.stretchTo).not.toHaveBeenCalled();
+        });
+
+        it("zone -> le visuel générique sur la zone, le visuel de la carte sur le lanceur", async () => {
+            const cardContent = {damage: "1d6", maxReach: 6, targetType: "Zone",
+                zonePlacement: {type: "circle", x: 10, y: 20, size: 2},
+                visual: {path: SHIELD, onTarget: false, onCaster: true}};
+
+            await Fx.handleSpecialEffect(cardContent, [], caster, "fire", []);
+
+            const [zone] = sequencesPlaying(visualEffectData.generics.range.fire);
+            expect(zone.atLocation).toHaveBeenCalledWith({x: 10, y: 20});
+            const [shield] = sequencesPlaying(SHIELD);
+            expect(shield.atLocation).toHaveBeenCalledWith(caster);
+        });
+
+        it("carte sans cible -> le visuel de la carte joué une seule fois, sans doublon générique", async () => {
+            const cardContent = {maxReach: 0, targetType: "Default",
+                visual: {path: SHIELD, onTarget: false, onCaster: true}};
+
+            await Fx.handleSpecialEffect(cardContent, [], caster, null, []);
+
+            expect(globalThis.Sequence).toHaveBeenCalledTimes(1);
+            const [shield] = sequencesPlaying(SHIELD);
+            expect(shield.atLocation).toHaveBeenCalledWith(caster);
+        });
+
+        it("case cochée sans visuel personnalisé -> sans effet, la cible garde le visuel générique", async () => {
+            const cardContent = {damage: "1d6", maxReach: 1, targetType: "Default",
+                visual: {path: "", onTarget: false, onCaster: true}};
+
+            await Fx.handleSpecialEffect(cardContent, [], caster, "fire", [target]);
+
+            expect(globalThis.Sequence).toHaveBeenCalledTimes(1);
+            const [impact] = sequencesPlaying(visualEffectData.generics.melee.fire);
+            expect(impact.atLocation).toHaveBeenCalledWith(target);
+        });
+
+        it("sans JB2A -> aucun visuel sur le lanceur, le clignotement de la cible reste joué", async () => {
+            game.modules.delete("JB2A_DnD5e");
+            const cardContent = {damage: "1d6", maxReach: 1, targetType: "Default",
+                visual: {path: SHIELD, onTarget: false, onCaster: true}};
+
+            await Fx.handleSpecialEffect(cardContent, [], caster, "fire", [target]);
+
+            const instances = globalThis.Sequence.mock.results.map(result => result.value);
+            expect(instances.every(seq => seq.file.mock.calls.length === 0)).toBe(true);
+            expect(instances.some(seq => seq.thenDo.mock.calls.length > 0)).toBe(true);
+        });
+
+        it("préchargement -> le visuel de la carte ET le visuel générique des cibles", () => {
+            globalThis.Sequencer = {Preloader: {preloadForClients: vi.fn()}};
+            const cardContent = {damage: "1d6", maxReach: 1, targetType: "Default",
+                visual: {path: SHIELD, onTarget: false, onCaster: true}};
+
+            Fx.preloadEffectAssets(cardContent, "fire");
+
+            const preloaded = globalThis.Sequencer.Preloader.preloadForClients.mock.calls.map(call => call[0]);
+            expect(preloaded).toEqual([SHIELD, visualEffectData.generics.melee.fire]);
+        });
+
+        it("préchargement d'une carte ordinaire -> son seul visuel", () => {
+            globalThis.Sequencer = {Preloader: {preloadForClients: vi.fn()}};
+
+            Fx.preloadEffectAssets({damage: "1d6", maxReach: 1, visual: {path: SHIELD, onCaster: false}}, "fire");
+
+            const preloaded = globalThis.Sequencer.Preloader.preloadForClients.mock.calls.map(call => call[0]);
+            expect(preloaded).toEqual([SHIELD]);
+        });
+    });
+
     describe("effets de zone (_createSequenceForZone / _createTargetFeedback)", () => {
 
         beforeEach(() => {
