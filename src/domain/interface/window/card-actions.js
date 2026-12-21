@@ -13,6 +13,7 @@ import CardEffect from "../../engine/shared/card-effect.js";
 import ResourceHandler from "../../engine/shared/resource-handler.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import PreparedCard from "../../engine/prepared-card.js";
+import ReactiveTargets from "../../engine/reaction/reactive-targets.js";
 import DiscardForAction from "../../engine/discard-for-action.js";
 import CardDestruction from "./card-destruction.js";
 import {PILE_TYPE, stackActor} from "../../trading/card-stacks.js";
@@ -435,6 +436,19 @@ export default {
                 enterTargeting();
             });
 
+            // En mode « Préparer », la sélection du joueur ne servira pas : le moteur
+            // choisira seul les cibles au déclenchement. Le panneau de ciblage
+            // s'efface au profit de la phrase qui dit sur qui la carte se jouera.
+            const refreshPreparedTargets = (cardContent) => {
+                const panel = root.querySelector(".fq-play-targets");
+                const hint = root.querySelector(".fq-play-prepared-targets");
+                if (!panel || !hint) return;
+                const key = isPrepareMode(cardContent) ? ReactiveTargets.hintKey(cardContent) : null;
+                panel.classList.toggle("fq-play-targets--prepared", !!key);
+                hint.textContent = key ? game.i18n.localize(key) : "";
+            };
+            refreshPreparedTargets(this.getCardContent(root, cardContents, discards).cardContent);
+
             const targetHookId = Hooks.on("targetToken", () => renderPanel());
             // Changer de choix invalide la zone posée (l'autre choix peut avoir une
             // toute autre forme/taille de zone, voire ne pas être une zone).
@@ -442,6 +456,7 @@ export default {
             // sur un choix réactif pendant son propre tour, « Jouer » sinon.
             const refreshMainButton = () => {
                 const {cardContent} = this.getCardContent(root, cardContents, discards);
+                refreshPreparedTargets(cardContent);
                 const okBtn = root.querySelector("button[data-button=\"ok\"]");
                 if (!okBtn) return;
                 const key = isPrepareMode(cardContent) ? "FQCARDENGINE.PrepareCard" : "FQCARDENGINE.PlayCard";

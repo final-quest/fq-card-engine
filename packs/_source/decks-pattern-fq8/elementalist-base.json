@@ -4424,6 +4424,7 @@
               "mana": "-1",
               "zeal": "-1",
               "reactive": true,
+              "reactiveCamp": "enemies",
               "hp": "",
               "draw": "",
               "drop": "",

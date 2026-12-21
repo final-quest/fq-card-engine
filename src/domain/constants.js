@@ -226,7 +226,60 @@ export default class Constants {
      * @returns {object[]} Les tokens ciblés (tableau vide si aucun).
      */
     static get currentTargets() {
-        return [...(game.user?.targets ?? [])];
+        return [...(Constants.#targetsOverride ?? game.user?.targets ?? [])];
+    }
+
+    /**
+     * Cibles imposées par le moteur à la place de la sélection de l'utilisateur,
+     * le temps d'un travail ({@link Constants.withTargets}) ; null hors de tout
+     * travail de ce genre.
+     * @type {?object[]}
+     */
+    static #targetsOverride = null;
+
+    /**
+     * Mène un travail comme si l'utilisateur avait ciblé ces tokens, sans
+     * toucher à sa sélection : un réactif préparé se déclenche hors de tout geste
+     * du joueur, sur des cibles que le moteur a choisies, et ce que le joueur a
+     * sélectionné entre-temps ne doit ni le bloquer ni le dévier. Toutes les
+     * lectures de cibles du moteur — conditions, portée, effets, dégâts — passent
+     * par {@link Constants.currentTargets} et voient donc ces cibles-là.
+     *
+     * Attend la valeur rendue quand c'est une promesse : le pipeline de jeu est
+     * asynchrone de bout en bout.
+     *
+     * @param {object[]} tokens - Les tokens (placeables) à tenir pour ciblés.
+     * @param {Function} fn     - Le travail à mener.
+     *
+     * @returns {Promise<*>} Ce que rend `fn`.
+     */
+    static async withTargets(tokens, fn) {
+        const previous = Constants.#targetsOverride;
+        Constants.#targetsOverride = [...tokens];
+        try {
+            return await fn();
+        } finally {
+            Constants.#targetsOverride = previous;
+        }
+    }
+
+    /**
+     * Variante SYNCHRONE de {@link Constants.withTargets}, pour les verdicts
+     * silencieux qui jugent une cible candidate.
+     *
+     * @param {object[]} tokens - Les tokens (placeables) à tenir pour ciblés.
+     * @param {Function} fn     - Le travail à mener.
+     *
+     * @returns {*} Ce que rend `fn`.
+     */
+    static withTargetsSync(tokens, fn) {
+        const previous = Constants.#targetsOverride;
+        Constants.#targetsOverride = [...tokens];
+        try {
+            return fn();
+        } finally {
+            Constants.#targetsOverride = previous;
+        }
     }
 
     /**

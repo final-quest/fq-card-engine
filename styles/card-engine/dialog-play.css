@@ -608,6 +608,27 @@
     letter-spacing: 0.06em;
 }
 
+/* Mode « Préparer » : le panneau de ciblage cède la place à la phrase qui dit
+   sur qui le moteur jouera la carte, la sélection du joueur ne servant pas. */
+.fq-play-prepared-targets {
+    display: none;
+    max-width: 360px;
+    font-family: 'Palatino Linotype', Georgia, serif;
+    font-size: 18px;
+    letter-spacing: 0.06em;
+    line-height: 1.4;
+    color: rgba(var(--fq-gold-rgb), 0.85);
+    text-align: right;
+}
+
+.fq-play-targets--prepared .fq-play-prepared-targets {
+    display: block;
+}
+
+.fq-play-targets--prepared .fq-play-targets-content {
+    display: none;
+}
+
 /* ── Panneau de ciblage actif ── */
 /* Conteneur rafraîchi en direct : conserve le flux vertical aligné à droite. */
 .fq-play-targets-content {

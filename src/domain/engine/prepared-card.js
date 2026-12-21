@@ -9,6 +9,7 @@ import ObjectUtils from "../../core/utils/object.utils.js";
 import {createStatus} from "../../core/utils/chat.utils.js";
 import {invokePlayPipeline} from "./shared/card-replay.js";
 import ActorContext from "../actor-context.js";
+import ReactiveTargets from "./reaction/reactive-targets.js";
 
 /**
  * Cartes réactives préparées : à son propre tour, un joueur ne peut pas jouer
@@ -16,17 +17,21 @@ import ActorContext from "../actor-context.js";
  * marquée, et le moteur la joue seul dès que ses conditions sont réunies hors
  * de son tour, au moment même où le halo orange se serait allumé.
  *
- * Le déclenchement s'appuie donc sur le MÊME verdict que la mise en évidence de
- * la main (`CardCondition.isReactiveReady`) : ce que le halo promet est ce que
- * la préparation joue. Aux conditions de carte s'ajoutent, en évaluation
- * SILENCIEUSE, les gardes qui feraient échouer le jeu — coût des ressources et
+ * Le déclenchement s'appuie donc sur les MÊMES conditions que la mise en
+ * évidence de la main (`CardCondition.isReactiveReady`). Aux conditions de
+ * carte s'ajoutent, en évaluation SILENCIEUSE, les gardes qui feraient échouer le jeu — coût des ressources et
  * ciblage — afin qu'une carte préparée attende son heure au lieu d'échouer
  * bruyamment à chaque événement de combat.
  *
- * Le jeu s'exécute sur le client d'un propriétaire du PORTEUR — le pipeline
- * pose les cibles de l'utilisateur — et emprunte le chemin commun à toutes les
- * cartes (`playValidatedCard`), appelé via la façade globale pour ne pas fermer
- * le cycle `engine` → `interface`.
+ * Les cibles ne sont PAS celles que le joueur a sélectionnées : la carte se
+ * déclenche hors de tout geste de sa part, et le moteur choisit lui-même sur qui
+ * elle se joue ({@link ReactiveTargets}), en jugeant chaque candidat avec ce
+ * même verdict. Le jeu entier se mène ensuite sur ces cibles-là
+ * (`Constants.withTargets`), sans toucher à la sélection du joueur.
+ *
+ * Le jeu s'exécute sur le client d'un propriétaire du PORTEUR et emprunte le
+ * chemin commun à toutes les cartes (`playValidatedCard`), appelé via la façade
+ * globale pour ne pas fermer le cycle `engine` → `interface`.
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class PreparedCard {
@@ -46,8 +51,8 @@ export default class PreparedCard {
      * (pose interactive), les ciblages « Adjacent » et « Combat » (acquisition
      * qui écrase les cibles du joueur) sont donc exclus : leur déclenchement
      * automatique manipulerait le canvas ou les cibles hors de tout geste du
-     * joueur. Un choix préparé se joue sur les cibles présentes à l'instant du
-     * déclenchement, exactement comme s'il était joué à la main.
+     * joueur. Un choix préparé se joue sur les cibles que le moteur lui choisit
+     * au déclenchement (voir `ReactiveTargets`).
      *
      * @param {object} [choice] - Le choix (contenu) d'une carte.
      *
@@ -113,8 +118,14 @@ export default class PreparedCard {
         await card.setFlag(globalThis.FqCardEngineModule.moduleName, PREPARED_FLAG, {
             fd: {...fd}, toId: to?.id ?? null
         });
-        createStatus(game.i18n.format("FQCARDENGINE.InfoMsgCardPrepared",
-            {cardName: game.i18n.localize(card.name)}), {actor: Constants.actorCurrent, color: PREPARED_COLOR});
+        // Le joueur n'aura plus la main au déclenchement : le message lui dit
+        // dès maintenant sur qui la carte se jouera.
+        const choices = card.system?.fq?.choices ?? [];
+        const choice = choices.find(cc => cc.name === fd?.nameContent) ?? choices[0];
+        const hintKey = ReactiveTargets.hintKey(choice);
+        const message = game.i18n.format("FQCARDENGINE.InfoMsgCardPrepared", {cardName: game.i18n.localize(card.name)});
+        createStatus(hintKey ? `${message}. ${game.i18n.localize(hintKey)}` : message,
+            {actor: Constants.actorCurrent, color: PREPARED_COLOR});
     }
 
     /**
@@ -196,14 +207,14 @@ export default class PreparedCard {
         if (CardFqSystem.isPlayedThisRound(choice)) {
             return;
         }
-        if (!CardCondition.isReactiveReady(choice, card, {xValue: fd.XXX ?? 1, yValue: fd.YYY ?? 1})) {
-            return;
-        }
 
         const cardContents = ObjectUtils.deepCopy(initCardContents);
         const cardContent = cardContents[choiceIndex];
         const {hasVariables} = CardFqSystem.choiceVariables(initCardContents[0]);
-        if (!PreparedCard.canPlayNow(cardContent, fd, hasVariables, card)) {
+        const targets = ReactiveTargets.choose(choice, Constants.actorCurrent, () =>
+            CardCondition.isReactiveReady(choice, card, {xValue: fd.XXX ?? 1, yValue: fd.YYY ?? 1})
+            && PreparedCard.canPlayNow(cardContent, fd, hasVariables, card));
+        if (!targets) {
             return;
         }
 
@@ -216,8 +227,8 @@ export default class PreparedCard {
         // Une garde du pipeline (bornes X/Y, sbires…) laisse simplement la
         // préparation retombée : le joueur est averti et peut la refaire
         // (voir `invokePlayPipeline`).
-        await invokePlayPipeline(to, {...fd, to: to.id}, cardContent,
-            {cardContents, hasVariables, initCardContents, currentCards: hand, card});
+        await Constants.withTargets(targets, () => invokePlayPipeline(to, {...fd, to: to.id}, cardContent,
+            {cardContents, hasVariables, initCardContents, currentCards: hand, card}));
     }
 
     /**

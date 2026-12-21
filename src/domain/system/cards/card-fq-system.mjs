@@ -75,6 +75,22 @@ export default class CardFqSystem extends foundry.abstract.TypeDataModel {
             || choice?.hitType === CardFqSystem.HIT_TYPE_SAVE;
     }
 
+    /**
+     * Camp des cibles qu'un réactif PRÉPARÉ se choisit seul à son déclenchement
+     * (`ReactiveTargets`). Vide : le camp se déduit du choix — des dégâts, une
+     * attaque ou une sauvegarde visent l'ennemi, le reste l'allié. Les deux
+     * autres valeurs tranchent les cartes que cette déduction trompe : une
+     * carte hostile sans dégâts ni jet, par exemple.
+     */
+    static REACTIVE_CAMP_AUTO = "";
+    static REACTIVE_CAMP_ENEMIES = "enemies";
+    static REACTIVE_CAMP_ALLIES = "allies";
+    static REACTIVE_CAMP_CHOICE = {
+        "": "FQCARDENGINE.ReactiveCampAuto",
+        "enemies": "FQCARDENGINE.ReactiveCampEnemies",
+        "allies": "FQCARDENGINE.ReactiveCampAllies"
+    };
+
     static MINION_TYPE_NONE = "";
     static MINION_TYPE_BEAST = "beast";
     static MINION_TYPE_SKELETON = "skeleton";
@@ -326,6 +342,14 @@ export default class CardFqSystem extends foundry.abstract.TypeDataModel {
             mana: new StringField({required: true, label: "FQCARDENGINE.ManaPoints"}),
             zeal: new StringField({required: true, label: "FQCARDENGINE.ZealPoints"}),
             reactive: new BooleanField({required: true, label: "FQCARDENGINE.ReactiveCard"}),
+            // `blank` : sans lui, la valeur vide (camp déduit) serait rejetée et
+            // viderait tous les choix des cartes.
+            reactiveCamp: new StringField({
+                required: true, blank: true, label: "FQCARDENGINE.ReactiveCamp",
+                choices: this.REACTIVE_CAMP_CHOICE,
+                localize: true,
+                initial: () => this.REACTIVE_CAMP_AUTO,
+            }),
 
             hp: new StringField({required: true, label: "FQCARDENGINE.HpModifier"}),
             draw: new StringField({required: true, label: "FQCARDENGINE.Draw"}),

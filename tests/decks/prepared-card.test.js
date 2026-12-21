@@ -17,7 +17,7 @@ globalThis.socketlib = {registerModule: vi.fn(() => ({register: vi.fn()}))};
 const {mountWorld, ensureEngineLoaded, connectHarnessUser} = await import("./play-harness.js");
 const {installDeterministicRoll} = await import("./deterministic-roll.js");
 const {default: PreparedCard} = await import("../../src/domain/engine/prepared-card.js");
-const {PREPARED_FLAG} = await import("../../src/domain/constants.js");
+const {default: Constants, PREPARED_FLAG} = await import("../../src/domain/constants.js");
 const {default: TradingCards, HAND_TYPE} = await import("../../src/domain/trading/trading-cards.js");
 
 /**
@@ -152,6 +152,22 @@ describe("Carte réactive préparée — ce qui peut être armé", () => {
         expect(preparable.length).toBeGreaterThan(0);
     });
 
+    test("le message de préparation dit sur qui la carte se jouera", async () => {
+        const card = fakeReactiveCard({prepared: false});
+        Object.assign(card.system.fq.choices[0], {name: "contre", minReach: "1", maxReach: "8", damage: "2"});
+        mountPreparedTurn([card]);
+        const messages = [];
+        globalThis.ChatMessage.create = vi.fn(message => messages.push(message));
+
+        await PreparedCard.prepare(card, {nameContent: "contre"}, {id: worldFixture.discardPile.id});
+
+        expect(card.setFlag).toHaveBeenCalledWith("fq-card-engine", PREPARED_FLAG,
+            {fd: {nameContent: "contre"}, toId: worldFixture.discardPile.id});
+        expect(messages).toHaveLength(1);
+        expect(messages[0].content).toContain("FQCARDENGINE.InfoMsgCardPrepared");
+        expect(messages[0].content).toContain("FQCARDENGINE.PreparedTargetsEnemies");
+    });
+
     test("un choix non réactif ne l'est pas", () => {
         expect(PreparedCard.isPreparable({reactive: false})).toBe(false);
     });
@@ -245,6 +261,58 @@ describe("Carte réactive préparée — déclenchement automatique", () => {
 
         expect(playSpy).not.toHaveBeenCalled();
         expect(card.unsetFlag).toHaveBeenCalledWith("fq-card-engine", PREPARED_FLAG);
+    });
+
+    /**
+     * Place le porteur et un ennemi dans le combat du monde monté, sur la même
+     * ligne, à `cells` cases l'un de l'autre.
+     *
+     * @param {number} cells - La distance entre eux, en cases.
+     *
+     * @returns {object} Le placeable de l'ennemi.
+     */
+    function addEnemyAt(cells) {
+        const me = globalThis.game.canvas.scene.tokens.find(t => t.id === worldFixture.myToken.tokenId);
+        me.disposition = 1;
+        const document = {
+            id: "enemy-token", disposition: -1, hidden: false,
+            x: me.x + cells * worldFixture.gridSize, y: me.y, width: 1, height: 1
+        };
+        const enemy = {id: document.id, document, actor: {system: {attributes: {hp: {value: 5, max: 5}}}}};
+        document.object = enemy;
+        globalThis.game.combat.combatants = [{token: me}, {token: document}];
+        return enemy;
+    }
+
+    test("une carte à portée se joue sur l'ennemi que le moteur choisit, sans toucher à la sélection du joueur", async () => {
+        const card = fakeReactiveCard();
+        Object.assign(card.system.fq.choices[0], {minReach: "1", maxReach: "8", damage: "2"});
+        const {playSpy} = mountPreparedTurn([card]);
+        const enemy = addEnemyAt(3);
+        const selection = [...globalThis.game.user.targets];
+        let seen;
+        playSpy.mockImplementation(async () => {
+            seen = Constants.currentTargets;
+        });
+
+        await PreparedCard.triggerPreparedCards();
+
+        expect(playSpy).toHaveBeenCalledTimes(1);
+        expect(seen).toEqual([enemy]);
+        expect([...globalThis.game.user.targets]).toEqual(selection);
+        expect(Constants.currentTargets).toEqual(selection);
+    });
+
+    test("une carte à portée sans ennemi à portée reste armée, quelle que soit la sélection du joueur", async () => {
+        const card = fakeReactiveCard();
+        Object.assign(card.system.fq.choices[0], {minReach: "1", maxReach: "2", damage: "2"});
+        const {playSpy} = mountPreparedTurn([card]);
+        addEnemyAt(6);
+
+        await PreparedCard.triggerPreparedCards();
+
+        expect(playSpy).not.toHaveBeenCalled();
+        expect(card.unsetFlag).not.toHaveBeenCalled();
     });
 
     test("ne déclenche rien hors combat", async () => {

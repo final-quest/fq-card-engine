@@ -340,17 +340,31 @@ export default class CardCondition {
      */
     static attackerWithinReach(maxCases, actor = Constants.actorCurrent) {
         const victimToken = Constants.tokenOf(actor);
-        if (!victimToken) {
+        const attackerToken = CardCondition.lastAttackerToken(actor);
+        if (!victimToken || !attackerToken) {
             return false;
+        }
+        return Geometry.distanceBetweenTokens(victimToken, attackerToken) <= maxCases;
+    }
+
+    /**
+     * Le jeton du dernier assaillant ayant blessé l'acteur ce round — celui à
+     * qui répond une contre-attaque, et la première cible qu'un réactif
+     * offensif préparé se choisit.
+     *
+     * @param {object} [actor] - La victime ; à défaut, le personnage de l'utilisateur.
+     *
+     * @returns {object|undefined} Le document token de l'assaillant, ou undefined.
+     */
+    static lastAttackerToken(actor = Constants.actorCurrent) {
+        const victimToken = Constants.tokenOf(actor);
+        if (!victimToken) {
+            return undefined;
         }
         const lastHit = CardCondition.#logsThisRound()
             .filter(l => CardCondition.#damageEntries(l, victimToken.id).length)
             .at(-1);
-        const attackerToken = CardCondition.#authorTokenOf(lastHit);
-        if (!attackerToken) {
-            return false;
-        }
-        return Geometry.distanceBetweenTokens(victimToken, attackerToken) <= maxCases;
+        return CardCondition.#authorTokenOf(lastHit);
     }
 
     /**

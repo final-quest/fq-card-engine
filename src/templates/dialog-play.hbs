@@ -83,6 +83,8 @@
         <div class="fq-play-targets-content">
             {{> "modules/fq-card-engine/src/templates/partials/targeting-panel.hbs" panel}}
         </div>
+        {{!-- Mode « Préparer » : sur qui la carte se jouera, rempli par card-actions.js. --}}
+        <div class="fq-play-prepared-targets"></div>
     </div>
 
     <button class="fq-play-close" onclick="$(this).closest('.app').find('.header-button.close').trigger('click')">

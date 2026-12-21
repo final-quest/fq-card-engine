@@ -83,6 +83,11 @@
                     <label>{{localize "FQCARDENGINE.ReactiveCard"}}</label>
                     {{formInput ../fields.fq.fields.choices.element.fields.reactive value=choice.reactive
                                 name=(concat "system.fq.choices." i ".reactive") rootId=../rootId}}
+                    {{#if choice.reactive}}
+                    <label>{{localize "FQCARDENGINE.ReactiveCamp"}}</label>
+                    {{formInput ../fields.fq.fields.choices.element.fields.reactiveCamp value=choice.reactiveCamp
+                                name=(concat "system.fq.choices." i ".reactiveCamp") rootId=../rootId localize=true}}
+                    {{/if}}
                 </div>
                 <div class="form-fields">
                     <label>{{localize "FQCARDENGINE.HpModifier"}}</label>
