@@ -406,6 +406,41 @@ describe("setHandActors — une barre par acteur", () => {
         expect(report).toEqual({bars: 0, dropped: 0});
     });
 
+    it("remise à zéro : les barres au-delà du groupe oublient le héros qu'elles retenaient", async () => {
+        const stored = {"ActorID-0": "old-a", "ActorID-2": "old-c", "ActorID-3": "old-d"};
+        game.user.getFlag = vi.fn((scope, key) => stored[key]);
+        game.user.unsetFlag = vi.fn(async (scope, key) => {
+            written.push(["unset", scope, key]);
+        });
+
+        await HandBars.setHandActors([hero("a"), hero("b")]);
+
+        expect(written).toEqual([
+            ["flag", MODULE_NAME, "ActorID-0", "a"],
+            ["flag", MODULE_NAME, "ActorID-1", "b"],
+            ["unset", MODULE_NAME, "ActorID-2"],
+            ["unset", MODULE_NAME, "ActorID-3"],
+            ["setting", MODULE_NAME, "HandCount", 2]
+        ]);
+    });
+
+    it("n'affiche que les barres demandées, APRÈS le nombre de barres qui remet l'affichage à toutes", async () => {
+        await HandBars.setHandActors([hero("a"), hero("b"), hero("c")], {visible: 1});
+
+        expect(written.slice(-2)).toEqual([
+            ["setting", MODULE_NAME, "HandCount", 3],
+            ["setting", MODULE_NAME, "HandVisibleCount", 1]
+        ]);
+    });
+
+    it("un affichage borné qui couvre toutes les barres, ou absent, n'écrit rien de plus", async () => {
+        await HandBars.setHandActors([hero("a")], {visible: 1});
+        await HandBars.setHandActors([hero("a"), hero("b")], {visible: 0});
+        await HandBars.setHandActors([hero("a"), hero("b")]);
+
+        expect(written.filter(entry => entry[2] === "HandVisibleCount")).toEqual([]);
+    });
+
     it("ne compte pas une barre qui n'est pas encore née : elle se restaurera de son drapeau", async () => {
         FqCardEngineModule.handBarList = [bar(0)];
 
