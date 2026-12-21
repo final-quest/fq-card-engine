@@ -583,6 +583,145 @@ describe("buildCardRenderData — une carte se lit sur l'acteur de SA barre", ()
     });
 });
 
+describe("carte armée — la main la montre dès sa préparation", () => {
+    const MODULE = "fq-card-engine";
+    const HAND_ID = "hand-mine";
+    let previousFacade;
+
+    /**
+     * Une carte de la main, armée ou non.
+     *
+     * @param {object}  [options]          - Les options.
+     * @param {boolean} [options.prepared] - True si la carte porte une préparation.
+     * @param {string}  [options.handId]   - L'id de la main qui la tient.
+     *
+     * @returns {object} La carte.
+     */
+    const handCard = ({prepared = false, handId = HAND_ID} = {}) => ({
+        id: "card-1", _id: "card-1", name: "FQCARDTITLE.Trap", face: 0,
+        flags: prepared ? {[MODULE]: {prepared: {fd: {}, toId: null}}} : {},
+        back: {img: ""}, faces: [{img: "", text: ""}], parent: {_id: handId},
+        system: {fq: {level: 1, class: "trapper", choices: [{reactive: true}]}}
+    });
+
+    /**
+     * Une barre réduite à ce que lisent `onCardUpdated` et le rendu d'une carte.
+     *
+     * @returns {object} La barre, dont `update` est espionné.
+     */
+    const makeBar = () => ({
+        currentActor: {id: "mine", isOwner: false, system: {abilities: {}, fq: {bonus: {}}}},
+        currentCards: {_id: HAND_ID},
+        update: vi.fn()
+    });
+
+    beforeEach(() => {
+        previousFacade = globalThis.FqCardEngineModule;
+        globalThis.FqCardEngineModule = {...previousFacade, moduleName: MODULE};
+    });
+
+    afterEach(() => {
+        globalThis.FqCardEngineModule = previousFacade;
+        vi.useRealTimers();
+    });
+
+    describe("touchesPreparation", () => {
+        it("reconnaît la préparation posée, remise à null, ou retirée par une clé de suppression", () => {
+            expect(HandBoard.touchesPreparation({flags: {[MODULE]: {prepared: {fd: {}}}}})).toBe(true);
+            expect(HandBoard.touchesPreparation({flags: {[MODULE]: {prepared: null}}})).toBe(true);
+            expect(HandBoard.touchesPreparation({flags: {[MODULE]: {"-=prepared": null}}})).toBe(true);
+        });
+
+        it("ignore les autres drapeaux du module, ceux des autres modules et les mises à jour sans drapeau", () => {
+            expect(HandBoard.touchesPreparation({flags: {[MODULE]: {generatedAt: 12}}})).toBe(false);
+            expect(HandBoard.touchesPreparation({flags: {autre: {prepared: true}}})).toBe(false);
+            expect(HandBoard.touchesPreparation({sort: 3})).toBe(false);
+            expect(HandBoard.touchesPreparation(undefined)).toBe(false);
+        });
+    });
+
+    describe("onCardUpdated", () => {
+        it("préparation posée sur une carte de SA main -> la barre se redessine aussitôt", () => {
+            const bar = makeBar();
+
+            HandBoard.prototype.onCardUpdated.call(bar, handCard({prepared: true}),
+                {flags: {[MODULE]: {prepared: {fd: {}}}}});
+
+            expect(bar.update).toHaveBeenCalledTimes(1);
+        });
+
+        it("préparation levée -> la barre se redessine aussi, pour retirer l'habillage", () => {
+            const bar = makeBar();
+
+            HandBoard.prototype.onCardUpdated.call(bar, handCard(), {flags: {[MODULE]: {"-=prepared": null}}});
+
+            expect(bar.update).toHaveBeenCalledTimes(1);
+        });
+
+        it("préparation d'une carte d'une AUTRE main -> la barre ne bouge pas", () => {
+            const bar = makeBar();
+
+            HandBoard.prototype.onCardUpdated.call(bar, handCard({prepared: true, handId: "hand-other"}),
+                {flags: {[MODULE]: {prepared: {fd: {}}}}});
+
+            expect(bar.update).not.toHaveBeenCalled();
+        });
+
+        it("carte piochée, déplacée, retournée ou modifiée -> la barre se redessine comme avant", () => {
+            for (const changes of [{drawn: true}, {sort: 2}, {face: 0}, {system: {fq: {choices: []}}}]) {
+                const bar = makeBar();
+
+                HandBoard.prototype.onCardUpdated.call(bar, handCard(), changes);
+
+                expect(bar.update).toHaveBeenCalledTimes(1);
+            }
+        });
+
+        it("changement sans effet sur l'affichage -> aucun rendu", () => {
+            const bar = makeBar();
+
+            HandBoard.prototype.onCardUpdated.call(bar, handCard(), {flags: {[MODULE]: {generatedAt: 12}}});
+            HandBoard.prototype.onCardUpdated.call(bar, handCard(), {name: "Autre"});
+
+            expect(bar.update).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("éclat d'armement (isArming)", () => {
+        it("joué au rendu qui suit la préparation, plus à ceux d'après", () => {
+            vi.useFakeTimers();
+            const bar = makeBar();
+            const card = handCard({prepared: true});
+
+            HandBoard.prototype.onCardUpdated.call(bar, card, {flags: {[MODULE]: {prepared: {fd: {}}}}});
+
+            expect(HandBoard.prototype.buildCardRenderData.call(bar, card)).toMatchObject({isPrepared: true, isArming: true});
+
+            vi.advanceTimersByTime(5000);
+
+            expect(HandBoard.prototype.buildCardRenderData.call(bar, card)).toMatchObject({isPrepared: true, isArming: false});
+        });
+
+        it("une carte armée avant l'ouverture de la barre garde son habillage, sans éclat", () => {
+            const data = HandBoard.prototype.buildCardRenderData.call(makeBar(), handCard({prepared: true}));
+
+            expect(data).toMatchObject({isPrepared: true, isArming: false});
+        });
+
+        it("une carte désarmée dans l'instant ne joue plus rien", () => {
+            const bar = makeBar();
+            HandBoard.prototype.onCardUpdated.call(bar, handCard({prepared: true}),
+                {flags: {[MODULE]: {prepared: {fd: {}}}}});
+            const disarmed = handCard();
+
+            HandBoard.prototype.onCardUpdated.call(bar, disarmed, {flags: {[MODULE]: {"-=prepared": null}}});
+
+            expect(HandBoard.prototype.buildCardRenderData.call(bar, disarmed))
+                .toMatchObject({isPrepared: false, isArming: false});
+        });
+    });
+});
+
 describe("cardClicked — Maj + clic gauche sacrifie la carte contre un point d'action", () => {
     const CARD_ID = "card-1";
     let previousJQuery;

@@ -10,9 +10,14 @@ import SpellbookWindow from "./spellbook-window.js";
 import {wrapCardFaces} from "./card-flip.js";
 import {renderGauges} from "./char-gauges.js";
 import {fqClassColor} from "../../classes.js";
-import Constants from "../../constants.js";
+import Constants, {PREPARED_FLAG} from "../../constants.js";
 
 const GENERATED_GLOW_DURATION_MS = 24000;
+
+// Fenêtre pendant laquelle une carte tout juste armée joue son éclat
+// d'armement (`fq-card--arming`, styles/card-engine/card.css) : un peu plus que
+// la durée de l'animation, pour qu'un rendu parti en retard la joue en entier.
+const ARMING_BURST_DURATION_MS = 1200;
 
 // Classes de la structure de retournement des cartes révélées à la pioche
 // (styles/card-engine/draw-reveal.css).
@@ -154,10 +159,7 @@ export default class HandBoard {
          * Useful: CONFIG.debug.hooks = true
          */
         this._hookIds.updateCard = Hooks.on("updateCard", function (target, data) {
-            if (!!data.drawn || data.sort !== undefined || data.face !== undefined
-                || data.system?.fq?.choices !== undefined) {
-                t.update();
-            }
+            t.onCardUpdated(target, data);
         });
 
         this._hookIds.deleteCard = Hooks.on("deleteCard", function (target) {
@@ -248,6 +250,58 @@ export default class HandBoard {
     }
 
     /**
+     * Indique si une mise à jour de carte pose ou lève sa PRÉPARATION. Le
+     * drapeau arrive sous trois formes selon qui l'écrit — posé avec sa valeur,
+     * remis à `null` quand la carte quitte la main, ou retiré par une clé de
+     * suppression préfixée — et toutes désignent la même clé.
+     *
+     * @param {object} [changes] - Les données modifiées, telles que les reçoit `updateCard`.
+     *
+     * @returns {boolean} True si la préparation de la carte a changé.
+     */
+    static touchesPreparation(changes) {
+        const flags = changes?.flags?.[FqCardEngineModule.moduleName];
+        if (!flags || typeof flags !== "object") {
+            return false;
+        }
+        return Object.keys(flags).some(key => key.replace(/^(-=|==)/, "") === PREPARED_FLAG);
+    }
+
+    /**
+     * Réagit à la mise à jour d'une carte : la main se redessine quand la carte
+     * a de quoi s'afficher autrement — piochée, déplacée, retournée, contenu
+     * modifié — ou quand sa PRÉPARATION vient d'être posée ou levée.
+     *
+     * La préparation ne tient qu'à un drapeau, que rien d'autre ne signale :
+     * sans ce rendu, l'habillage d'une carte armée n'apparaîtrait qu'au
+     * prochain événement de combat. Seule la barre qui tient la main de la
+     * carte se redessine pour lui, et elle retient l'instant de l'armement :
+     * c'est lui qui fait jouer l'éclat d'armement une fois, à la préparation,
+     * plutôt qu'à chaque rendu de la main.
+     *
+     * @param {Card}   card    - La carte mise à jour.
+     * @param {object} changes - Les données modifiées.
+     *
+     * @returns {void}
+     */
+    onCardUpdated(card, changes) {
+        const armingChanged = HandBoard.touchesPreparation(changes)
+            && !!this.currentCards && card?.parent?._id === this.currentCards._id;
+        if (armingChanged) {
+            this._armedAt ??= new Map();
+            if (PreparedCard.isPrepared(card)) {
+                this._armedAt.set(card.id, Date.now());
+            } else {
+                this._armedAt.delete(card.id);
+            }
+        }
+        if (armingChanged || !!changes.drawn || changes.sort !== undefined || changes.face !== undefined
+            || changes.system?.fq?.choices !== undefined) {
+            this.update();
+        }
+    }
+
+    /**
      * Construit l'objet de données d'affichage d'une carte pour le gabarit
      * `card.hbs` (bulles, description, modificateurs, face/dos…). Centralise la
      * logique afin qu'elle soit réutilisable telle quelle par le rendu de la main
@@ -262,6 +316,7 @@ export default class HandBoard {
     buildCardRenderData(c, {forceFace = false} = {}) {
         const faceIndex = forceFace && c.face == null ? 0 : c.face;
         const cardContent = c.system.fq?.choices?.length ? c.system.fq?.choices[0] : {};
+        const isPrepared = PreparedCard.isPrepared(c);
         return {
             // Bulles et description se lisent sur l'ACTEUR DE CETTE BARRE, pas sur
             // celui de la barre active : deux mains affichées de front n'ont ni le
@@ -276,9 +331,13 @@ export default class HandBoard {
             // la main d'un personnage que l'utilisateur ne possède pas (vue MJ).
             isReactiveReady: this.currentActor?.isOwner === true
                 && ActorContext.runAsSync(this.currentActor, () => CardCondition.isReactiveReady(cardContent, c)),
-            // Carte armée : le halo bleu dure tant que la préparation tient, y
-            // compris pendant le tour de son porteur — c'est là qu'il l'a posée.
-            isPrepared: PreparedCard.isPrepared(c),
+            // Carte armée : son habillage bleu dure tant que la préparation tient,
+            // y compris pendant le tour de son porteur — c'est là qu'il l'a posée.
+            isPrepared,
+            // Éclat d'armement : réservé aux instants qui suivent la préparation
+            // (voir `onCardUpdated`), la main étant redessinée sans cesse.
+            isArming: isPrepared
+                && Date.now() - (this._armedAt?.get(c.id) ?? 0) < ARMING_BURST_DURATION_MS,
             cardsid: this.currentCards._id,
             back: forceFace ? false : (c.face == null),
         };

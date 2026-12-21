@@ -253,8 +253,10 @@
 }
 
 /* Réactif ARMÉ : la carte a été préparée à son propre tour et attend que ses
-   conditions soient réunies. Halo bleu, respiration lente (l'attente n'est pas
-   une urgence). Déclaré après le halo orange, il l'emporte si les deux classes
+   conditions soient réunies. Elle doit se voir d'un coup d'œil dans une main
+   pleine : elle DÉPASSE des autres, un halo bleu respire autour d'elle
+   (lentement — l'attente n'est pas une urgence) et une lueur court le long de
+   son bord. Déclaré après le halo orange, il l'emporte si les deux classes
    cohabitent — une cohabitation qui ne dure que le temps du déclenchement,
    puisqu'une carte armée et prête part aussitôt. */
 .fq-card--prepared {
@@ -263,18 +265,133 @@
 
 @keyframes fq-prepared-glow {
     0%, 100% {
-        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 5px rgba(var(--fq-prepared-rgb), 0.5));
+        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 9px rgba(var(--fq-prepared-rgb), 1));
     }
     50% {
-        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 6px rgba(var(--fq-prepared-rgb), 1)) drop-shadow(0 0 22px rgba(var(--fq-prepared-rgb), 0.85));
+        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 12px rgba(var(--fq-prepared-rgb), 1)) drop-shadow(0 0 34px rgba(var(--fq-prepared-rgb), 1));
     }
 }
 
-/* Accessibilité : halo bleu statique, sans pulsations. */
+/* La carte armée sort du rang. `translate` et non `transform` : il s'ajoute
+   au survol et à l'écartement des voisines, qui tiennent `transform`. */
+.fq-card-zone .fq-card--prepared .fq-card-inner {
+    translate: 0 calc(-12px * var(--fq-scale));
+}
+
+/* Angle de la lueur qui court le long du bord. Déclaré comme un angle pour
+   pouvoir être animé : une variable ordinaire sauterait d'une valeur à l'autre. */
+@property --fq-prepared-angle {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+}
+
+/* Le liseré : un anneau à la taille du cadre de la carte (le rectangle
+   arrondi de son SVG), découpé au masque dans un dégradé conique qui tourne. */
+.fq-card--prepared .fq-card-inner::after {
+    content: "";
+    position: absolute;
+    inset: 1.2% 1.6%;
+    border-radius: calc(var(--fq-card-w) * var(--fq-scale) * 0.07);
+    padding: calc(2.2px * var(--fq-scale));
+    background: conic-gradient(from var(--fq-prepared-angle),
+        rgba(var(--fq-prepared-rgb), 0.55) 0deg,
+        rgba(var(--fq-prepared-rgb), 0.55) 190deg,
+        rgba(var(--fq-prepared-rgb), 1) 300deg,
+        rgba(var(--fq-white-rgb), 1) 345deg,
+        rgba(var(--fq-prepared-rgb), 0.55) 360deg);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 3;
+    animation: fq-prepared-orbit 2.2s linear infinite;
+}
+
+@keyframes fq-prepared-orbit {
+    to {
+        --fq-prepared-angle: 360deg;
+    }
+}
+
+/* ÉCLAT D'ARMEMENT : joué une fois, à l'instant où la carte est préparée
+   (`isArming`, HandBoard). La carte bondit dans un éclair et une onde bleue
+   s'en détache. `scale` et non `transform`, pour la même raison que plus haut.
+
+   Le temps de l'éclat, la carte passe devant ses voisines de droite, qui
+   couperaient sinon son bond. C'est une animation et non une règle : la classe
+   reste sur la carte jusqu'au prochain rendu de la main, et la carte doit
+   retrouver son rang dans l'éventail dès l'éclat passé. */
+.fq-card--arming {
+    animation: fq-prepared-glow 2.6s ease-in-out infinite, fq-prepared-front 0.9s linear 1;
+}
+
+@keyframes fq-prepared-front {
+    from, to {
+        z-index: 400;
+    }
+}
+
+.fq-card--arming .fq-card-inner {
+    animation: fq-prepared-arm 0.9s cubic-bezier(0.22, 0.68, 0, 1.25) 1;
+}
+
+@keyframes fq-prepared-arm {
+    0% {
+        scale: 1;
+        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) brightness(1);
+    }
+    22% {
+        scale: 1.2;
+        filter: drop-shadow(0 0 26px rgba(var(--fq-prepared-rgb), 1)) brightness(1.9);
+    }
+    100% {
+        scale: 1;
+        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) brightness(1);
+    }
+}
+
+.fq-card--arming .fq-card-inner::before {
+    content: "";
+    position: absolute;
+    inset: 1.2% 1.6%;
+    border-radius: calc(var(--fq-card-w) * var(--fq-scale) * 0.07);
+    border: calc(2px * var(--fq-scale)) solid rgba(var(--fq-prepared-rgb), 1);
+    box-shadow: 0 0 18px rgba(var(--fq-prepared-rgb), 0.9), inset 0 0 14px rgba(var(--fq-prepared-rgb), 0.7);
+    pointer-events: none;
+    z-index: 4;
+    opacity: 0;
+    animation: fq-prepared-shockwave 0.9s ease-out 1;
+}
+
+@keyframes fq-prepared-shockwave {
+    0% {
+        scale: 1;
+        opacity: 1;
+    }
+    100% {
+        scale: 1.55;
+        opacity: 0;
+    }
+}
+
+/* Accessibilité : la carte reste sortie du rang, sous un halo et un liseré
+   bleus fixes ; ni pulsation, ni lueur qui tourne, ni éclat d'armement. */
 @media (prefers-reduced-motion: reduce) {
-    .fq-card--prepared {
+    .fq-card--prepared,
+    .fq-card--arming {
         animation: none;
-        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 12px rgba(var(--fq-prepared-rgb), 0.8));
+        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 14px rgba(var(--fq-prepared-rgb), 0.9));
+    }
+
+    .fq-card--prepared .fq-card-inner::after {
+        animation: none;
+        background: rgba(var(--fq-prepared-rgb), 0.9);
+    }
+
+    .fq-card--arming .fq-card-inner,
+    .fq-card--arming .fq-card-inner::before {
+        animation: none;
     }
 }
 
