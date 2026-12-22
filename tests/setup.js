@@ -67,6 +67,9 @@ globalThis.foundry = {
         mergeObject: (a, b) => ({...a, ...b}),
         deepClone: (o) => JSON.parse(JSON.stringify(o)),
         randomID: () => Math.random().toString(36).slice(2),
+        // Même table d'échappement que Foundry : un texte posé tel quel dans du HTML.
+        escapeHTML: (value) => String(value).replace(/[&<>"']/g,
+            (char) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#x27;"})[char]),
     },
     abstract: {
         TypeDataModel: class {

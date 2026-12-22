@@ -569,4 +569,166 @@ describe("playDialog", () => {
             expect(PlayCard.callBackplayCard).not.toHaveBeenCalled();
         });
     });
+
+    describe("carte à plusieurs choix", () => {
+        const FIRE = "FQCARDCHOICE.Fire";
+        const FROST = "FQCARDCHOICE.Frost";
+        let choiceCard;
+
+        beforeEach(() => {
+            choiceCard = makePlayableCard({
+                id: "choice-1", _id: "choice-1", sort: 1,
+                face: 0, faces: [{text: "", img: "face.png"}],
+                choices: [
+                    makePlayableChoice({name: FIRE, action: "1"}),
+                    // Le harnais chiffre toutes les bulles à la même valeur (Roll simulé) :
+                    // la bulle « réactif », recopiée telle quelle, distingue les deux choix.
+                    makePlayableChoice({name: FROST, action: "2", reactive: true})
+                ]
+            });
+            currentCards = makeHand([choiceCard]);
+            globalThis.game.cards = [currentCards, pile];
+            globalThis.game.i18n.localize = (key) => ({[FIRE]: "Feu", [FROST]: "Givre"})[key] ?? key;
+            // Comme le vrai formulaire : le choix sélectionné se lit dans son champ caché.
+            globalThis.foundry.applications.ux.FormDataExtended = vi.fn().mockImplementation(function (form) {
+                this.object = {
+                    XXX: undefined, YYY: undefined,
+                    nameContent: form?.querySelector("input[name=\"nameContent\"]")?.value
+                };
+            });
+        });
+
+        /**
+         * Récupère le callback passé au dernier appel `Hooks.once("renderDialog", cb)`.
+         *
+         * @returns {Function} Le dernier callback `renderDialog` capturé.
+         */
+        function lastRenderDialogCallback() {
+            const calls = Hooks.once.mock.calls.filter(call => call[0] === "renderDialog");
+            return calls[calls.length - 1][1];
+        }
+
+        /**
+         * Construit la racine jsdom d'un dialogue à deux choix : la face de la
+         * carte, le formulaire et son champ caché, et un bouton Foundry par choix.
+         *
+         * @returns {HTMLElement} La racine du dialogue.
+         */
+        function makeChoiceRoot() {
+            const root = document.createElement("div");
+            root.innerHTML = `<div class="fq-play-card-img"><svg></svg></div>
+                <form class="cards-dialog"><input type="hidden" name="nameContent" value="${FIRE}"/></form>
+                <button data-button="choice0"></button><button data-button="choice1"></button>`;
+            return root;
+        }
+
+        /**
+         * Ouvre le dialogue de la carte à deux choix et simule son rendu.
+         *
+         * @returns {Promise<{root: HTMLElement, buttons: object}>} La racine rendue et les boutons du dialogue.
+         */
+        async function openChoiceDialog() {
+            await window.FqCardEngineModule.playDialog(currentCards, choiceCard);
+            const root = makeChoiceRoot();
+            lastRenderDialogCallback()({element: root, close: vi.fn().mockResolvedValue(null)}, null);
+            return {root, buttons: Dialog.wait.mock.calls[0][0].buttons};
+        }
+
+        test("un bouton par choix remplace le bouton « Jouer », au nom traduit du choix", async () => {
+            await window.FqCardEngineModule.playDialog(currentCards, choiceCard);
+
+            const callArgs = Dialog.wait.mock.calls[0][0];
+            expect(Object.keys(callArgs.buttons)).toEqual(["choice0", "choice1"]);
+            expect(callArgs.buttons.choice0.label).toBe("Feu");
+            expect(callArgs.buttons.choice1.label).toBe("Givre");
+            // La touche Entrée soumet le bouton par défaut : il doit exister.
+            expect(callArgs.default).toBe("choice0");
+            expect(renderTemplateSpy).toHaveBeenCalledWith(
+                expect.stringContaining("dialog-play.hbs"),
+                expect.objectContaining({severalChoices: true, selectedChoiceName: FIRE})
+            );
+        });
+
+        test("le nom d'un choix est échappé avant d'être posé dans le bouton", async () => {
+            globalThis.game.i18n.localize = (key) => (key === FIRE ? "1 mana -> <b>4</b>" : key);
+
+            await window.FqCardEngineModule.playDialog(currentCards, choiceCard);
+
+            expect(Dialog.wait.mock.calls[0][0].buttons.choice0.label).toBe("1 mana -&gt; &lt;b&gt;4&lt;/b&gt;");
+        });
+
+        test("une carte à un seul choix garde son bouton « Jouer » et aucun bouton de choix", async () => {
+            await window.FqCardEngineModule.playDialog(currentCards, card);
+
+            expect(Object.keys(Dialog.wait.mock.calls[0][0].buttons)).toEqual(["ok"]);
+            expect(renderTemplateSpy).toHaveBeenCalledWith(
+                expect.stringContaining("dialog-play.hbs"),
+                expect.objectContaining({severalChoices: false})
+            );
+        });
+
+        test("au rendu, le premier choix est entouré et lui seul annonce l'action", async () => {
+            const {root} = await openChoiceDialog();
+
+            const [first, second] = root.querySelectorAll("button");
+            expect(first.classList.contains("fq-play-choice--selected")).toBe(true);
+            expect(second.classList.contains("fq-play-choice--selected")).toBe(false);
+            expect(first.title).toBe("FQCARDENGINE.PlayCard");
+            expect(second.hasAttribute("title")).toBe(false);
+            expect(first.textContent).toContain("Feu");
+            expect(second.textContent).toContain("Givre");
+        });
+
+        test("cliquer un autre choix l'entoure et redessine la carte pour ce choix, sans la jouer", async () => {
+            const {root} = await openChoiceDialog();
+            const [first, second] = root.querySelectorAll("button");
+            // L'écouteur de Foundry sur le bouton : il soumettrait le dialogue.
+            const foundryClick = vi.fn();
+            second.addEventListener("click", foundryClick);
+
+            second.click();
+
+            expect(foundryClick).not.toHaveBeenCalled();
+            expect(root.querySelector("input[name=\"nameContent\"]").value).toBe(FROST);
+            expect(second.classList.contains("fq-play-choice--selected")).toBe(true);
+            expect(first.classList.contains("fq-play-choice--selected")).toBe(false);
+            expect(second.title).toBe("FQCARDENGINE.PlayCard");
+            expect(first.hasAttribute("title")).toBe(false);
+            // La face est redessinée avec les bulles du choix sélectionné.
+            await vi.waitFor(() => expect(root.querySelector(".fq-play-card-img").textContent).toContain("card-svg.hbs"));
+            expect(renderTemplateSpy).toHaveBeenLastCalledWith(
+                expect.stringContaining("card-svg.hbs"),
+                expect.objectContaining({reactive: true, img: "face.png", name: "Card"})
+            );
+        });
+
+        test("le clic sur le choix entouré joue la carte avec CE choix", async () => {
+            const playValidatedCard = vi.spyOn(window.FqCardEngineModule, "playValidatedCard").mockReturnValue(null);
+            const {root, buttons} = await openChoiceDialog();
+            root.querySelectorAll("button")[1].click();
+
+            // Tous les boutons partagent le callback « jouer le choix sélectionné » :
+            // celui du premier bouton (soumis par la touche Entrée) joue donc le second choix.
+            buttons.choice0.callback([root]);
+
+            expect(playValidatedCard).toHaveBeenCalledExactlyOnceWith(
+                pile,
+                expect.objectContaining({nameContent: FROST}),
+                expect.objectContaining({name: FROST, action: "2"}),
+                expect.objectContaining({card: choiceCard, currentCards})
+            );
+            playValidatedCard.mockRestore();
+        });
+
+        test("à son tour, le bouton d'un choix réactif porte le sablier : il arme la carte", async () => {
+            globalThis.game.combat = {combatant: {actor: {id: ACTOR_ID}}};
+
+            const {root, buttons} = await openChoiceDialog();
+
+            expect(buttons.choice0.icon).toContain("fa-bolt");
+            expect(buttons.choice1.icon).toContain("fa-hourglass-start");
+            root.querySelectorAll("button")[1].click();
+            expect(root.querySelectorAll("button")[1].title).toBe("FQCARDENGINE.PrepareCard");
+        });
+    });
 });

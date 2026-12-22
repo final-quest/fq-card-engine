@@ -16,6 +16,7 @@ import PreparedCard from "../../engine/prepared-card.js";
 import ReactiveTargets from "../../engine/reaction/reactive-targets.js";
 import DiscardForAction from "../../engine/discard-for-action.js";
 import CardDestruction from "./card-destruction.js";
+import ChoiceButtons from "./choice-buttons.js";
 import {PILE_TYPE, stackActor} from "../../trading/card-stacks.js";
 import ActorContext from "../../actor-context.js";
 
@@ -31,6 +32,14 @@ const TARGETING_FORM_ERROR = {
     [ResourceHandler.TARGETING_VERDICT.OUT_OF_REACH]: "FQCARDENGINE.DialogPlayFormErrorOutOfReach",
     [ResourceHandler.TARGETING_VERDICT.BLOCKED_BY_WALL]: "FQCARDENGINE.DialogPlayFormErrorBlockedByWall",
 };
+
+// Gabarit de la face d'une carte : rendu avec le dialogue, puis seul à chaque
+// changement de choix (les bulles de coût, de portée et de toucher en dépendent).
+const CARD_SVG_TEMPLATE = "modules/fq-card-engine/src/templates/partials/card-svg.hbs";
+
+// Icône du bouton principal : l'éclair joue la carte, le sablier l'arme.
+const PLAY_ICON = "<i class=\"fas fa-bolt\"></i>";
+const PREPARE_ICON = "<i class=\"fas fa-hourglass-start\"></i>";
 
 // Dialogue « Jouer la carte » actuellement ouvert. Une seule instance doit
 // exister à la fois : le mode ciblage (hook `targetToken`, barre flottante,
@@ -118,6 +127,10 @@ export default {
      * la main, et déclenche le jeu (ou l'armement d'une carte réactive) à la
      * validation — plus, pour le MJ seul, la défausse à la main.
      *
+     * Une carte à plusieurs choix montre un bouton par choix à la place du bouton
+     * « Jouer » : un premier clic sélectionne le choix et redessine la carte pour
+     * lui, un clic sur le choix sélectionné la joue (voir {@link ChoiceButtons}).
+     *
      * @param {Cards} currentCards - La main courante contenant la carte.
      * @param {Card}  card         - La carte à jouer.
      *
@@ -161,9 +174,12 @@ export default {
 
         let initCardContents = card.system.fq.choices;
         let cardContents = ObjectUtils.deepCopy(card.system.fq.choices);
-        // Libellé localisé pour l'affichage du sélecteur d'effet ; la valeur (`name`)
+        // Libellé localisé pour le bouton de chaque choix ; la valeur (`name`)
         // reste brute car elle sert de clé de correspondance à la validation.
         cardContents.forEach(cc => cc.localizedName = game.i18n.localize(cc.name));
+        // Carte à plusieurs choix : un bouton par choix remplace le bouton
+        // « Jouer » (voir `ChoiceButtons`). Carte à un seul choix : rien ne change.
+        const severalChoices = cardContents.length > 1;
 
         let firstChoice = cardContents[0];
 
@@ -203,6 +219,10 @@ export default {
         } : null;
 
         let description = DisplayCard.getDescriptionFromCard(card);
+        // Gardés pour redessiner la face seule au changement de choix : le titre
+        // ne change pas, et le même suffixe SVG évite deux motifs d'illustration.
+        const titleSize = DisplayCard.getTitleSizeForCardSvg(name);
+        const svgUid = DisplayCard.nextSvgUid();
 
         const html = await foundry.applications.handlebars.renderTemplate("modules/fq-card-engine/src/templates/dialog-play.hbs", {
             card,
@@ -211,8 +231,8 @@ export default {
             back: (card.face == null),
             description: description,
             descriptionSize: DisplayCard.getDescriptionSizeForCardSvg(description),
-            titleSize: DisplayCard.getTitleSizeForCardSvg(name),
-            svgUid: DisplayCard.nextSvgUid(),
+            titleSize,
+            svgUid,
             ...DisplayCard.buildBubbleData(firstChoice, card),
 
             discards,
@@ -223,7 +243,9 @@ export default {
             hasVariables,
             hasXVariable,
             hasYVariable,
-            severalChoices: cardContents.length > 1,
+            severalChoices,
+            // Le choix sélectionné à l'ouverture : celui dont la carte montre les bulles.
+            selectedChoiceName: firstChoice.name,
             // Croix d'emplacement : inutile quand la zone posée fixe déjà la case.
             minions: firstChoice.minionsOnZone ? 0 : firstChoice.minions?.length,
             hasBeenPlayed: firstChoice.hasBeenPlayed,
@@ -240,22 +262,39 @@ export default {
         // rafraîchissement du libellé au changement de choix (voir renderDialog).
         const isPrepareMode = (cardContent) => PreparedCard.isOwnTurn(character) && PreparedCard.isPreparable(cardContent);
 
-        let buttons = {
-            ok: {
-                icon: `<i class="fas fa-bolt"></i>`,
-                label: game.i18n.localize(isPrepareMode(firstChoice)
-                    ? "FQCARDENGINE.PrepareCard" : "FQCARDENGINE.PlayCard"),
-                callback: html => {
-                    const {to, fd, cardContent} = this.getCardContent(html[0], cardContents, discards);
-                    const ctx = {firstChoice, cardContents, hasVariables, initCardContents, currentCards, card};
-                    if (isPrepareMode(cardContent)) {
-                        this.prepareValidatedCard(to, fd, cardContent, ctx);
-                        return;
-                    }
-                    this.playValidatedCard(to, fd, cardContent, ctx);
-                }
-            },
+        // Ce qu'un clic sur le bouton principal fera de ce choix : le jouer, ou l'armer.
+        const mainAction = (cardContent) => game.i18n.localize(isPrepareMode(cardContent)
+            ? "FQCARDENGINE.PrepareCard" : "FQCARDENGINE.PlayCard");
+
+        // Ce que montre le bouton principal. Carte à un seul choix : l'action
+        // elle-même. Carte à plusieurs choix : le NOM du choix, traduit — c'est
+        // alors l'icône qui dit si le clic joue la carte (éclair) ou l'arme (sablier).
+        const mainButton = (cardContent) => severalChoices
+            ? {
+                icon: isPrepareMode(cardContent) ? PREPARE_ICON : PLAY_ICON,
+                label: foundry.utils.escapeHTML(cardContent.localizedName)
+            }
+            : {icon: PLAY_ICON, label: mainAction(cardContent)};
+
+        // Joue (ou arme) le choix SÉLECTIONNÉ. Callback unique, partagé par tous
+        // les boutons de choix : seul le bouton entouré laisse passer son clic, et
+        // la touche Entrée — qui soumet le bouton par défaut — joue ainsi le choix
+        // entouré, jamais le premier de la carte.
+        const playSelected = html => {
+            const {to, fd, cardContent} = this.getCardContent(html[0], cardContents, discards);
+            const ctx = {firstChoice, cardContents, hasVariables, initCardContents, currentCards, card};
+            if (isPrepareMode(cardContent)) {
+                this.prepareValidatedCard(to, fd, cardContent, ctx);
+                return;
+            }
+            this.playValidatedCard(to, fd, cardContent, ctx);
         };
+
+        let buttons = severalChoices
+            ? ChoiceButtons.build(cardContents, mainButton, playSelected)
+            : {ok: {...mainButton(firstChoice), callback: playSelected}};
+        // Le bouton soumis à la touche Entrée (voir `playSelected`).
+        const defaultButton = severalChoices ? ChoiceButtons.buttonId(0) : "ok";
 
         // Carte déjà armée : le désarmement est un bouton à part, pour ne jamais
         // priver le joueur du jeu manuel pendant le tour d'un autre.
@@ -343,6 +382,36 @@ export default {
                 span.innerHTML = DisplayCard.wrapEmojiTooltips(description);
                 box.style.fontSize = `${DisplayCard.getDescriptionSizeForCardSvg(description)}px`;
                 DisplayCard.fitDescriptionSize(box);
+            };
+
+            // La face de la carte suit le CHOIX SÉLECTIONNÉ : coûts, portée,
+            // réactivité, rejouabilité et toucher se lisent sur ses bulles. Elle
+            // est redessinée depuis le choix D'ORIGINE de la carte, jamais depuis
+            // la copie de travail, qu'une tentative de jeu refusée a pu recalculer
+            // (caractéristiques substituées, bonus de portée déjà compté).
+            let cardFaceRender = 0;
+            const refreshCardFace = async () => {
+                const holder = root.querySelector(".fq-play-card-img");
+                // Carte face cachée : seul le dos est montré, rien ne dépend du choix.
+                if (!holder || card.face == null) return;
+                const {fd, cardContent} = this.getCardContent(root, cardContents, discards);
+                const choice = ObjectUtils.deepCopy(initCardContents[cardContents.indexOf(cardContent)]);
+                const render = ++cardFaceRender;
+                const face = ActorContext.runAsSync(character, () => {
+                    const description = DisplayCard.getDescriptionFromCard(card, card.face, {xValue: fd.XXX, yValue: fd.YYY});
+                    return {
+                        description,
+                        descriptionSize: DisplayCard.getDescriptionSizeForCardSvg(description),
+                        ...DisplayCard.buildBubbleData(choice, card)
+                    };
+                });
+                const svg = await foundry.applications.handlebars.renderTemplate(
+                    CARD_SVG_TEMPLATE, {img, name, titleSize, svgUid, ...face}
+                );
+                // Un changement de choix plus récent a relancé le rendu : celui-ci est périmé.
+                if (render !== cardFaceRender) return;
+                holder.innerHTML = svg;
+                DisplayCard.fitDescriptionSize(root);
             };
 
             // Sortie du mode ciblage : revient à l'outil « select », restaure la dialog
@@ -450,26 +519,43 @@ export default {
             refreshPreparedTargets(this.getCardContent(root, cardContents, discards).cardContent);
 
             const targetHookId = Hooks.on("targetToken", () => renderPanel());
-            // Changer de choix invalide la zone posée (l'autre choix peut avoir une
-            // toute autre forme/taille de zone, voire ne pas être une zone).
-            // Le libellé du bouton principal suit le choix sélectionné : « Préparer »
-            // sur un choix réactif pendant son propre tour, « Jouer » sinon.
+            // Le bouton principal suit le choix sélectionné. Carte à un seul choix :
+            // son libellé, « Préparer » sur un choix réactif pendant son propre tour,
+            // « Jouer » sinon. Carte à plusieurs choix : chaque bouton dit ce que SON
+            // choix fera, et seul le bouton entouré porte l'infobulle de l'action —
+            // lui seul la déclenche, un clic sur un autre ne faisant que le sélectionner.
             const refreshMainButton = () => {
                 const {cardContent} = this.getCardContent(root, cardContents, discards);
                 refreshPreparedTargets(cardContent);
+                if (severalChoices) {
+                    ChoiceButtons.entries(root, cardContents).forEach(({cardContent: choice, button}) => {
+                        const {icon, label} = mainButton(choice);
+                        button.innerHTML = `${icon} ${label}`;
+                        if (choice === cardContent) {
+                            button.title = mainAction(choice);
+                        } else {
+                            button.removeAttribute("title");
+                        }
+                    });
+                    return;
+                }
                 const okBtn = root.querySelector("button[data-button=\"ok\"]");
                 if (!okBtn) return;
-                const key = isPrepareMode(cardContent) ? "FQCARDENGINE.PrepareCard" : "FQCARDENGINE.PlayCard";
-                okBtn.innerHTML = `<i class="fas fa-bolt"></i> ${game.i18n.localize(key)}`;
+                const {icon, label} = mainButton(cardContent);
+                okBtn.innerHTML = `${icon} ${label}`;
             };
 
-            root.querySelector("select[name=\"nameContent\"]")?.addEventListener("change", () => {
+            // Changer de choix invalide la zone posée (l'autre choix peut avoir une
+            // toute autre forme/taille de zone, voire ne pas être une zone), et tout
+            // ce que le dialogue affiche se redessine pour le choix sélectionné.
+            ChoiceButtons.bind(root, cardContents, () => {
                 ZoneTargeting.clearPlacement();
                 acquireIfAutomatic();
                 renderPanel();
-                refreshDescription();
+                refreshCardFace();
                 refreshMainButton();
             });
+            if (severalChoices) refreshMainButton();
             // Nettoyage obligatoire à la fermeture de CETTE dialog : retirer le hook
             // targetToken (pas de fuite), enlever la barre et revenir à l'outil « select »
             // si on ferme en plein ciblage.
@@ -518,7 +604,7 @@ export default {
             content: html,
             close: () => null,
             buttons,
-            default: "ok",
+            default: defaultButton,
             options: {jQuery: false, height: "80%"},
         });
 

@@ -178,14 +178,10 @@
                 </div>
             {{/if}}
 
-            {{!-- Choix d'effet --}}
+            {{!-- Choix d'effet : un bouton par choix remplace le bouton « Jouer »
+                 (choice-buttons.js) ; ce champ caché porte le choix sélectionné. --}}
             {{#if severalChoices}}
-                <div class="fq-play-field">
-                    <label class="fq-play-label">{{localize "FQCARDENGINE.ChooseEffect"}}</label>
-                    <select name="nameContent" class="fq-play-select">
-                        {{selectOptions cardContents nameAttr="name" labelAttr="localizedName" valueAttr="name"}}
-                    </select>
-                </div>
+                <input type="hidden" name="nameContent" value="{{selectedChoiceName}}"/>
             {{/if}}
 
             {{!-- Variables X / Y --}}

@@ -265,6 +265,70 @@
     color: var(--fq-text-white);
 }
 
+/* Carte à plusieurs choix : un bouton par choix, empilés à la place du bouton
+   « Jouer » dans une pile que monte choice-buttons.js. La pile est UN SEUL
+   élément de la grille : les autres boutons restent sur leur ligne, à leur
+   hauteur habituelle. Elle prend deux colonnes de large — sur un petit écran,
+   « Défausser » et « Annuler la préparation » ne laissent presque rien à la
+   dernière. */
+.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices {
+    grid-column: 3 / 5;
+    grid-row: 1;
+    justify-self: end;
+    width: min(100%, 440px);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* À côté d'une pile, les autres boutons gardent leur taille au lieu de s'étirer
+   sur toute sa hauteur. */
+.app.dialog:has(.fq-play-dialog) .dialog-buttons:has(.fq-play-choices) > button {
+    align-self: center;
+}
+
+/* Le libellé est le nom du choix — plus long qu'un simple « Jouer », il peut
+   passer à la ligne plutôt que de sortir de l'écran. */
+.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button {
+    width: 100%;
+    font-size: 26px;
+    letter-spacing: 0.06em;
+    line-height: 1.2;
+    padding: 12px 16px;
+    white-space: normal;
+}
+
+/* L'icône d'action ne ressort que sur le choix sélectionné : lui seul agit au clic. */
+.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button i {
+    opacity: 0.3;
+    transition: opacity 0.15s;
+}
+
+/* Choix sélectionné : entouré, c'est celui qu'un nouveau clic jouera. */
+.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button.fq-play-choice--selected {
+    border-color: var(--fq-gold);
+    background: rgba(var(--fq-gold-rgb), 0.25);
+    color: var(--fq-text-white);
+    box-shadow: 0 0 0 2px var(--fq-gold), 0 0 18px 4px rgba(var(--fq-gold-rgb), 0.55);
+}
+
+.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button.fq-play-choice--selected i {
+    opacity: 1;
+}
+
+/* Écran bas : la pile (jusqu'à cinq choix) se resserre pour ne pas remonter
+   sur la flèche de navigation. */
+@media (max-height: 820px) {
+    .app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices {
+        gap: 8px;
+    }
+
+    .app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button {
+        font-size: 22px;
+        padding: 8px 14px;
+    }
+}
+
 .app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="discard"] {
     grid-column: 1;
     grid-row: 1;
