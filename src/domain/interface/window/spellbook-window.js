@@ -1,4 +1,5 @@
 import SpellbookView from "./spellbook-view.js";
+import {stackActor} from "../../trading/card-stacks.js";
 import TradingCards, {DECK_TYPE, SPELLBOOK_TYPE} from "../../trading/trading-cards.js";
 
 const {ApplicationV2, HandlebarsApplicationMixin} = foundry.applications.api;
@@ -49,7 +50,9 @@ export default class SpellbookWindow extends HandlebarsApplicationMixin(Applicat
         super({...options, position: {width, height}, window: {title: spellBook.name}});
         this.spellBook = spellBook;
         this.deck = deck;
-        this.view = new SpellbookView(spellBook, deck);
+        // Le grimoire nomme son porteur : ses cartes se chiffrent pour lui,
+        // quelle que soit la barre de main active de celui qui l'ouvre.
+        this.view = new SpellbookView(spellBook, deck, {actor: stackActor(spellBook)});
     }
 
     /**

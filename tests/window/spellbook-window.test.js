@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
+import ActorContext from "../../src/domain/actor-context.js";
 import DisplayCard from "../../src/domain/interface/card-svg/display-card.js";
 
 const {default: SpellbookWindow} = await import("../../src/domain/interface/window/spellbook-window.js");
@@ -1415,7 +1416,7 @@ describe("SpellbookView.renderPreviewCard — fragment du panneau, même chemin 
 
         await SpellbookView.renderPreviewCard(previewElement, card);
 
-        expect(SpellbookView.buildCardRenderData).toHaveBeenCalledWith(card);
+        expect(SpellbookView.buildCardRenderData).toHaveBeenCalledWith(card, undefined);
         expect(renderTemplateSpy).toHaveBeenCalled();
         expect(previewElement.querySelector(".fq-spellbook-preview-empty")).toBeNull();
         expect(previewElement.querySelector(".fq-spellbook-preview-card")).not.toBeNull();
@@ -1661,6 +1662,96 @@ describe("SpellbookView — marque « Nouveau » des cartes que la montée de ni
 
         const marked = [...root.querySelectorAll(".fq-spellbook-card--new")].map(el => el.dataset.cardName);
         expect(marked).toEqual(["Eclair"]);
+    });
+});
+
+describe("SpellbookView — les cartes se chiffrent pour le personnage désigné", () => {
+
+    /**
+     * Une carte dont la prose cite la Force : le texte rendu porte le
+     * modificateur du personnage pour lequel il est calculé.
+     *
+     * @returns {object} La carte factice.
+     */
+    function strengthCard() {
+        return {...makeFakeCard({name: "Coup de taille", id: "card-str"}), faces: [{img: "", text: "Inflige @str"}]};
+    }
+
+    /**
+     * Un personnage réduit à son modificateur de Force.
+     *
+     * @param {number} mod - Le modificateur de Force.
+     *
+     * @returns {object} Le personnage factice.
+     */
+    function hero(mod) {
+        return {id: `hero-${mod}`, isOwner: true, system: {abilities: {str: {mod}}}};
+    }
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    test("le texte porte le modificateur du personnage désigné, quel que soit l'acteur courant", () => {
+        const card = strengthCard();
+
+        expect(SpellbookView.buildCardRenderData(card, hero(4)).description).toMatch(/^Inflige 4 /);
+        expect(SpellbookView.buildCardRenderData(card, hero(-1)).description).toMatch(/^Inflige -1 /);
+    });
+
+    test("sans personnage désigné, la carte se chiffre pour l'acteur courant du moteur", () => {
+        const description = ActorContext.runAsSync(hero(2),
+            () => SpellbookView.buildCardRenderData(strengthCard()).description);
+
+        expect(description).toMatch(/^Inflige 2 /);
+    });
+
+    test("le personnage n'est installé que le temps du calcul", () => {
+        const before = ActorContext.current;
+        const actor = hero(4);
+
+        SpellbookView.buildCardRenderData(strengthCard(), actor);
+
+        expect(ActorContext.current).toBe(before);
+        expect(ActorContext.current).not.toBe(actor);
+    });
+
+    test("la vue chiffre sa grille ET son aperçu pour le personnage que son hôte désigne", async () => {
+        game.combat = null;
+        vi.spyOn(foundry.applications.handlebars, "renderTemplate").mockImplementation(async () => makeRenderedCardHtml());
+        vi.spyOn(SpellbookView, "buildCardRenderData");
+        const card = strengthCard();
+        const actor = hero(4);
+        const spellBook = {cards: {contents: [card], get: id => (id === card.id ? card : undefined)}};
+        const view = new SpellbookView(spellBook, makeFakeDeck([]), {actor});
+        const root = document.createElement("div");
+        const context = view.prepareContext();
+        const container = document.createElement("div");
+        container.className = "fq-spellbook-cards";
+        container.dataset.spellbookCards = context.groups[0].classKey;
+        const preview = document.createElement("div");
+        preview.className = "fq-spellbook-preview-content";
+        root.append(container, preview);
+
+        await view.mount(root);
+        root.querySelector(".fq-spellbook-card").dispatchEvent(new Event("focusin"));
+        await vi.waitFor(() => expect(preview.querySelector(".fq-spellbook-preview-card")).not.toBeNull());
+
+        expect(SpellbookView.buildCardRenderData.mock.calls).toEqual([[card, actor], [card, actor]]);
+    });
+
+    test("la fenêtre du grimoire désigne le porteur du grimoire, pas celui de la barre de main active", () => {
+        const owner = hero(3);
+        globalThis.fromUuidSync = uuid => (uuid === `Actor.${owner.id}` ? owner : undefined);
+        const spellBook = {
+            id: "sb-owner", name: "Grimoire", system: {fq: {owner: owner.id}},
+            cards: {contents: [], get: () => undefined}
+        };
+
+        const win = new SpellbookWindow(spellBook, makeFakeDeck([]));
+
+        expect(win.view.actor).toBe(owner);
+        expect(ActorContext.current).not.toBe(owner);
     });
 });
 

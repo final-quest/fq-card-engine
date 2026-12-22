@@ -11,10 +11,11 @@
  * Le joueur y compose un BROUILLON (`DraftDeck`) avec la vue du grimoire
  * (`SpellbookView`), la même que dans la fenêtre du grimoire : mêmes gestes,
  * mêmes badges, mêmes filtres, mêmes verrous (plancher du deck, combat). Les
- * cartes que le niveau débloque y portent la marque « Nouveau ». Les tuiles des
- * étapes suivantes fondent leur conseil sur ce brouillon. Refermer l'assistant
- * l'oublie ; le valider l'applique au deck réel, une fois le grimoire
- * reconstruit (cf. `dnd5e.hook.js`).
+ * cartes que le niveau débloque y portent la marque « Nouveau », et toutes se
+ * chiffrent pour le personnage qui monte, tel que l'assistant le tient. Les
+ * tuiles des étapes suivantes fondent leur conseil sur ce brouillon. Refermer
+ * l'assistant l'oublie ; le valider l'applique au deck réel, une fois le
+ * grimoire reconstruit (cf. `dnd5e.hook.js`).
  */
 import DisplayCard from "../card-svg/display-card.js";
 import PackUtils from "../../../core/utils/pack.utils.js";
@@ -46,8 +47,9 @@ export class CardsAdvancement {
 
     /**
      * @param {object} item - L'objet de classe de la copie de travail.
-     * @param {{draft: DraftDeck, current: Record<string, number>, target: Record<string, number>}} plan
-     *        Le brouillon, et les niveaux de classe avant et après la montée.
+     * @param {{draft: DraftDeck, current: Record<string, number>, target: Record<string, number>, actor: ?object}} plan
+     *        Le brouillon, les niveaux de classe avant et après la montée, et le
+     *        personnage dont les cartes parlent.
      */
     constructor(item, plan) {
         this.id = "fq-cards";
@@ -249,9 +251,12 @@ export default class CardsStep {
         const draft = new DraftDeck(plan.deck);
         setLevelUpDraft(manager, draft);
         const {item, level} = plan.firstStep.class;
+        // La copie de travail de l'assistant, et non la fiche : c'est elle que
+        // la montée fait évoluer d'une étape à l'autre.
+        const actor = manager.clone ?? manager.actor ?? null;
         const Flow = cardsFlowClass();
         const flow = new Flow({
-            document: new CardsAdvancement(item, {draft, current: plan.current, target: plan.target}),
+            document: new CardsAdvancement(item, {draft, current: plan.current, target: plan.target, actor}),
             level
         });
         manager.steps.unshift({type: "forward", flow, class: {item, level}});
@@ -280,13 +285,16 @@ export default class CardsStep {
     /**
      * La vue du grimoire de l'étape, sur sa bibliothèque et son brouillon.
      *
-     * @param {{draft: DraftDeck, current: Record<string, number>, target: Record<string, number>}} plan
+     * Les cartes viennent des decks patrons, qui ne sont à personne : c'est le
+     * plan qui dit pour quel personnage les chiffrer.
+     *
+     * @param {{draft: DraftDeck, current: Record<string, number>, target: Record<string, number>, actor: ?object}} plan
      *
      * @returns {Promise<SpellbookView>}
      */
     static async createView(plan) {
         const {library, newNames} = await CardsStep.readLibrary(plan);
-        return new SpellbookView(library, plan.draft, {newNames});
+        return new SpellbookView(library, plan.draft, {newNames, actor: plan.actor});
     }
 
     /**

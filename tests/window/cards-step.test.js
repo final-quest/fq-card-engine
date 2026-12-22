@@ -279,6 +279,27 @@ describe("Le flux de l'étape", () => {
         expect(context.groups.length).toBeGreaterThan(0);
     });
 
+    it("chiffre les cartes pour la copie de travail de l'assistant : c'est elle que la montée fait évoluer", async () => {
+        const manager = levelUpManager();
+        manager.clone = {id: "actor-1", system: {abilities: {str: {mod: 4}}}};
+        CardsStep.insert(manager);
+        const flow = manager.steps[0].flow;
+
+        await flow._prepareContentContext({}, {});
+
+        expect(flow.view.actor).toBe(manager.clone);
+    });
+
+    it("à défaut de copie de travail, chiffre les cartes pour la fiche du personnage", async () => {
+        const manager = levelUpManager();
+        CardsStep.insert(manager);
+        const flow = manager.steps[0].flow;
+
+        await flow._prepareContentContext({}, {});
+
+        expect(flow.view.actor).toBe(manager.actor);
+    });
+
     it("compose le brouillon au clic, jamais le deck réel", async () => {
         const flow = insertedFlow();
         await flow._prepareContentContext({}, {});

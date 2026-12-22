@@ -1,3 +1,4 @@
+import ActorContext from "../../actor-context.js";
 import DisplayCard from "../card-svg/display-card.js";
 import {
     buildLevelOptions, buildSpellbookGroups, computeCopyState, computeIncrementAction,
@@ -38,6 +39,12 @@ const PREVIEW_DWELL_DELAY = 250;
  * La bibliothèque se lit comme un jeu Foundry (`cards.contents`, `cards.get`) ;
  * le deck aussi (`cards`, `system.fq.minSize`, création et suppression de
  * cartes intégrées).
+ *
+ * Les cartes parlent d'UN personnage : c'est avec ses caractéristiques et ses
+ * armes que leur texte et leurs bulles se chiffrent. L'hôte le nomme (`actor`),
+ * la vue ne le devine pas — celui qui la regarde peut jouer plusieurs
+ * personnages, et la barre de main active n'est pas forcément celle du
+ * grimoire ouvert.
  */
 export default class SpellbookView {
 
@@ -70,11 +77,14 @@ export default class SpellbookView {
      * @param {object} [options]
      * @param {Set<string>} [options.newNames] - Les noms des cartes à marquer
      *        « Nouveau » : celles que la montée de niveau débloque.
+     * @param {?object} [options.actor] - Le personnage dont les cartes parlent ;
+     *        sans lui, elles se chiffrent pour l'acteur courant du moteur.
      */
-    constructor(spellBook, deck, {newNames = new Set()} = {}) {
+    constructor(spellBook, deck, {newNames = new Set(), actor = null} = {}) {
         this.spellBook = spellBook;
         this.deck = deck;
         this.newNames = newNames;
+        this.actor = actor;
     }
 
     /**
@@ -214,13 +224,19 @@ export default class SpellbookView {
      * `card-selection.js` lui-même, qui porte une dépendance à `socketlib.hook.js`
      * dont le grimoire n'a aucun besoin.
      *
-     * @param {Card} card - La carte du grimoire à rendre.
+     * Le socle est bâti POUR un personnage, installé le temps du calcul comme
+     * le fait la barre de main : le texte et les bulles d'une carte lisent
+     * l'acteur courant du moteur, et c'est ici qu'on lui dit lequel. Sans
+     * personnage désigné, l'acteur courant reste ce qu'il était.
+     *
+     * @param {Card}    card    - La carte du grimoire à rendre.
+     * @param {?object} [actor] - Le personnage dont la carte parle.
      *
      * @returns {object} Les données consommables par le gabarit `card.hbs`.
      */
-    static buildCardRenderData(card) {
+    static buildCardRenderData(card, actor) {
         return {
-            ...DisplayCard.buildBaseCardRenderData(card, card.face ?? 0),
+            ...ActorContext.runAsSync(actor, () => DisplayCard.buildBaseCardRenderData(card, card.face ?? 0)),
             cardsid: "",
             back: false,
         };
@@ -906,12 +922,13 @@ export default class SpellbookView {
      *
      * @param {Element} previewElement - L'élément `.fq-spellbook-preview-content` du rendu courant.
      * @param {Card}    card           - La carte du grimoire à afficher en grand.
+     * @param {?object} [actor]        - Le personnage dont la carte parle.
      *
      * @returns {Promise<void>}
      */
-    static async renderPreviewCard(previewElement, card) {
+    static async renderPreviewCard(previewElement, card, actor) {
         const raw = await foundry.applications.handlebars.renderTemplate(
-            "modules/fq-card-engine/src/templates/board/card.hbs", SpellbookView.buildCardRenderData(card)
+            "modules/fq-card-engine/src/templates/board/card.hbs", SpellbookView.buildCardRenderData(card, actor)
         );
         const el = $(raw)[0];
         if (!el) {
@@ -978,7 +995,7 @@ export default class SpellbookView {
     async #renderCardsInto(container, entries) {
         container.replaceChildren();
         const contents = await Promise.all(entries.map(({card}) => foundry.applications.handlebars.renderTemplate(
-            "modules/fq-card-engine/src/templates/board/card.hbs", SpellbookView.buildCardRenderData(card)
+            "modules/fq-card-engine/src/templates/board/card.hbs", SpellbookView.buildCardRenderData(card, this.actor)
         )));
         contents.forEach((raw, i) => {
             const el = $(raw)[0];
@@ -1049,14 +1066,14 @@ export default class SpellbookView {
         if (!previewElement) {
             return;
         }
-        await SpellbookView.renderPreviewCard(previewElement, card);
+        await SpellbookView.renderPreviewCard(previewElement, card, this.actor);
         // Le rendu du gabarit est asynchrone : un re-rendu de la partie
         // survenu pendant l'attente aurait détaché le conteneur capturé plus
         // haut, et la carte s'écrirait dans un nœud invisible. On rejoue alors
         // le remplissage sur le conteneur réellement affiché.
         const current = this.#root?.querySelector(".fq-spellbook-preview-content");
         if (current && current !== previewElement) {
-            await SpellbookView.renderPreviewCard(current, card);
+            await SpellbookView.renderPreviewCard(current, card, this.actor);
         }
     }
 }
