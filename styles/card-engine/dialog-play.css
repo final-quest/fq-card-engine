@@ -166,12 +166,6 @@
     min-width: 220px;
 }
 
-.fq-play-field--row {
-    flex-direction: row;
-    align-items: center;
-    gap: 12px;
-}
-
 .fq-play-label {
     font-family: Georgia, serif;
     font-size: 30px;
@@ -196,17 +190,133 @@
     background: rgba(var(--fq-black-rgb), 0.9);
 }
 
-.fq-play-input {
-    background: rgba(var(--fq-black-rgb), 0.7);
-    border: 0.5px solid rgba(var(--fq-brown-rgb), 0.7);
-    border-radius: 4px;
+/* ── Variables X / Y : une pastille par valeur possible (xy-pills.js) ── */
+.fq-play-xy {
+    --fq-xy-gap: clamp(4px, 0.35vw, 6px);
+    align-items: center;
+    gap: 10px;
+}
+
+.fq-play-xy-row {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    border-radius: 8px;
+    padding: 4px 8px;
+}
+
+.fq-play-xy-row .fq-play-label {
+    font-size: clamp(20px, 1.5vw, 30px);
+}
+
+.fq-play-xy-current {
     color: var(--fq-gold-light);
+}
+
+/* Tant que rien n'est choisi, le « ? » clignote : c'est la valeur qu'attend le
+   bouton qui joue la carte. */
+.fq-play-xy-row[data-value=""] .fq-play-xy-current {
+    animation: fqXyWaiting 1.2s ease-in-out infinite;
+}
+
+@keyframes fqXyWaiting {
+    0%, 100% {
+        opacity: 0.35;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
+/* La taille des pastilles suit la largeur de l'écran et leur nombre par ligne
+   (`--fq-xy-columns`, posé par xy-pills.js) : grandes tant qu'elles sont peu
+   nombreuses, elles se resserrent pour qu'une ligne pleine — onze pastilles —
+   tienne sous la carte sans atteindre les boutons de droite. */
+.fq-play-xy-pills {
+    --fq-xy-pill: clamp(
+        26px,
+        min(3.2vw, calc((25vw - (var(--fq-xy-columns, 1) - 1) * var(--fq-xy-gap)) / var(--fq-xy-columns, 1))),
+        48px
+    );
+    display: grid;
+    grid-template-columns: repeat(var(--fq-xy-columns, 1), var(--fq-xy-pill));
+    gap: var(--fq-xy-gap);
+    justify-content: center;
+}
+
+.fq-play-dialog .fq-play-xy-pill {
+    width: var(--fq-xy-pill);
+    height: var(--fq-xy-pill);
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    cursor: pointer;
     font-family: Georgia, serif;
-    font-size: 30px;
-    height: 42px;
-    padding: 5px 8px;
-    width: 60px;
-    text-align: center;
+    font-size: calc(var(--fq-xy-pill) * 0.52);
+    line-height: 1;
+    color: var(--fq-gold-light);
+    background: rgba(var(--fq-black-rgb), 0.7);
+    border: 1px solid rgba(var(--fq-brown-rgb), 0.7);
+    border-radius: 50%;
+    transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.fq-play-dialog .fq-play-xy-pill:hover {
+    border-color: rgba(var(--fq-gold-rgb), 0.9);
+}
+
+/* Valeur choisie : entourée, comme le bouton du choix sélectionné. */
+.fq-play-dialog .fq-play-xy-pill.fq-play-xy-pill--selected {
+    border-color: var(--fq-gold);
+    background: rgba(var(--fq-gold-rgb), 0.25);
+    color: var(--fq-text-white);
+    box-shadow: 0 0 0 2px var(--fq-gold), 0 0 12px 3px rgba(var(--fq-gold-rgb), 0.55);
+}
+
+/* Valeur que le personnage ne peut pas payer : grisée, mais toujours cliquable
+   (le moteur reste seul juge au moment du jeu). */
+.fq-play-dialog .fq-play-xy-pill.fq-play-xy-pill--unaffordable {
+    color: rgba(var(--fq-gold-rgb), 0.5);
+    border-style: dashed;
+    border-color: rgba(var(--fq-brown-rgb), 0.6);
+    background: rgba(var(--fq-black-rgb), 0.45);
+}
+
+.fq-play-dialog .fq-play-xy-pill.fq-play-xy-pill--unaffordable.fq-play-xy-pill--selected {
+    border-style: solid;
+    border-color: rgba(var(--fq-gold-rgb), 0.6);
+    color: var(--fq-gold-light);
+    box-shadow: 0 0 0 2px rgba(var(--fq-gold-rgb), 0.6);
+}
+
+.fq-play-xy-none {
+    grid-column: 1 / -1;
+    font-family: Georgia, serif;
+    font-size: clamp(14px, 1.1vw, 20px);
+    font-style: italic;
+    color: rgba(var(--fq-gold-rgb), 0.45);
+    white-space: nowrap;
+}
+
+/* Clic sur le bouton inactif : les variables en attente clignotent. */
+.fq-play-xy-row--nudge {
+    animation: fqXyNudge 0.7s ease-out;
+}
+
+@keyframes fqXyNudge {
+    0%, 40% {
+        background: rgba(var(--fq-gold-rgb), 0.3);
+        box-shadow: 0 0 0 2px var(--fq-gold), 0 0 18px 4px rgba(var(--fq-gold-rgb), 0.55);
+    }
+    100% {
+        background: transparent;
+        box-shadow: 0 0 0 2px transparent;
+    }
 }
 
 /* Remplace tout le bloc dialog-buttons */
@@ -327,6 +437,13 @@
         font-size: 22px;
         padding: 8px 14px;
     }
+}
+
+/* Bouton principal en attente d'une valeur de X ou de Y : inactif, il ne joue
+   rien tant que le joueur n'a pas choisi (xy-pills.js). */
+.app.dialog:has(.fq-play-dialog) .dialog-buttons button.fq-play-btn--waiting {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 .app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="discard"] {

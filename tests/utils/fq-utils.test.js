@@ -411,11 +411,89 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         it("YYY < ymin : verdict WarningMsgYValueInferiorYMin (ymin résolu en place)", () => {
             const cardContent = makeChoice({ymin: "5"});
 
-            const verdict = CardEffect.evaluateXYBounds(cardContent, 100, 2);
+            const verdict = CardEffect.evaluateXYBounds(cardContent, 3, 2);
 
             // ymin est résolu en place (Roll déterministe → 10) : le verdict porte la valeur résolue.
             expect(cardContent.ymin).toBe(10);
             expect(verdict).toEqual({messageKey: "FQCARDENGINE.WarningMsgYValueInferiorYMin", format: {ymin: 10}});
+        });
+    });
+
+    // Le Roll du harnais vaut toujours 10 : pour juger de vraies bornes, les
+    // formules sont ici évaluées comme de simples nombres.
+    describe("chosenXYBounds et plafond absolu", () => {
+        let rollSpy;
+
+        beforeEach(() => {
+            rollSpy = vi.spyOn(RollService, "rollResultSync").mockImplementation(formula => Number(formula));
+        });
+
+        afterEach(() => {
+            rollSpy.mockRestore();
+        });
+
+        it("lit xmin/xmax et ymin/ymax du choix", () => {
+            const bounds = CardEffect.chosenXYBounds({xmin: "1", xmax: "5", ymin: "2", ymax: "4"});
+
+            expect(bounds).toEqual({x: {min: 1, max: 5}, y: {min: 2, max: 4}});
+        });
+
+        it("sans borne déclarée : de 0 au plafond absolu", () => {
+            expect(CardEffect.XY_CHOICE_CAP).toBe(20);
+            expect(CardEffect.chosenXYBounds({xmin: "", xmax: ""}).x).toEqual({min: 0, max: 20});
+            expect(CardEffect.chosenXYBounds({}).y).toEqual({min: 0, max: 20});
+            expect(CardEffect.chosenXYBounds(undefined).x).toEqual({min: 0, max: 20});
+        });
+
+        it("un xmax au-dessus du plafond absolu y est ramené", () => {
+            expect(CardEffect.chosenXYBounds({xmin: "1", xmax: "9999"}).x).toEqual({min: 1, max: 20});
+        });
+
+        it("une borne déclarée qui vaut 0 reste une borne", () => {
+            expect(CardEffect.chosenXYBounds({xmax: "0"}).x).toEqual({min: 0, max: 0});
+            // Déjà résolue en place par un jeu refusé : un nombre, plus une chaîne.
+            expect(CardEffect.chosenXYBounds({xmax: 0}).x).toEqual({min: 0, max: 0});
+        });
+
+        it("substitue les caractéristiques de l'acteur courant", () => {
+            const abilities = vi.spyOn(RollService, "replaceAbilitiesBonus")
+                .mockImplementation(str => str.replaceAll("@int", "3"));
+
+            expect(CardEffect.chosenXYBounds({xmin: "1", xmax: "@int"}).x).toEqual({min: 1, max: 3});
+
+            abilities.mockRestore();
+        });
+
+        it("ne mute pas le choix", () => {
+            const choice = {xmin: "1", xmax: "5"};
+
+            CardEffect.chosenXYBounds(choice);
+
+            expect(choice).toEqual({xmin: "1", xmax: "5"});
+        });
+
+        it("evaluateXYBounds refuse une valeur au-dessus du plafond absolu, même sans xmax", () => {
+            const verdict = CardEffect.evaluateXYBounds(makeChoice({xmin: "1", xmax: ""}), 21, undefined);
+
+            expect(verdict).toEqual({messageKey: "FQCARDENGINE.WarningMsgXValueSuperiorXMax", format: {xmax: 20}});
+        });
+
+        it("evaluateXYBounds accepte la valeur du plafond absolu", () => {
+            expect(CardEffect.evaluateXYBounds(makeChoice({xmin: "1", xmax: "999"}), 20, undefined)).toBeNull();
+        });
+
+        it("evaluateXYBounds refuse toute valeur positive quand xmax vaut 0", () => {
+            const verdict = CardEffect.evaluateXYBounds(makeChoice({xmax: "0"}), 1, undefined);
+
+            expect(verdict).toEqual({messageKey: "FQCARDENGINE.WarningMsgXValueSuperiorXMax", format: {xmax: 0}});
+        });
+
+        it("evaluateXYBounds ne juge pas une variable que le joueur ne choisit pas", () => {
+            // Carte à `xvalue` : XXX n'est pas choisi, sa borne plafonne la valeur calculée.
+            const cardContent = makeChoice({xvalue: "nbTargets", xmax: "3"});
+
+            expect(CardEffect.evaluateXYBounds(cardContent, undefined, undefined)).toBeNull();
+            expect(cardContent.xmax).toBe(3);
         });
     });
 

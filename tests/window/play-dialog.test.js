@@ -1,5 +1,5 @@
-import {beforeEach, describe, expect, test, vi} from "vitest";
-import {makeCard, makeChoice} from "../factories.js";
+import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
+import {makeCard, makeChoice, makeXyRowsHtml} from "../factories.js";
 import {HAND_TYPE, PILE_TYPE} from "../../src/domain/trading/trading-cards.js";
 
 // L'id du personnage porteur de la main : `playDialog` prélève sur l'ACTEUR
@@ -729,6 +729,287 @@ describe("playDialog", () => {
             expect(buttons.choice1.icon).toContain("fa-hourglass-start");
             root.querySelectorAll("button")[1].click();
             expect(root.querySelectorAll("button")[1].title).toBe("FQCARDENGINE.PrepareCard");
+        });
+    });
+
+    describe("variables X / Y : pastilles", () => {
+        let RollService;
+        let ResourceHandler;
+        let rollSpy;
+
+        beforeEach(async () => {
+            RollService = (await import("../../src/domain/engine/roll/roll-service.js")).default;
+            ResourceHandler = (await import("../../src/domain/engine/shared/resource-handler.js")).default;
+            // Le Roll du harnais vaut toujours 10 : pour de vraies bornes et de vrais
+            // coûts, une formule purement numérique est évaluée comme un nombre.
+            rollSpy = vi.spyOn(RollService, "rollResultSync").mockImplementation((formula) => {
+                const value = Number(formula);
+                return Number.isFinite(value) ? value : 10;
+            });
+        });
+
+        afterEach(() => {
+            rollSpy.mockRestore();
+        });
+
+        /**
+         * Récupère le callback passé au dernier appel `Hooks.once("renderDialog", cb)`.
+         *
+         * @returns {Function} Le dernier callback `renderDialog` capturé.
+         */
+        function lastRenderDialogCallback() {
+            const calls = Hooks.once.mock.calls.filter(call => call[0] === "renderDialog");
+            return calls[calls.length - 1][1];
+        }
+
+        /**
+         * Ouvre le dialogue d'une carte à variables et simule son rendu : les
+         * rangées de pastilles du gabarit, et les boutons Foundry du dialogue.
+         *
+         * @param {object}   variableCard        La carte à ouvrir.
+         * @param {object}   [options]
+         * @param {string[]} [options.variables] Les variables demandées par son premier choix.
+         * @returns {Promise<{root: HTMLElement, buttons: object}>} La racine rendue et les boutons du dialogue.
+         */
+        async function openVariableDialog(variableCard, {variables = ["XXX"]} = {}) {
+            currentCards = makeHand([variableCard]);
+            globalThis.game.cards = [currentCards, pile];
+            await window.FqCardEngineModule.playDialog(currentCards, variableCard);
+            const buttons = Dialog.wait.mock.calls[0][0].buttons;
+            const several = variableCard.system.fq.choices.length > 1;
+            const root = document.createElement("div");
+            root.innerHTML = `<form class="cards-dialog">${several
+                ? `<input type="hidden" name="nameContent" value="${variableCard.system.fq.choices[0].name}"/>` : ""}${
+                makeXyRowsHtml(variables)}</form>`
+                + Object.keys(buttons).map(id => `<button data-button="${id}"></button>`).join("");
+            lastRenderDialogCallback()({element: root, close: vi.fn().mockResolvedValue(null)}, null);
+            return {root, buttons};
+        }
+
+        /**
+         * @param {HTMLElement} root       La racine du dialogue rendu.
+         * @param {string}      [variable] La variable de la rangée.
+         * @returns {HTMLElement[]} Les pastilles de la rangée.
+         */
+        function pills(root, variable = "XXX") {
+            return [...root.querySelectorAll(`.fq-play-xy-row[data-variable="${variable}"] .fq-play-xy-pill`)];
+        }
+
+        /**
+         * @param {HTMLElement} root       La racine du dialogue rendu.
+         * @param {number}      value      La valeur de la pastille.
+         * @param {string}      [variable] La variable de la rangée.
+         * @returns {HTMLElement} La pastille de cette valeur.
+         */
+        function pill(root, value, variable = "XXX") {
+            return pills(root, variable).find(candidate => candidate.dataset.value === String(value));
+        }
+
+        const makeVariableCard = (...choices) => makePlayableCard({id: "var-1", _id: "var-1", sort: 1, choices});
+
+        test("une pastille par valeur, de xmin à xmax, et aucune choisie à l'ouverture", async () => {
+            const {root} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmin: "1", xmax: "4"})));
+
+            expect(pills(root).map(p => p.textContent)).toEqual(["1", "2", "3", "4"]);
+            expect(pills(root).some(p => p.classList.contains("fq-play-xy-pill--selected"))).toBe(false);
+            expect(root.querySelector(".fq-play-xy-current").textContent).toBe("?");
+        });
+
+        test("sans xmin, la plage part de 0", async () => {
+            const {root} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmax: "3"})));
+
+            expect(pills(root).map(p => p.textContent)).toEqual(["0", "1", "2", "3"]);
+        });
+
+        test("plafond absolu : une carte sans xmax ne propose pas plus de 20", async () => {
+            const {root} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmin: "1"})));
+
+            expect(pills(root)).toHaveLength(20);
+            expect(pills(root).at(-1).textContent).toBe("20");
+        });
+
+        test("plafond absolu : un xmax plus haut est ramené à 20", async () => {
+            const {root} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmin: "1", xmax: "9999"})));
+
+            expect(pills(root).at(-1).textContent).toBe("20");
+        });
+
+        test("X et Y ont chacun leur rangée et leurs bornes", async () => {
+            const {root} = await openVariableDialog(
+                makeVariableCard(makePlayableChoice({damage: "XXXd6+YYY", xmax: "6", ymax: "4"})),
+                {variables: ["XXX", "YYY"]}
+            );
+
+            expect(pills(root, "XXX")).toHaveLength(7);
+            expect(pills(root, "YYY").map(p => p.textContent)).toEqual(["0", "1", "2", "3", "4"]);
+        });
+
+        test("tant que X attend sa valeur, le bouton « Jouer » est inactif et dit quoi choisir", async () => {
+            const {root} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmin: "1", xmax: "4"})));
+            const ok = root.querySelector("button[data-button=\"ok\"]");
+            // L'écouteur de Foundry sur le bouton : il soumettrait le dialogue.
+            const foundryClick = vi.fn();
+            ok.addEventListener("click", foundryClick);
+
+            expect(ok.classList.contains("fq-play-btn--waiting")).toBe(true);
+            expect(ok.getAttribute("aria-disabled")).toBe("true");
+            expect(ok.title).toBe("FQCARDENGINE.DialogPlayFormErrorXXX");
+
+            ok.click();
+
+            expect(foundryClick).not.toHaveBeenCalled();
+            expect(root.querySelector(".fq-play-xy-row").classList.contains("fq-play-xy-row--nudge")).toBe(true);
+        });
+
+        test("choisir une pastille rend le bouton « Jouer » actif", async () => {
+            const {root} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmin: "1", xmax: "4"})));
+            const ok = root.querySelector("button[data-button=\"ok\"]");
+            const foundryClick = vi.fn();
+            ok.addEventListener("click", foundryClick);
+
+            pill(root, 3).click();
+
+            expect(pill(root, 3).classList.contains("fq-play-xy-pill--selected")).toBe(true);
+            expect(ok.classList.contains("fq-play-btn--waiting")).toBe(false);
+            expect(ok.hasAttribute("aria-disabled")).toBe(false);
+            expect(ok.hasAttribute("title")).toBe(false);
+            ok.click();
+            expect(foundryClick).toHaveBeenCalledTimes(1);
+        });
+
+        test("la carte est jouée avec la valeur de la pastille choisie", async () => {
+            const playValidatedCard = vi.spyOn(window.FqCardEngineModule, "playValidatedCard").mockReturnValue(null);
+            const {root, buttons} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmin: "1", xmax: "4"})));
+            pill(root, 3).click();
+
+            buttons.ok.callback([root]);
+
+            expect(playValidatedCard).toHaveBeenCalledExactlyOnceWith(
+                pile, expect.objectContaining({XXX: 3}), expect.any(Object), expect.any(Object)
+            );
+            playValidatedCard.mockRestore();
+        });
+
+        test("la touche Entrée sans valeur choisie est refusée par la garde du formulaire", async () => {
+            const {root, buttons} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmin: "1", xmax: "4"})));
+
+            // Entrée soumet le bouton par défaut sans passer par son clic.
+            expect(() => buttons.ok.callback([root])).toThrow("FQCARDENGINE.DialogPlayFormErrorXXX");
+            expect(PlayCard.callBackplayCard).not.toHaveBeenCalled();
+        });
+
+        test("une pastille est grisée quand le personnage ne peut pas payer cette valeur, et reste cliquable", async () => {
+            // Le personnage du harnais a 2 points de mana.
+            const {root} = await openVariableDialog(makeVariableCard(makePlayableChoice({mana: "-XXX", xmin: "1", xmax: "4"})));
+
+            expect(pills(root).map(p => p.classList.contains("fq-play-xy-pill--unaffordable"))).toEqual([false, false, true, true]);
+            expect(pill(root, 3).title).toBe("FQCARDENGINE.DialogPlayXYUnaffordable");
+
+            pill(root, 4).click();
+
+            expect(pill(root, 4).classList.contains("fq-play-xy-pill--selected")).toBe(true);
+            expect(root.querySelector("button[data-button=\"ok\"]").classList.contains("fq-play-btn--waiting")).toBe(false);
+        });
+
+        test("le grisé ne publie aucun avertissement de ressources", async () => {
+            const warning = vi.spyOn(ResourceHandler, "createUserWarningMessage");
+
+            await openVariableDialog(makeVariableCard(makePlayableChoice({mana: "-XXX", xmin: "1", xmax: "4"})));
+
+            expect(warning).not.toHaveBeenCalled();
+            warning.mockRestore();
+        });
+
+        test("à son tour, une carte réactive s'arme : rien n'est grisé, les ressources seront jugées au déclenchement", async () => {
+            globalThis.game.combat = {combatant: {actor: {id: ACTOR_ID}}};
+
+            const {root} = await openVariableDialog(
+                makeVariableCard(makePlayableChoice({mana: "-XXX", xmin: "1", xmax: "4", reactive: true})));
+
+            expect(pills(root).some(p => p.classList.contains("fq-play-xy-pill--unaffordable"))).toBe(false);
+        });
+
+        describe("carte à plusieurs choix", () => {
+            const STRENGTH = "FQCARDCHOICE.Strength";
+            const DEXTERITY = "FQCARDCHOICE.Dexterity";
+            let twoChoices;
+
+            beforeEach(() => {
+                twoChoices = makeVariableCard(
+                    makePlayableChoice({name: STRENGTH, damage: "XXXd6", xmin: "1", xmax: "5"}),
+                    makePlayableChoice({name: DEXTERITY, damage: "XXXd4", xmin: "1", xmax: "3"})
+                );
+                // Comme le vrai formulaire : le choix sélectionné se lit dans son champ caché.
+                globalThis.foundry.applications.ux.FormDataExtended = vi.fn().mockImplementation(function (form) {
+                    this.object = {nameContent: form?.querySelector("input[name=\"nameContent\"]")?.value};
+                });
+            });
+
+            test("les bornes sont celles du choix sélectionné", async () => {
+                const {root} = await openVariableDialog(twoChoices);
+                expect(pills(root)).toHaveLength(5);
+
+                root.querySelector("button[data-button=\"choice1\"]").click();
+
+                expect(pills(root).map(p => p.textContent)).toEqual(["1", "2", "3"]);
+            });
+
+            test("changer de choix garde la valeur si elle tient dans ses bornes, l'abandonne sinon", async () => {
+                const {root} = await openVariableDialog(twoChoices);
+                const [strength, dexterity] = root.querySelectorAll("button[data-button]");
+
+                pill(root, 2).click();
+                dexterity.click();
+                expect(pill(root, 2).classList.contains("fq-play-xy-pill--selected")).toBe(true);
+
+                strength.click();
+                pill(root, 5).click();
+                dexterity.click();
+
+                expect(pills(root).some(p => p.classList.contains("fq-play-xy-pill--selected"))).toBe(false);
+                expect(dexterity.classList.contains("fq-play-btn--waiting")).toBe(true);
+            });
+
+            test("seul le choix entouré est inactif : les autres restent sélectionnables", async () => {
+                const {root} = await openVariableDialog(twoChoices);
+                const [strength, dexterity] = root.querySelectorAll("button[data-button]");
+                const foundryClick = vi.fn();
+                strength.addEventListener("click", foundryClick);
+
+                expect(strength.classList.contains("fq-play-btn--waiting")).toBe(true);
+                expect(dexterity.classList.contains("fq-play-btn--waiting")).toBe(false);
+                expect(strength.title).toBe("FQCARDENGINE.DialogPlayFormErrorXXX");
+
+                // Le clic sur le choix entouré jouerait la carte : il est arrêté.
+                strength.click();
+                expect(foundryClick).not.toHaveBeenCalled();
+
+                // Le clic sur un autre choix ne fait que le sélectionner : il passe.
+                dexterity.click();
+                expect(dexterity.classList.contains("fq-play-choice--selected")).toBe(true);
+                expect(dexterity.classList.contains("fq-play-btn--waiting")).toBe(true);
+                expect(strength.classList.contains("fq-play-btn--waiting")).toBe(false);
+            });
+
+            test("une fois X choisi, le clic sur le choix entouré joue la carte avec ce choix et cette valeur", async () => {
+                const playValidatedCard = vi.spyOn(window.FqCardEngineModule, "playValidatedCard").mockReturnValue(null);
+                const {root, buttons} = await openVariableDialog(twoChoices);
+                const dexterity = root.querySelector("button[data-button=\"choice1\"]");
+                const foundryClick = vi.fn(() => buttons.choice1.callback([root]));
+                dexterity.addEventListener("click", foundryClick);
+
+                dexterity.click();
+                pill(root, 2).click();
+                dexterity.click();
+
+                expect(playValidatedCard).toHaveBeenCalledExactlyOnceWith(
+                    pile,
+                    expect.objectContaining({XXX: 2, nameContent: DEXTERITY}),
+                    expect.objectContaining({name: DEXTERITY}),
+                    expect.any(Object)
+                );
+                playValidatedCard.mockRestore();
+            });
         });
     });
 });

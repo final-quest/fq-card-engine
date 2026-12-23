@@ -139,6 +139,8 @@
   "FQCARDENGINE.DialogPlayFormError": "Erreur dans le formulaire",
   "FQCARDENGINE.DialogPlayFormErrorXXX": "Ajouter une valeur à X",
   "FQCARDENGINE.DialogPlayFormErrorYYY": "Ajouter une valeur à Y",
+  "FQCARDENGINE.DialogPlayXYNoValue": "Aucune valeur possible",
+  "FQCARDENGINE.DialogPlayXYUnaffordable": "Ressources insuffisantes pour cette valeur",
   "FQCARDENGINE.DialogPlayFormErrorMinionLocation": "Sélectionner le bon nombre d'emplacement libre pour l'invocation des minions",
   "FQCARDENGINE.DialogPlayFormErrorMinionZoneOccupied": "Toutes les cases de la zone doivent être libres pour y invoquer",
   "FQCARDENGINE.DialogPlayFormErrorMinionCap": "Vous ne pouvez pas avoir plus de {max} {minionType} en jeu (déjà {current})",

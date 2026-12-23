@@ -122,3 +122,17 @@ export function makeDeck(type, overrides = {}) {
     };
     return {...defaults, ...overrides};
 }
+
+/**
+ * Le balisage des rangées de pastilles X/Y, tel que `dialog-play.hbs` le rend
+ * pour une carte à variables : une rangée par variable, vide de pastilles —
+ * c'est le dialogue qui les dessine au rendu (`xy-pills.js`).
+ *
+ * @param {string[]} [variables] Les variables demandées (`XXX`, `YYY`).
+ * @returns {string} Le balisage des rangées.
+ */
+export function makeXyRowsHtml(variables = ["XXX"]) {
+    return variables.map(variable => `<div class="fq-play-xy-row" data-variable="${variable}">`
+        + `<span class="fq-play-label">${variable[0]} = <span class="fq-play-xy-current">?</span></span>`
+        + "<div class=\"fq-play-xy-pills\"></div></div>").join("");
+}

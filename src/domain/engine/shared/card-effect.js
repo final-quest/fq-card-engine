@@ -1330,21 +1330,71 @@ export default class CardEffect {
     }
 
     /**
+     * Plafond absolu d'une variable X/Y CHOISIE PAR LE JOUEUR, quelle que soit la
+     * carte : une borne `xmax`/`ymax` plus haute y est ramenée, et une carte sans
+     * borne le reçoit pour borne. Le dialogue de jeu propose une pastille par
+     * valeur possible — il lui faut une plage finie, et courte.
+     */
+    static XY_CHOICE_CAP = 20;
+
+    /**
+     * Les bornes entre lesquelles le joueur choisit X et Y pour un choix de carte.
+     * Source unique du dialogue de jeu, qui en tire ses pastilles, et de
+     * {@link CardEffect.evaluateXYBounds}, qui juge la valeur retenue : « ce qu'on
+     * voit = ce qui bloque ».
+     *
+     * Le minimum vaut `xmin`/`ymin`, ou 0 si le choix n'en déclare pas. Le maximum
+     * vaut `xmax`/`ymax`, ou {@link CardEffect.XY_CHOICE_CAP} si le choix n'en
+     * déclare pas — sans jamais le dépasser. Une borne DÉCLARÉE qui se résout à 0
+     * reste une borne : `xmax: "@int"` avec un modificateur nul ne laisse que 0,
+     * et un maximum sous le minimum ne laisse aucune valeur.
+     *
+     * Accepte un choix d'origine comme un choix déjà recalculé : les
+     * caractéristiques (@str…) encore présentes sont substituées ici, pour
+     * l'acteur courant. Ne mute rien.
+     *
+     * @param {object} [cardContent] - Le contenu (choix) de la carte.
+     *
+     * @returns {{x: {min: number, max: number}, y: {min: number, max: number}}} Les bornes de X et de Y.
+     */
+    static chosenXYBounds(cardContent) {
+        const declared = raw => raw !== undefined && raw !== null && raw !== "";
+        const resolve = raw => RollService.rollResultSync(RollService.replaceAbilitiesBonus(String(raw)));
+        const bounds = (min, max) => ({
+            min: declared(min) ? resolve(min) : 0,
+            max: declared(max) ? Math.min(resolve(max), CardEffect.XY_CHOICE_CAP) : CardEffect.XY_CHOICE_CAP
+        });
+        return {
+            x: bounds(cardContent?.xmin, cardContent?.xmax),
+            y: bounds(cardContent?.ymin, cardContent?.ymax)
+        };
+    }
+
+    /**
      * Résout les bornes `xmax`/`ymax` d'un contenu de carte (en place, comme
-     * auparavant) puis juge les valeurs X/Y saisies contre `xmax`/`xmin`/`ymax`/`ymin`.
-     * Ne publie AUCUN avertissement et ne lève rien : renvoie un verdict que
-     * l'appelant traduit en `FormError`. Le blocage vit ainsi dans `playValidatedCard`
-     * (qui garde la dialog ouverte), sur le même patron que le garde de ciblage.
-     * La résolution en place de `xmax`/`ymax` reproduit l'état antérieur (la carte
-     * jouée porte ses bornes résolues).
+     * auparavant) puis juge les valeurs X/Y choisies contre les bornes de
+     * {@link CardEffect.chosenXYBounds} — celles que le dialogue a proposées,
+     * plafond absolu compris. Ne publie AUCUN avertissement et ne lève rien :
+     * renvoie un verdict que l'appelant traduit en `FormError`. Le blocage vit
+     * ainsi dans `playValidatedCard` (qui garde la dialog ouverte), sur le même
+     * patron que le garde de ciblage. La résolution en place de `xmax`/`ymax`
+     * reproduit l'état antérieur (la carte jouée porte ses bornes résolues, non
+     * plafonnées : une valeur CALCULÉE par `xvalue`/`yvalue` s'en sert encore).
+     *
+     * Une variable que le joueur ne choisit pas arrive `undefined` : aucune
+     * comparaison ne la retient, le verdict ne porte que sur les valeurs choisies.
      *
      * @param {object} cardContent - Le contenu (choix) de la carte.
-     * @param {number} XXX         - La valeur X saisie.
-     * @param {number} YYY         - La valeur Y saisie.
+     * @param {number} XXX         - La valeur X choisie.
+     * @param {number} YYY         - La valeur Y choisie.
      *
      * @returns {{messageKey: string, format: object}|null} Le verdict de dépassement (clé i18n + args de format), ou null si les bornes sont respectées.
      */
     static evaluateXYBounds(cardContent, XXX, YYY) {
+        // Lues AVANT la résolution en place : une borne déclarée qui se résout à 0
+        // ne se distinguerait plus, ensuite, d'une borne absente.
+        const {x, y} = CardEffect.chosenXYBounds(cardContent);
+
         if (cardContent?.xmax) {
             cardContent.xmax = RollService.rollResultSync(cardContent.xmax);
         }
@@ -1358,17 +1408,17 @@ export default class CardEffect {
             cardContent.ymin = RollService.rollResultSync(cardContent.ymin);
         }
 
-        if (cardContent?.xmax && (XXX > Number(cardContent.xmax) || XXX < 0)) {
-            return {messageKey: "FQCARDENGINE.WarningMsgXValueSuperiorXMax", format: {xmax: cardContent.xmax}};
+        if (XXX > x.max || XXX < 0) {
+            return {messageKey: "FQCARDENGINE.WarningMsgXValueSuperiorXMax", format: {xmax: x.max}};
         }
-        if (cardContent?.xmin && XXX < Number(cardContent.xmin)) {
-            return {messageKey: "FQCARDENGINE.WarningMsgXValueInferiorXMin", format: {xmin: cardContent.xmin}};
+        if (XXX < x.min) {
+            return {messageKey: "FQCARDENGINE.WarningMsgXValueInferiorXMin", format: {xmin: x.min}};
         }
-        if (cardContent?.ymax && (YYY > Number(cardContent.ymax) || YYY < 0)) {
-            return {messageKey: "FQCARDENGINE.WarningMsgYValueSuperiorYMax", format: {ymax: cardContent.ymax}};
+        if (YYY > y.max || YYY < 0) {
+            return {messageKey: "FQCARDENGINE.WarningMsgYValueSuperiorYMax", format: {ymax: y.max}};
         }
-        if (cardContent?.ymin && YYY < Number(cardContent.ymin)) {
-            return {messageKey: "FQCARDENGINE.WarningMsgYValueInferiorYMin", format: {ymin: cardContent.ymin}};
+        if (YYY < y.min) {
+            return {messageKey: "FQCARDENGINE.WarningMsgYValueInferiorYMin", format: {ymin: y.min}};
         }
         return null;
     }

@@ -1,0 +1,262 @@
+import {beforeEach, describe, expect, test, vi} from "vitest";
+import XyPills from "../../src/domain/interface/window/xy-pills.js";
+import {makeXyRowsHtml} from "../factories.js";
+
+/**
+ * Construit la racine jsdom d'un dialogue : les rangées de pastilles demandées,
+ * le bouton « Jouer » et un bouton étranger au jeu de la carte.
+ *
+ * @param {string[]} [variables] Les variables demandées (`XXX`, `YYY`).
+ * @returns {HTMLElement} La racine du dialogue.
+ */
+function makeRoot(variables = ["XXX"]) {
+    const root = document.createElement("div");
+    root.innerHTML = `<form class="cards-dialog">${makeXyRowsHtml(variables)}</form>
+        <div class="dialog-buttons"><button data-button="ok"><i></i> Jouer</button><button data-button="discard"></button></div>`;
+    return root;
+}
+
+/**
+ * @param {HTMLElement} root     La racine du dialogue.
+ * @param {string}      [variable] La variable de la rangée.
+ * @returns {HTMLElement[]} Les pastilles de la rangée.
+ */
+function pills(root, variable = "XXX") {
+    return [...root.querySelectorAll(`.fq-play-xy-row[data-variable="${variable}"] .fq-play-xy-pill`)];
+}
+
+/**
+ * @param {HTMLElement} root     La racine du dialogue.
+ * @param {number}      value    La valeur de la pastille.
+ * @param {string}      [variable] La variable de la rangée.
+ * @returns {HTMLElement} La pastille de cette valeur.
+ */
+function pill(root, value, variable = "XXX") {
+    return pills(root, variable).find(candidate => candidate.dataset.value === String(value));
+}
+
+const isPlayButton = button => button.dataset.button === "ok";
+
+describe("XyPills", () => {
+    let root;
+
+    beforeEach(() => {
+        root = makeRoot();
+    });
+
+    describe("render", () => {
+        test("dessine une pastille par valeur, de la borne basse à la borne haute", () => {
+            XyPills.render(root, "XXX", {min: 1, max: 4});
+
+            expect(pills(root).map(p => p.textContent)).toEqual(["1", "2", "3", "4"]);
+            expect(pills(root).every(p => p.type === "button")).toBe(true);
+        });
+
+        test("aucune pastille n'est entourée tant que rien n'est choisi", () => {
+            XyPills.render(root, "XXX", {min: 0, max: 3});
+
+            expect(pills(root).some(p => p.classList.contains(XyPills.SELECTED_CLASS))).toBe(false);
+            expect(root.querySelector(".fq-play-xy-current").textContent).toBe("?");
+            expect(XyPills.read(root)).toEqual({XXX: null});
+        });
+
+        test("grise les valeurs que le personnage ne peut pas payer, avec leur infobulle", () => {
+            XyPills.render(root, "XXX", {min: 1, max: 4}, {isUnaffordable: value => value > 2, unaffordableTitle: "Trop cher"});
+
+            expect(pills(root).map(p => p.classList.contains(XyPills.UNAFFORDABLE_CLASS))).toEqual([false, false, true, true]);
+            expect(pill(root, 3).title).toBe("Trop cher");
+            expect(pill(root, 2).title).toBe("");
+        });
+
+        test("des bornes qui ne laissent aucune valeur affichent le texte prévu à la place des pastilles", () => {
+            XyPills.render(root, "XXX", {min: 1, max: 0}, {emptyText: "Aucune valeur possible"});
+
+            expect(pills(root)).toHaveLength(0);
+            expect(root.querySelector(".fq-play-xy-none").textContent).toBe("Aucune valeur possible");
+            expect(root.querySelector(".fq-play-xy-row").classList.contains(XyPills.EMPTY_CLASS)).toBe(true);
+        });
+
+        test("retrouver des valeurs retire le texte « aucune valeur »", () => {
+            XyPills.render(root, "XXX", {min: 1, max: 0}, {emptyText: "Aucune valeur possible"});
+
+            XyPills.render(root, "XXX", {min: 1, max: 2});
+
+            expect(root.querySelector(".fq-play-xy-none")).toBeNull();
+            expect(root.querySelector(".fq-play-xy-row").classList.contains(XyPills.EMPTY_CLASS)).toBe(false);
+        });
+
+        test("garde la valeur choisie si elle tient encore dans les nouvelles bornes", () => {
+            XyPills.bind(root, vi.fn());
+            XyPills.render(root, "XXX", {min: 1, max: 5});
+            pill(root, 3).click();
+
+            XyPills.render(root, "XXX", {min: 2, max: 4});
+
+            expect(XyPills.read(root)).toEqual({XXX: 3});
+            expect(pill(root, 3).classList.contains(XyPills.SELECTED_CLASS)).toBe(true);
+        });
+
+        test("abandonne la valeur choisie si elle sort des nouvelles bornes", () => {
+            XyPills.bind(root, vi.fn());
+            XyPills.render(root, "XXX", {min: 1, max: 5});
+            pill(root, 5).click();
+
+            XyPills.render(root, "XXX", {min: 1, max: 3});
+
+            expect(XyPills.read(root)).toEqual({XXX: null});
+            expect(root.querySelector(".fq-play-xy-current").textContent).toBe("?");
+        });
+
+        test("répartit sur deux lignes égales au-delà de onze pastilles", () => {
+            const columns = () => root.querySelector(".fq-play-xy-pills").style.getPropertyValue("--fq-xy-columns");
+
+            XyPills.render(root, "XXX", {min: 0, max: 10});
+            expect(columns()).toBe("11");
+
+            XyPills.render(root, "XXX", {min: 1, max: 12});
+            expect(columns()).toBe("6");
+
+            XyPills.render(root, "XXX", {min: 0, max: 20});
+            expect(columns()).toBe("11");
+        });
+
+        test("des bornes non entières ne proposent que les valeurs entières qu'elles contiennent", () => {
+            XyPills.render(root, "XXX", {min: 0.5, max: 3.7});
+
+            expect(pills(root).map(p => p.textContent)).toEqual(["1", "2", "3"]);
+        });
+
+        test("une variable sans rangée dans le dialogue est ignorée", () => {
+            expect(() => XyPills.render(root, "YYY", {min: 0, max: 3})).not.toThrow();
+            expect(pills(root, "YYY")).toHaveLength(0);
+        });
+    });
+
+    describe("bind", () => {
+        test("un clic entoure la pastille, reporte sa valeur et prévient l'appelant", () => {
+            const onChange = vi.fn();
+            XyPills.bind(root, onChange);
+            XyPills.render(root, "XXX", {min: 1, max: 4});
+
+            pill(root, 3).click();
+
+            expect(pill(root, 3).classList.contains(XyPills.SELECTED_CLASS)).toBe(true);
+            expect(pill(root, 3).getAttribute("aria-checked")).toBe("true");
+            expect(pill(root, 2).getAttribute("aria-checked")).toBe("false");
+            expect(root.querySelector(".fq-play-xy-current").textContent).toBe("3");
+            expect(XyPills.read(root)).toEqual({XXX: 3});
+            expect(onChange).toHaveBeenCalledExactlyOnceWith("XXX", 3);
+        });
+
+        test("une seule pastille est entourée à la fois", () => {
+            XyPills.bind(root, vi.fn());
+            XyPills.render(root, "XXX", {min: 1, max: 4});
+
+            pill(root, 2).click();
+            pill(root, 4).click();
+
+            expect(pills(root).filter(p => p.classList.contains(XyPills.SELECTED_CLASS)).map(p => p.textContent)).toEqual(["4"]);
+        });
+
+        test("recliquer la pastille entourée ne prévient pas l'appelant", () => {
+            const onChange = vi.fn();
+            XyPills.bind(root, onChange);
+            XyPills.render(root, "XXX", {min: 1, max: 4});
+
+            pill(root, 2).click();
+            pill(root, 2).click();
+
+            expect(onChange).toHaveBeenCalledTimes(1);
+            expect(XyPills.read(root)).toEqual({XXX: 2});
+        });
+
+        test("une pastille grisée reste cliquable", () => {
+            XyPills.bind(root, vi.fn());
+            XyPills.render(root, "XXX", {min: 1, max: 4}, {isUnaffordable: () => true});
+
+            pill(root, 4).click();
+
+            expect(XyPills.read(root)).toEqual({XXX: 4});
+        });
+
+        test("X et Y se choisissent indépendamment", () => {
+            root = makeRoot(["XXX", "YYY"]);
+            XyPills.bind(root, vi.fn());
+            XyPills.render(root, "XXX", {min: 0, max: 6});
+            XyPills.render(root, "YYY", {min: 0, max: 4});
+
+            pill(root, 5, "XXX").click();
+            expect(XyPills.read(root)).toEqual({XXX: 5, YYY: null});
+            expect(XyPills.missing(root)).toEqual(["YYY"]);
+
+            pill(root, 0, "YYY").click();
+            expect(XyPills.read(root)).toEqual({XXX: 5, YYY: 0});
+            expect(XyPills.missing(root)).toEqual([]);
+        });
+    });
+
+    describe("read et missing", () => {
+        test("une carte sans variable n'a ni valeur ni variable en attente", () => {
+            root = makeRoot([]);
+
+            expect(XyPills.read(root)).toEqual({});
+            expect(XyPills.missing(root)).toEqual([]);
+        });
+    });
+
+    describe("guardPlay", () => {
+        let foundryClick;
+
+        beforeEach(() => {
+            XyPills.bind(root, vi.fn());
+            XyPills.render(root, "XXX", {min: 1, max: 4});
+            XyPills.guardPlay(root, isPlayButton);
+            // L'écouteur de Foundry sur le bouton : il soumettrait le dialogue.
+            foundryClick = vi.fn();
+            root.querySelectorAll(".dialog-buttons button").forEach(button => button.addEventListener("click", foundryClick));
+        });
+
+        test("tant que X attend sa valeur, le clic sur « Jouer » n'atteint pas le bouton et fait clignoter la rangée", () => {
+            root.querySelector("button[data-button=\"ok\"]").click();
+
+            expect(foundryClick).not.toHaveBeenCalled();
+            expect(root.querySelector(".fq-play-xy-row").classList.contains(XyPills.NUDGE_CLASS)).toBe(true);
+        });
+
+        test("le clic sur l'icône du bouton est arrêté lui aussi", () => {
+            root.querySelector("button[data-button=\"ok\"] i").click();
+
+            expect(foundryClick).not.toHaveBeenCalled();
+        });
+
+        test("une fois X choisi, le clic sur « Jouer » poursuit sa route", () => {
+            pill(root, 2).click();
+
+            root.querySelector("button[data-button=\"ok\"]").click();
+
+            expect(foundryClick).toHaveBeenCalledTimes(1);
+        });
+
+        test("les autres boutons du dialogue ne sont jamais arrêtés", () => {
+            root.querySelector("button[data-button=\"discard\"]").click();
+
+            expect(foundryClick).toHaveBeenCalledTimes(1);
+            expect(root.querySelector(".fq-play-xy-row").classList.contains(XyPills.NUDGE_CLASS)).toBe(false);
+        });
+
+        test("seules les rangées en attente clignotent", () => {
+            root = makeRoot(["XXX", "YYY"]);
+            XyPills.bind(root, vi.fn());
+            XyPills.render(root, "XXX", {min: 0, max: 3});
+            XyPills.render(root, "YYY", {min: 0, max: 3});
+            XyPills.guardPlay(root, isPlayButton);
+            pill(root, 1, "XXX").click();
+
+            root.querySelector("button[data-button=\"ok\"]").click();
+
+            const [xRow, yRow] = root.querySelectorAll(".fq-play-xy-row");
+            expect(xRow.classList.contains(XyPills.NUDGE_CLASS)).toBe(false);
+            expect(yRow.classList.contains(XyPills.NUDGE_CLASS)).toBe(true);
+        });
+    });
+});

@@ -139,6 +139,8 @@
   "FQCARDENGINE.DialogPlayFormError": "Form Error",
   "FQCARDENGINE.DialogPlayFormErrorXXX": "No value for X",
   "FQCARDENGINE.DialogPlayFormErrorYYY": "No value for Y",
+  "FQCARDENGINE.DialogPlayXYNoValue": "No possible value",
+  "FQCARDENGINE.DialogPlayXYUnaffordable": "Not enough resources for this value",
   "FQCARDENGINE.DialogPlayFormErrorMinionLocation": "Select right number of FREE minion location for this spell",
   "FQCARDENGINE.DialogPlayFormErrorMinionZoneOccupied": "Every square of the zone must be free to summon there",
   "FQCARDENGINE.DialogPlayFormErrorMinionCap": "You cannot have more than {max} {minionType} in play (already {current})",

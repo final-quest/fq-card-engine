@@ -184,18 +184,21 @@
                 <input type="hidden" name="nameContent" value="{{selectedChoiceName}}"/>
             {{/if}}
 
-            {{!-- Variables X / Y --}}
+            {{!-- Variables X / Y : une pastille par valeur possible, dessinées au rendu
+                 pour le choix sélectionné (xy-pills.js). Rien n'est choisi à l'ouverture. --}}
             {{#if hasVariables}}
-                <div class="fq-play-field fq-play-field--row">
+                <div class="fq-play-field fq-play-xy">
                     {{#if hasXVariable}}
-                        <label class="fq-play-label">X =
-                            <input class="fq-play-input" required type="number" name="XXX"/>
-                        </label>
+                        <div class="fq-play-xy-row" data-variable="XXX">
+                            <span class="fq-play-label">X = <span class="fq-play-xy-current">?</span></span>
+                            <div class="fq-play-xy-pills" role="radiogroup" aria-label="X"></div>
+                        </div>
                     {{/if}}
                     {{#if hasYVariable}}
-                        <label class="fq-play-label">Y =
-                            <input class="fq-play-input" required type="number" name="YYY"/>
-                        </label>
+                        <div class="fq-play-xy-row" data-variable="YYY">
+                            <span class="fq-play-label">Y = <span class="fq-play-xy-current">?</span></span>
+                            <div class="fq-play-xy-pills" role="radiogroup" aria-label="Y"></div>
+                        </div>
                     {{/if}}
                 </div>
             {{/if}}

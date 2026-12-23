@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, test, vi} from "vitest";
-import {makeCard, makeChoice} from "../factories.js";
+import {makeCard, makeChoice, makeXyRowsHtml} from "../factories.js";
 import {HAND_TYPE, PILE_TYPE} from "../../src/domain/trading/trading-cards.js";
 
 // Le personnage porteur de la main : le dialogue prélève sur l'ACTEUR qu'elle
@@ -42,8 +42,8 @@ globalThis.CONST.DOCUMENT_OWNERSHIP_LEVELS = {NONE: 0, LIMITED: 1, OBSERVER: 2, 
 
 /**
  * Construit un choix de carte jouable, avec un champ `damage` portant une
- * variable `XXX` (pilote le vrai listener `change` de `input[name="XXX"]`,
- * jamais une ré-implémentation du re-rendu).
+ * variable `XXX` (pilote le vrai clic sur une pastille de X, jamais une
+ * ré-implémentation du re-rendu).
  *
  * @param {object} [overrides] Surcharge de premier niveau (merge superficiel).
  * @returns {object} Un choix de carte jouable, avec `damage: "XXXd6"` par défaut.
@@ -113,23 +113,34 @@ function makeHand(cards, overrides = {}) {
 /**
  * Construit une racine jsdom minimale reproduisant le fragment de dialog
  * consommé par `refreshDescription` : le formulaire (`form.cards-dialog`,
- * avec les champs `XXX`/`YYY` demandés) et le conteneur de description
- * (`.fq-card-description-box` / `.fq-card-description`), avec un texte
- * initial sentinelle pour prouver qu'un re-rendu a bien eu lieu.
+ * avec les rangées de pastilles `XXX`/`YYY` demandées) et le conteneur de
+ * description (`.fq-card-description-box` / `.fq-card-description`), avec un
+ * texte initial sentinelle pour prouver qu'un re-rendu a bien eu lieu.
  *
  * @param {{withX?: boolean, withY?: boolean, withDescription?: boolean}} [opts] Les éléments à inclure.
  * @returns {HTMLElement} La racine du fragment.
  */
 function makeDialogRoot({withX = true, withY = false, withDescription = true} = {}) {
     const root = document.createElement("div");
-    const xField = withX ? "<input type=\"number\" name=\"XXX\">" : "";
-    const yField = withY ? "<input type=\"number\" name=\"YYY\">" : "";
+    const rows = makeXyRowsHtml([withX && "XXX", withY && "YYY"].filter(Boolean));
     const description = withDescription
         ? "<div class=\"fq-card-description-box\" style=\"font-size: 40px\">"
         + "<span class=\"fq-card-description\">SENTINEL-INITIAL</span></div>"
         : "";
-    root.innerHTML = `<form class="cards-dialog">${xField}${yField}</form>${description}`;
+    root.innerHTML = `<form class="cards-dialog">${rows}</form>${description}`;
     return root;
+}
+
+/**
+ * Clique la pastille d'une valeur, dessinée par le dialogue au rendu.
+ *
+ * @param {HTMLElement} root     La racine du dialogue rendu.
+ * @param {string}      variable La variable : `XXX` ou `YYY`.
+ * @param {number}      value    La valeur à choisir.
+ * @returns {void}
+ */
+function choose(root, variable, value) {
+    root.querySelector(`.fq-play-xy-row[data-variable="${variable}"] .fq-play-xy-pill[data-value="${value}"]`).click();
 }
 
 /**
@@ -142,7 +153,7 @@ function lastRenderDialogCallback() {
     return calls[calls.length - 1][1];
 }
 
-describe("card-actions.js — refreshDescription (re-rendu vivant de la description au changement de X/Y, AFF-09)", () => {
+describe("card-actions.js — refreshDescription (re-rendu vivant de la description au choix de X/Y, AFF-09)", () => {
     let card;
     let pile;
     let currentCards;
@@ -191,7 +202,8 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
         };
         // FormDataExtended réel (pas un mock à valeur constante, contrairement à
         // play-dialog.test.js) : lit les VRAIES valeurs du formulaire DOM via
-        // l'API FormData de jsdom, pour piloter le vrai listener `change`.
+        // l'API FormData de jsdom. X et Y n'y figurent pas : le dialogue les
+        // lit sur les pastilles.
         globalThis.foundry.applications.ux = {
             FormDataExtended: vi.fn().mockImplementation(function (form) {
                 this.object = Object.fromEntries(new FormData(form).entries());
@@ -199,16 +211,14 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
         };
     });
 
-    test("Test 1 : au change du champ XXX, .fq-card-description est remplacé par la description recalculée avec la valeur saisie", async () => {
+    test("Test 1 : au choix d'une pastille de X, .fq-card-description est remplacé par la description recalculée avec la valeur choisie", async () => {
         await window.FqCardEngineModule.playDialog(currentCards, card);
         const cb = lastRenderDialogCallback();
         const root = makeDialogRoot({withX: true});
 
         cb({element: root, close: vi.fn().mockResolvedValue(null)}, null);
 
-        const input = root.querySelector("input[name=\"XXX\"]");
-        input.value = "3";
-        input.dispatchEvent(new Event("change", {bubbles: true}));
+        choose(root, "XXX", 3);
 
         const span = root.querySelector(".fq-card-description");
         expect(span.innerHTML).toContain("3d6");
@@ -216,7 +226,7 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
         expect(span.innerHTML).not.toContain("SENTINEL-INITIAL");
     });
 
-    test("Test 2 : au change du champ YYY, le même re-rendu a lieu", async () => {
+    test("Test 2 : au choix d'une pastille de Y, le même re-rendu a lieu", async () => {
         const cardWithY = makePlayableCard({
             id: "card-y", _id: "card-y", sort: 1,
             system: {
@@ -235,9 +245,7 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
 
         cb({element: root, close: vi.fn().mockResolvedValue(null)}, null);
 
-        const input = root.querySelector("input[name=\"YYY\"]");
-        input.value = "2";
-        input.dispatchEvent(new Event("change", {bubbles: true}));
+        choose(root, "YYY", 2);
 
         const span = root.querySelector(".fq-card-description");
         expect(span.innerHTML).toContain("2d4");
@@ -251,9 +259,7 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
 
         cb({element: root, close: vi.fn().mockResolvedValue(null)}, null);
 
-        const input = root.querySelector("input[name=\"XXX\"]");
-        input.value = "3";
-        input.dispatchEvent(new Event("change", {bubbles: true}));
+        choose(root, "XXX", 3);
 
         const DisplayCard = (await import("../../src/domain/interface/card-svg/display-card.js")).default;
         const box = root.querySelector(".fq-card-description-box");
@@ -262,21 +268,18 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
         expect(box.style.fontSize).toBe(`${expectedSize}px`);
     });
 
-    test("Test 4 : un champ vidé revient à l'affichage symbolique", async () => {
+    test("Test 4 : changer de pastille re-rend la description avec la nouvelle valeur", async () => {
         await window.FqCardEngineModule.playDialog(currentCards, card);
         const cb = lastRenderDialogCallback();
         const root = makeDialogRoot({withX: true});
 
         cb({element: root, close: vi.fn().mockResolvedValue(null)}, null);
 
-        const input = root.querySelector("input[name=\"XXX\"]");
-        input.value = "3";
-        input.dispatchEvent(new Event("change", {bubbles: true}));
+        choose(root, "XXX", 3);
         expect(root.querySelector(".fq-card-description").innerHTML).toContain("3d6");
 
-        input.value = "";
-        input.dispatchEvent(new Event("change", {bubbles: true}));
-        expect(root.querySelector(".fq-card-description").innerHTML).toContain("Xd6");
+        choose(root, "XXX", 5);
+        expect(root.querySelector(".fq-card-description").innerHTML).toContain("5d6");
         expect(root.querySelector(".fq-card-description").innerHTML).not.toContain("3d6");
     });
 
@@ -294,15 +297,13 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
 
         cb({element: root, close: vi.fn().mockResolvedValue(null)}, null);
 
-        const input = root.querySelector("input[name=\"XXX\"]");
-        input.value = "3";
-        input.dispatchEvent(new Event("change", {bubbles: true}));
+        choose(root, "XXX", 3);
 
         expect(root.querySelector(".fq-play-targets-content").textContent).toBe("PANEL-SENTINEL");
         expect(root.children.length).toBe(rootChildCountBefore);
     });
 
-    test("Test 6 : une carte sans variable (aucun champ XXX/YYY) ne provoque aucun re-rendu et aucune erreur", async () => {
+    test("Test 6 : une carte sans variable (aucune rangée XXX/YYY) ne provoque aucun re-rendu et aucune erreur", async () => {
         const cardNoVariable = makePlayableCard({
             id: "card-novar", _id: "card-novar", sort: 1,
             system: {
@@ -323,31 +324,27 @@ describe("card-actions.js — refreshDescription (re-rendu vivant de la descript
         expect(root.querySelector(".fq-card-description").innerHTML).toContain("SENTINEL-INITIAL");
     });
 
-    test("un fragment sans .fq-card-description ne provoque aucune exception au change (garde défensive, comme renderPanel)", async () => {
+    test("un fragment sans .fq-card-description ne provoque aucune exception au choix d'une pastille (garde défensive, comme renderPanel)", async () => {
         await window.FqCardEngineModule.playDialog(currentCards, card);
         const cb = lastRenderDialogCallback();
         const root = makeDialogRoot({withX: true, withDescription: false});
 
         expect(() => cb({element: root, close: vi.fn().mockResolvedValue(null)}, null)).not.toThrow();
 
-        const input = root.querySelector("input[name=\"XXX\"]");
-        expect(() => {
-            input.value = "3";
-            input.dispatchEvent(new Event("change", {bubbles: true}));
-        }).not.toThrow();
+        expect(() => choose(root, "XXX", 3)).not.toThrow();
     });
 
-    test("aucun second écouteur change n'est ajouté sur input[name=\"XXX\"] (le listener existant est réutilisé)", async () => {
+    test("recliquer la pastille déjà choisie ne re-rend rien", async () => {
         await window.FqCardEngineModule.playDialog(currentCards, card);
         const cb = lastRenderDialogCallback();
         const root = makeDialogRoot({withX: true});
-
-        const addSpy = vi.spyOn(HTMLElement.prototype, "addEventListener");
         cb({element: root, close: vi.fn().mockResolvedValue(null)}, null);
-        const input = root.querySelector("input[name=\"XXX\"]");
-        const changeListenersOnInput = addSpy.mock.calls
-            .filter((call, i) => addSpy.mock.instances[i] === input && call[0] === "change");
-        expect(changeListenersOnInput).toHaveLength(1);
-        addSpy.mockRestore();
+        choose(root, "XXX", 3);
+        const span = root.querySelector(".fq-card-description");
+        span.innerHTML = "SENTINEL-AGAIN";
+
+        choose(root, "XXX", 3);
+
+        expect(span.innerHTML).toBe("SENTINEL-AGAIN");
     });
 });

@@ -17,6 +17,8 @@ import ReactiveTargets from "../../engine/reaction/reactive-targets.js";
 import DiscardForAction from "../../engine/discard-for-action.js";
 import CardDestruction from "./card-destruction.js";
 import ChoiceButtons from "./choice-buttons.js";
+import XyPills from "./xy-pills.js";
+import DiscardCost from "../../engine/shared/discard-cost.js";
 import {PILE_TYPE, stackActor} from "../../trading/card-stacks.js";
 import ActorContext from "../../actor-context.js";
 
@@ -40,6 +42,19 @@ const CARD_SVG_TEMPLATE = "modules/fq-card-engine/src/templates/partials/card-sv
 // Icône du bouton principal : l'éclair joue la carte, le sablier l'arme.
 const PLAY_ICON = "<i class=\"fas fa-bolt\"></i>";
 const PREPARE_ICON = "<i class=\"fas fa-hourglass-start\"></i>";
+
+// Classe du bouton principal tant qu'une variable X/Y attend sa valeur : il est
+// inactif, et son infobulle dit laquelle choisir (le message du refus au jeu).
+const WAITING_CLASS = "fq-play-btn--waiting";
+const XY_MISSING_KEY = {
+    XXX: "FQCARDENGINE.DialogPlayFormErrorXXX",
+    YYY: "FQCARDENGINE.DialogPlayFormErrorYYY"
+};
+
+// Coûts dont dépend le grisé d'une pastille X/Y. Tiré aux dés, un coût ne se
+// juge pas d'avance : son verdict changerait d'un affichage à l'autre.
+const XY_COST_FIELDS = ["hp", "action", "mana", "zeal", "drop"];
+const hasRandomCost = choice => XY_COST_FIELDS.some(field => /\d*d\d+/i.test(String(choice?.[field] ?? "")));
 
 // Dialogue « Jouer la carte » actuellement ouvert. Une seule instance doit
 // exister à la fois : le mode ciblage (hook `targetToken`, barre flottante,
@@ -130,6 +145,10 @@ export default {
      * Une carte à plusieurs choix montre un bouton par choix à la place du bouton
      * « Jouer » : un premier clic sélectionne le choix et redessine la carte pour
      * lui, un clic sur le choix sélectionné la joue (voir {@link ChoiceButtons}).
+     *
+     * Les variables X et Y se choisissent sur des pastilles, une par valeur entre
+     * les bornes du choix sélectionné ; le bouton qui joue la carte reste inactif
+     * tant qu'une variable attend sa valeur (voir {@link XyPills}).
      *
      * @param {Cards} currentCards - La main courante contenant la carte.
      * @param {Card}  card         - La carte à jouer.
@@ -471,7 +490,7 @@ export default {
             };
 
             // Ciblages automatiques « Adjacent » et « Combat » : acquisition sans
-            // interaction — au rendu initial, au changement de choix et à la saisie
+            // interaction — au rendu initial, au changement de choix et au choix
             // de X/Y (certaines portées dépendent de XXX). Le garde-fou ré-acquiert
             // au moment du jeu, l'aperçu du panneau n'est donc jamais bloquant.
             const acquireIfAutomatic = () => {
@@ -485,12 +504,46 @@ export default {
                 }
                 renderPanel();
             };
+
+            // ── Variables X / Y : une pastille par valeur possible ──
+            // Les bornes sont celles du CHOIX SÉLECTIONNÉ, lues sur le choix
+            // d'origine de la carte (la copie de travail peut porter les bornes
+            // déjà résolues d'un jeu refusé). Une pastille est grisée quand le
+            // personnage ne peut pas payer la carte à cette valeur — le verdict
+            // silencieux que le moteur rend déjà pour une carte préparée
+            // (`PreparedCard.canPlayNow`), l'autre variable valant ce qui est
+            // choisi, ou sa borne basse. Rien n'est grisé en mode « Préparer » :
+            // les ressources seront jugées au déclenchement.
+            const xyTexts = {
+                unaffordableTitle: game.i18n.localize("FQCARDENGINE.DialogPlayXYUnaffordable"),
+                emptyText: game.i18n.localize("FQCARDENGINE.DialogPlayXYNoValue")
+            };
+            const renderXY = () => {
+                if (!hasVariables) return;
+                const {cardContent} = this.getCardContent(root, cardContents, discards);
+                const choice = initCardContents[cardContents.indexOf(cardContent)];
+                ActorContext.runAsSync(character, () => {
+                    const bounds = CardEffect.chosenXYBounds(choice);
+                    const judged = !isPrepareMode(cardContent) && !hasRandomCost(choice);
+                    const isUnaffordable = (variable, value) => {
+                        if (!judged) return false;
+                        const chosen = XyPills.read(root);
+                        const resolved = CardEffect.resolveForSilentCheck(choice, {
+                            hasVariables,
+                            xValue: variable === "XXX" ? value : chosen.XXX ?? bounds.x.min,
+                            yValue: variable === "YYY" ? value : chosen.YYY ?? bounds.y.min
+                        });
+                        return !ResourceHandler.checkResources(resolved, Constants.actorCurrent, {silent: true})
+                            || !DiscardCost.verify(resolved, card, {silent: true});
+                    };
+                    [["XXX", bounds.x], ["YYY", bounds.y]].forEach(([variable, range]) => XyPills.render(
+                        root, variable, range, {...xyTexts, isUnaffordable: value => isUnaffordable(variable, value)}
+                    ));
+                });
+            };
+            renderXY();
+
             acquireIfAutomatic();
-            root.querySelectorAll("input[name=\"XXX\"], input[name=\"YYY\"]")
-                .forEach(el => el.addEventListener("change", () => {
-                    acquireIfAutomatic();
-                    refreshDescription();
-                }));
 
             // Boutons « 🎯 Cibler » / « ⭕ Poser la zone » : listeners DÉLÉGUÉS sur
             // `root` (survivent au re-rendu du panneau).
@@ -524,15 +577,31 @@ export default {
             // « Jouer » sinon. Carte à plusieurs choix : chaque bouton dit ce que SON
             // choix fera, et seul le bouton entouré porte l'infobulle de l'action —
             // lui seul la déclenche, un clic sur un autre ne faisant que le sélectionner.
+            //
+            // Tant qu'une variable X/Y attend sa valeur, le bouton qui jouerait la
+            // carte est inactif (voir `XyPills.guardPlay`) : il le montre, et son
+            // infobulle dit quelle valeur choisir.
             const refreshMainButton = () => {
                 const {cardContent} = this.getCardContent(root, cardContents, discards);
                 refreshPreparedTargets(cardContent);
+                const [missing] = XyPills.missing(root);
+                const waitingTitle = missing ? game.i18n.localize(XY_MISSING_KEY[missing]) : null;
+                const setWaiting = (button, waiting) => {
+                    button.classList.toggle(WAITING_CLASS, waiting);
+                    if (waiting) {
+                        button.setAttribute("aria-disabled", "true");
+                    } else {
+                        button.removeAttribute("aria-disabled");
+                    }
+                };
                 if (severalChoices) {
                     ChoiceButtons.entries(root, cardContents).forEach(({cardContent: choice, button}) => {
                         const {icon, label} = mainButton(choice);
+                        const selected = choice === cardContent;
                         button.innerHTML = `${icon} ${label}`;
-                        if (choice === cardContent) {
-                            button.title = mainAction(choice);
+                        setWaiting(button, selected && !!waitingTitle);
+                        if (selected) {
+                            button.title = waitingTitle ?? mainAction(choice);
                         } else {
                             button.removeAttribute("title");
                         }
@@ -543,19 +612,44 @@ export default {
                 if (!okBtn) return;
                 const {icon, label} = mainButton(cardContent);
                 okBtn.innerHTML = `${icon} ${label}`;
+                setWaiting(okBtn, !!waitingTitle);
+                if (waitingTitle) {
+                    okBtn.title = waitingTitle;
+                } else {
+                    okBtn.removeAttribute("title");
+                }
             };
+
+            // Choisir une valeur de X/Y redessine ce qui en dépend : le grisé de
+            // l'autre variable, les cibles automatiques (certaines portées
+            // dépendent de XXX), le texte de la carte et le bouton principal.
+            XyPills.bind(root, () => {
+                renderXY();
+                acquireIfAutomatic();
+                refreshDescription();
+                refreshMainButton();
+            });
+            // Branché AVANT les boutons de choix : le bouton entouré est jugé tel
+            // qu'il était avant le clic.
+            if (hasVariables) {
+                XyPills.guardPlay(root, button => button.dataset.button === "ok"
+                    || button.classList.contains(ChoiceButtons.SELECTED_CLASS));
+            }
 
             // Changer de choix invalide la zone posée (l'autre choix peut avoir une
             // toute autre forme/taille de zone, voire ne pas être une zone), et tout
             // ce que le dialogue affiche se redessine pour le choix sélectionné.
             ChoiceButtons.bind(root, cardContents, () => {
                 ZoneTargeting.clearPlacement();
+                // Les bornes de X/Y sont celles du nouveau choix : une valeur déjà
+                // choisie n'est gardée que si elle y tient encore.
+                renderXY();
                 acquireIfAutomatic();
                 renderPanel();
                 refreshCardFace();
                 refreshMainButton();
             });
-            if (severalChoices) refreshMainButton();
+            if (severalChoices || hasVariables) refreshMainButton();
             // Nettoyage obligatoire à la fermeture de CETTE dialog : retirer le hook
             // targetToken (pas de fuite), enlever la barre et revenir à l'outil « select »
             // si on ferme en plein ciblage.
@@ -813,7 +907,8 @@ export default {
 
     /**
      * Extrait du formulaire du dialogue de jeu les données saisies : la pile de
-     * défausse cible, les valeurs du formulaire, et le contenu (choix) sélectionné.
+     * défausse cible, les valeurs du formulaire — complétées des variables X/Y
+     * choisies sur leurs pastilles —, et le contenu (choix) sélectionné.
      *
      * @param {HTMLElement} html         - La racine du dialogue contenant le formulaire.
      * @param {object[]}    cardContents - Les contenus (choix) possibles de la carte.
@@ -828,6 +923,9 @@ export default {
         if (!fd) {
             fd = fde.toObject();
         }
+        // X et Y ne sont pas des champs du formulaire : ils se choisissent sur des
+        // pastilles, et valent `null` tant que rien n'est choisi.
+        Object.assign(fd, XyPills.read(html));
         let to = discards[0];
         if (discards.length > 1) {
             to = game.cards.get(fd.to);
