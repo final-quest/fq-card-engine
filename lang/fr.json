@@ -1237,7 +1237,7 @@
   "FQCARDTITLE.Hook": "Crochet",
   "FQCARDDESCRIPTION.Hook": "Inflige {0_damage} points de dégâts et vous rapporte 1d2 points de zèle.\nVous pouvez rejouer une fois cette carte si vous avez déjà dépensé 4 points d’action ce tour-ci.",
   "FQCARDTITLE.DawnPalm": "Paume de l’Aube",
-  "FQCARDDESCRIPTION.DawnPalm": "Dépensez X points d’action et rendez X points de vie à une cible au contact.\nAucun plafond.",
+  "FQCARDDESCRIPTION.DawnPalm": "Dépensez X points d’action et rendez X points de vie à une cible au contact.",
   "FQCARDTITLE.SecretRemedies": "Remèdes Secrets",
-  "FQCARDDESCRIPTION.SecretRemedies": "Réactif : défaussez-vous de X cartes et rendez {0_heal} points de vie à une cible située à 6 cases ou moins, vous compris.\nAucun plafond : toute la main peut y passer."
+  "FQCARDDESCRIPTION.SecretRemedies": "Réactif : défaussez-vous de X cartes et rendez {0_heal} points de vie à une cible située à 6 cases ou moins, vous compris."
 }

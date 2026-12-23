@@ -1237,7 +1237,7 @@
   "FQCARDTITLE.Hook": "Hook",
   "FQCARDDESCRIPTION.Hook": "Deals {0_damage} damage and grants you 1d2 zeal points.\nYou may play this card again if you have already spent 4 action points this turn.",
   "FQCARDTITLE.DawnPalm": "Dawn Palm",
-  "FQCARDDESCRIPTION.DawnPalm": "Spend X action points and restore X hit points to a target in contact.\nNo cap.",
+  "FQCARDDESCRIPTION.DawnPalm": "Spend X action points and restore X hit points to a target in contact.",
   "FQCARDTITLE.SecretRemedies": "Secret Remedies",
-  "FQCARDDESCRIPTION.SecretRemedies": "Reactive: discard X cards and restore {0_heal} hit points to a target within 6 squares, yourself included.\nNo cap: your whole hand can go into it."
+  "FQCARDDESCRIPTION.SecretRemedies": "Reactive: discard X cards and restore {0_heal} hit points to a target within 6 squares, yourself included."
 }
