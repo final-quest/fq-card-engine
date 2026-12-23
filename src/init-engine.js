@@ -217,6 +217,22 @@ window.FqCardEngineModule = {
     },
 
     /**
+     * La composition du deck de combat d'un personnage DONNÉ : ses cartes
+     * regroupées par nom, leur nombre d'exemplaires et le nom de leurs choix.
+     * L'entrée des modules qui mesurent ce que devient une carte selon qu'elle
+     * est dans un deck ou non (FQ Arcades), sans avoir à lire les jeux de cartes
+     * du moteur (délégué à `TradingCards.deckComposition`).
+     *
+     * @param {string} actorId - L'id du personnage.
+     *
+     * @returns {Array<{name: string, count: number, choices: Array<?string>}>}
+     *          Une entrée par carte distincte, vide sans deck.
+     */
+    deckCardsForActor(actorId) {
+        return TradingCards.deckComposition(actorId);
+    },
+
+    /**
      * Met à jour les jeux de cartes d'un personnage (délégué à
      * `TradingCards.updateDeckForActor`).
      *

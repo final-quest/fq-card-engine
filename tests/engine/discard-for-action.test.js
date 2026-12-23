@@ -1,6 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import DiscardForAction, {DISCARD_FOR_ACTION_SETTING} from "../../src/domain/engine/discard-for-action.js";
 import CardFqSystem from "../../src/domain/system/cards/card-fq-system.mjs";
+import DiscardJournal from "../../src/domain/engine/shared/discard-journal.js";
 
 // CONST.DOCUMENT_OWNERSHIP_LEVELS n'est pas fourni par tests/setup.js (zone 1,
 // chargée une seule fois) : le verdict de sacrifice lit les droits sur la main.
@@ -64,6 +65,8 @@ describe("DiscardForAction", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         globalThis.FqCardEngineModule = {...globalThis.FqCardEngineModule, moduleName: MODULE};
+        // Le journal des défausses passe par le MJ : son envoi est observé, pas joué.
+        vi.spyOn(DiscardJournal, "report").mockResolvedValue();
     });
 
     describe("isEnabled", () => {
@@ -129,6 +132,23 @@ describe("DiscardForAction", () => {
             expect(hand.pass).toHaveBeenCalledWith(pile, [card.id], expect.anything());
             expect(actor.update).toHaveBeenCalledWith({"system.fq.action.value": 1});
             expect(ChatMessage.create).toHaveBeenCalled();
+        });
+
+        it("consigne la carte sacrifiée au journal des défausses", async () => {
+            const {hand, card} = mountWorld();
+
+            await DiscardForAction.discard(hand, card);
+
+            expect(DiscardJournal.report).toHaveBeenCalledWith(ACTOR_ID, [card], "action");
+        });
+
+        it("ne consigne rien quand la carte est restée en main", async () => {
+            const {hand, card} = mountWorld();
+            hand.pass = vi.fn(async () => []);
+
+            await DiscardForAction.discard(hand, card);
+
+            expect(DiscardJournal.report).not.toHaveBeenCalled();
         });
 
         it("ajoute le point d'action aux points déjà en réserve", async () => {

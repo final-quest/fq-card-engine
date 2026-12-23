@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 
-// Les 20 handlers enregistrés côté MJ par socket-lib.js au hook "socketlib.ready".
+// Les 21 handlers enregistrés côté MJ par socket-lib.js au hook "socketlib.ready".
 // Cette liste sert aussi de verrou pour T-04-03 (surface exposée sans auth) :
 // tout ajout/retrait de handler doit être reflété ici consciemment.
 const HANDLER_NAMES = [
@@ -11,6 +11,8 @@ const HANDLER_NAMES = [
     "drawCard",
     "applyActorHpModification",
     "logCardPlayed",
+    // Journal des défausses du combat : n'écrit que `flags.fq.discards`.
+    "logCardsDiscarded",
     "createActorFromData",
     "createTempFold",
     "getRandomFileFromFolder",
@@ -47,7 +49,7 @@ describe("socket-lib", () => {
         globalThis.FqCardEngineModule = undefined;
     });
 
-    it("enregistre les 20 handlers socket au hook socketlib.ready", () => {
+    it("enregistre les 21 handlers socket au hook socketlib.ready", () => {
         const registeredSocket = {register: vi.fn()};
         globalThis.socketlib = {registerModule: vi.fn(() => registeredSocket)};
         globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};

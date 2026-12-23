@@ -27,6 +27,7 @@ import CombatTurn from "../combat-turn.js";
 import TargetingPredicates from "./targeting-predicates.js";
 import StatusEffects from "../../system/effects/status-effects.js";
 import ObjectUtils from "../../../core/utils/object.utils.js";
+import PlaySource from "./play-source.js";
 
 /**
  * Résolution et application des effets d'une carte : variables et bonus (X/Y,
@@ -51,6 +52,31 @@ export default class CardEffect {
      * @returns {Promise<void>}
      */
     static async applyCardEffect(cardContent, card, fd, to) {
+        // L'estampille de CE jeu : elle accompagne chaque écriture de points de
+        // vie de la carte, et reste sur les effets et les sbires qu'elle crée,
+        // pour qu'un module de mesure sache à quelle carte les rendre
+        // (cf. `PlaySource`). Refermée quoi qu'il arrive : une carte qui échoue
+        // ne doit pas prêter son nom à la suivante.
+        const play = cardContent ? PlaySource.open(Constants.actorCurrent, card, cardContent) : null;
+        try {
+            await CardEffect.#resolveCardEffect(cardContent, card, fd, to, play);
+        } finally {
+            PlaySource.close(play);
+        }
+    }
+
+    /**
+     * Le corps de {@link CardEffect.applyCardEffect}, une fois le jeu estampillé.
+     *
+     * @param {object}  cardContent - Le contenu (choix) de la carte jouée.
+     * @param {Card}    card        - La carte jouée.
+     * @param {object}  fd          - Les données du formulaire du dialogue.
+     * @param {Cards}   to          - La pile de défausse cible.
+     * @param {?object} play        - L'estampille du jeu (cf. `PlaySource.open`).
+     *
+     * @returns {Promise<void>}
+     */
+    static async #resolveCardEffect(cardContent, card, fd, to, play) {
         let resultArray = [];
         // Rapport local de ce jet de carte : créé à la volée et passé aux méthodes de
         // jet, il recueille le détail de chaque dé, les verdicts et les valeurs
@@ -207,7 +233,7 @@ export default class CardEffect {
             // bouclier vient d'y relever le plafond du lanceur (`hp.tempmax`), et
             // c'est ce plafond relevé qui laisse le gain s'inscrire au-dessus du
             // maximum nu — la réserve que le bouclier aura ensuite à absorber.
-            ResourceHandler.applyHpModification(cardContent, Constants.actorCurrent);
+            ResourceHandler.applyHpModification(cardContent, Constants.actorCurrent, play);
 
             // Orientation vers la cible, avant les FX : le lanceur regarde ce qu'il vise.
             Facing.faceTarget(Constants.myToken, frozenTargets?.[0]);
@@ -216,7 +242,7 @@ export default class CardEffect {
                 effectType, frozenTargets);
 
             for (const res of resultArray) {
-                await socket.executeAsGM("applyActorHpModification", res.targetTokenId, res.value, res.type);
+                await socket.executeAsGM("applyActorHpModification", res.targetTokenId, res.value, res.type, play);
             }
 
             ResultChatLog.publish(Constants.actorCurrent, report);
@@ -761,12 +787,17 @@ export default class CardEffect {
             // est jouée. Un effet vit sur sa cible et agit à son tour à elle ;
             // sans cette estampille, rien ne relie plus ses dégâts ou ses soins
             // par tour à leur lanceur (cf. `TickSources`).
+            // `source` dit PAR QUELLE CARTE : celle qui se résout à cet instant
+            // (cf. `PlaySource`). Ses dégâts par tour lui reviendront, tour après
+            // tour, bien après que le jeu de la carte s'est refermé.
             const casterId = Constants.myId;
+            const source = PlaySource.currentSource();
             effect.flags = {
                 ...effect.flags,
                 [moduleName]: {
                     ...effect.flags?.[moduleName],
                     ...(casterId ? {casterId} : {}),
+                    ...(source ? {source} : {}),
                     expireOnDamage: !!effect.expireOnDamage,
                     ...(effect.expireOnAttack ? {expireOnAttack: effect.expireOnAttack} : {}),
                     ...(effect.expireOnSave ? {expireOnSave: true} : {}),

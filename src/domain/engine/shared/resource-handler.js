@@ -3,6 +3,7 @@ import LineOfSight from "./line-of-sight.js";
 import Constants from "../../constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {createWarning} from "../../../core/utils/chat.utils.js";
+import PlaySource from "./play-source.js";
 
 
 /**
@@ -166,10 +167,11 @@ export default class ResourceHandler {
      * @param {object} pool      - Le descripteur de réserve (field, path, current, max).
      * @param {object} resources - Les ressources à appliquer.
      * @param {object} actor     - L'acteur sur lequel appliquer la modification.
+     * @param {?object} [play]   - L'estampille du jeu de carte qui cause l'écriture (points de vie seulement).
      *
      * @returns {void}
      */
-    static #applyPool({field, path, current, max}, resources, actor) {
+    static #applyPool({field, path, current, max}, resources, actor, play = null) {
         if (!resources?.[field]) {
             return;
         }
@@ -180,7 +182,7 @@ export default class ResourceHandler {
         const total = current(actor) + amount;
         // Seule l'action n'a pas de plafond : elle peut monter au-dessus de son max.
         const cap = max?.(actor);
-        actor.update({[path]: total > cap ? cap : total});
+        PlaySource.update(actor, {[path]: total > cap ? cap : total}, play);
     }
 
     /**
@@ -192,17 +194,21 @@ export default class ResourceHandler {
      * (`hp.tempmax`) ; appliqué avant lui, le gain était écrêté au maximum nu
      * et le bouclier naissait vide — donc sans un seul point à absorber.
      *
-     * @param {object} resources      - Les ressources du choix (seul `hp` est lu).
-     * @param {number} [resources.hp] - Le coût (négatif) ou le gain (positif) en points de vie.
-     * @param {object} actor          - L'acteur sur lequel appliquer la modification.
+     * L'écriture porte l'estampille de la carte qui la cause, quand il y en a
+     * une (cf. {@link PlaySource}).
+     *
+     * @param {object}  resources      - Les ressources du choix (seul `hp` est lu).
+     * @param {number}  [resources.hp] - Le coût (négatif) ou le gain (positif) en points de vie.
+     * @param {object}  actor          - L'acteur sur lequel appliquer la modification.
+     * @param {?object} [play]         - L'estampille du jeu de carte, null hors carte.
      *
      * @returns {void}
      */
-    static applyHpModification(resources, actor) {
+    static applyHpModification(resources, actor, play = null) {
         if (!actor) {
             return;
         }
-        ResourceHandler.#applyPool(ResourceHandler.#HP_POOL, resources, actor);
+        ResourceHandler.#applyPool(ResourceHandler.#HP_POOL, resources, actor, play);
     }
 
     /**

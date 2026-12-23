@@ -207,6 +207,27 @@ describe("Damage", () => {
             game.canvas.tokens = {get: vi.fn(() => ({actor: targetActor}))};
         }
 
+        it("porte l'estampille de la carte sur CHAQUE écriture de points de vie", () => {
+            setupTargetActor({temp: 4, value: 20, max: 20, tempmax: 0}, {size: 0, filter: () => []});
+            const play = {id: "play1", actorId: "hero1", cardName: "FQCARDTITLE.fireball", choiceName: null};
+            const options = {"fq-card-engine": {play}};
+
+            Damage.applyActorHpModification("token1", 10, "damageFQ", play);
+
+            expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.temp": 0}, options);
+            expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 14}, options);
+        });
+
+        it("porte l'estampille de la carte sur un soin", () => {
+            setupTargetActor({temp: 0, value: 10, max: 20, tempmax: 0}, {size: 0, filter: () => []});
+            const play = {id: "play1", actorId: "hero1", cardName: "FQCARDTITLE.remedy", choiceName: null};
+
+            Damage.applyActorHpModification("token1", 4, "healFQ", play);
+
+            expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 14},
+                {"fq-card-engine": {play}});
+        });
+
         it("damageFQ: quand hp.temp absorbe entièrement le coup, seuls les PV temporaires sont réduits (pas de double comptage)", () => {
             setupTargetActor({temp: 10, value: 20, max: 20, tempmax: 0}, {size: 0, filter: () => []});
 

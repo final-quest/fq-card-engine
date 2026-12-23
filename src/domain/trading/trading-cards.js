@@ -647,6 +647,43 @@ export default class TradingCards {
     }
 
     /**
+     * La composition du deck de combat d'un personnage : ses cartes regroupées
+     * par nom, avec le nombre d'exemplaires et le nom de chacun de leurs choix.
+     *
+     * Le deck porte TOUTES ses cartes, piochées ou non (une carte en main y
+     * reste, marquée tirée) : la lecture vaut donc à n'importe quel moment du
+     * combat. Les cartes générées en cours de combat (invoquées, dupliquées,
+     * gravées…) n'en font pas partie — elles ne sont pas un choix de
+     * construction du deck.
+     *
+     * Lecture seule, sans avertissement : un personnage sans deck a une
+     * composition vide. C'est l'entrée des modules qui mesurent ce que devient
+     * une carte selon qu'elle est dans un deck ou non (FQ Arcades).
+     *
+     * @param {string} actorId - L'id du personnage.
+     *
+     * @returns {Array<{name: string, count: number, choices: Array<?string>}>}
+     *          Une entrée par carte distincte ; `choices` nomme ses choix (clé
+     *          i18n, ou null pour un choix sans nom).
+     */
+    static deckComposition(actorId) {
+        const composition = new Map();
+        for (const card of findStack(actorId, DECK_TYPE)?.cards ?? []) {
+            if (!card?.name || isGeneratedCard(card)) {
+                continue;
+            }
+            const entry = composition.get(card.name) ?? {
+                name: card.name,
+                count: 0,
+                choices: Array.from(card.system?.fq?.choices ?? [], choice => choice?.name || null)
+            };
+            entry.count += 1;
+            composition.set(card.name, entry);
+        }
+        return [...composition.values()];
+    }
+
+    /**
      * Retourne le premier jeu correspondant au type FQ et appartenant à l'ACTEUR.
      * Affiche un warning si aucun jeu n'est trouvé (sauf si `warning` est false).
      *

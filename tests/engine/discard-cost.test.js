@@ -1,6 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import DiscardCost from "../../src/domain/engine/shared/discard-cost.js";
 import CardSelection from "../../src/domain/interface/window/card-selection.js";
+import DiscardJournal from "../../src/domain/engine/shared/discard-journal.js";
 
 const MODULE = "fq-card-engine";
 
@@ -147,6 +148,20 @@ describe("DiscardCost", () => {
                     expect.objectContaining({id: "c"})],
                 2, expect.any(Object));
             expect(card.parent.pass).toHaveBeenCalledWith(pile, ["a", "b"], expect.any(Object));
+        });
+
+        it("consigne au journal des défausses les cartes qui ont payé le coût", async () => {
+            vi.spyOn(CardSelection, "openSelectionVeil")
+                .mockImplementation(async (cards, count) => cards.slice(0, count));
+            const report = vi.spyOn(DiscardJournal, "report").mockResolvedValue();
+            const card = playedCardIn([handCard("a"), handCard("b"), handCard("c")]);
+            card.parent.system = {fq: {owner: "hero7"}};
+
+            await DiscardCost.pay({drop: -2}, card, {id: "pile-1"});
+
+            expect(report).toHaveBeenCalledWith("hero7",
+                [expect.objectContaining({id: "a"}), expect.objectContaining({id: "b"})], "cost");
+            report.mockRestore();
         });
 
         it("renonce au jeu quand la sélection est annulée : rien ne quitte la main", async () => {

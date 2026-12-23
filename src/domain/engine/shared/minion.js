@@ -5,6 +5,7 @@ import Constants, {DEFAULT_MAX_ZEAL} from "../../constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {socket} from "../../../hook/integration/socketlib.hook.js";
 import PackUtils from "../../../core/utils/pack.utils.js";
+import PlaySource from "./play-source.js";
 
 /**
  * Service de gestion des sbires (minions) : création de l'acteur et de son token
@@ -215,6 +216,9 @@ export default class Minion {
      * Sans cette estampille, rien ne relie un sbire posé sur la scène à son
      * invocateur : c'est elle, et elle seule, qui rend le plafond comptable.
      *
+     * S'y ajoute la CARTE qui l'invoque (`source`, cf. `PlaySource`) quand il
+     * naît du jeu d'une carte : ce que fera le sbire pourra lui être rendu.
+     *
      * @param {object} actorData - Les données d'acteur à modifier EN PLACE.
      * @param {object} minion    - Les données du sbire déclarées par le choix.
      * @param {object} [extra]   - Les estampilles supplémentaires à fusionner
@@ -226,10 +230,12 @@ export default class Minion {
         actorData.ownership = actorData.ownership ?? {};
         actorData.ownership[game.userId] = 3;
         actorData.flags = actorData.flags ?? {};
+        const source = PlaySource.currentSource();
         actorData.flags[FqCardEngineModule.moduleName] = {
             ...(actorData.flags[FqCardEngineModule.moduleName] ?? {}),
             minionType: minion?.type ?? CardFqSystem.MINION_TYPE_NONE,
             summonerId: Constants.myId ?? null,
+            ...(source ? {source} : {}),
             ...extra
         };
     }

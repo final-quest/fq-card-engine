@@ -371,6 +371,75 @@ describe("TradingCards", () => {
 
     // ─── plancher du deck ─────────────────────────────────────────────────────
 
+    describe("TradingCards — composition du deck", () => {
+        const MODULE = "fq-card-engine";
+        let originalCards;
+        let originalModule;
+
+        /**
+         * Une carte du deck.
+         *
+         * @param {string}   name      - Son nom (clé i18n).
+         * @param {object[]} [choices] - Ses choix.
+         * @param {object}   [flags]   - Ses flags de module.
+         *
+         * @returns {object} La carte.
+         */
+        function deckCard(name, choices = [{}], flags = {}) {
+            return {name, system: {fq: {choices}}, flags: {[MODULE]: flags}};
+        }
+
+        beforeEach(() => {
+            originalCards = game.cards;
+            originalModule = globalThis.FqCardEngineModule;
+            globalThis.FqCardEngineModule = {...originalModule, moduleName: MODULE};
+        });
+
+        afterEach(() => {
+            game.cards = originalCards;
+            globalThis.FqCardEngineModule = originalModule;
+        });
+
+        it("regroupe les exemplaires par carte et nomme leurs choix", () => {
+            game.cards = [
+                {system: {fq: {type: "HAND", owner: "hero1"}}, cards: [deckCard("FQCARDTITLE.inHand")]},
+                {
+                    system: {fq: {type: "DECK", owner: "hero1"}},
+                    cards: [
+                        deckCard("FQCARDTITLE.strike"),
+                        deckCard("FQCARDTITLE.runes", [{name: "FQCARDCHOICE.red"}, {name: "FQCARDCHOICE.blue"}]),
+                        deckCard("FQCARDTITLE.strike")
+                    ]
+                },
+                {system: {fq: {type: "DECK", owner: "hero2"}}, cards: [deckCard("FQCARDTITLE.other")]}
+            ];
+
+            expect(TradingCards.deckComposition("hero1")).toEqual([
+                {name: "FQCARDTITLE.strike", count: 2, choices: [null]},
+                {name: "FQCARDTITLE.runes", count: 1, choices: ["FQCARDCHOICE.red", "FQCARDCHOICE.blue"]}
+            ]);
+        });
+
+        it("laisse de côté les cartes générées en cours de combat", () => {
+            game.cards = [{
+                system: {fq: {type: "DECK", owner: "hero1"}},
+                cards: [deckCard("FQCARDTITLE.strike"), deckCard("FQCARDTITLE.rune", [{}], {generated: true})]
+            }];
+
+            expect(TradingCards.deckComposition("hero1")).toEqual([
+                {name: "FQCARDTITLE.strike", count: 1, choices: [null]}
+            ]);
+        });
+
+        it("rend une composition vide sans deck, sans avertir", () => {
+            game.cards = [];
+
+            expect(TradingCards.deckComposition("hero1")).toEqual([]);
+            expect(TradingCards.deckComposition(undefined)).toEqual([]);
+            expect(ui.notifications.warn).not.toHaveBeenCalled();
+        });
+    });
+
     describe("TradingCards — plancher du deck", () => {
 
         /** Fabrique un deck de combat portant `size` cartes et le plancher donné. */

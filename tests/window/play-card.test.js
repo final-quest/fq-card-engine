@@ -9,6 +9,7 @@ vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
 }));
 
 import DiscardCost from "../../src/domain/engine/shared/discard-cost.js";
+import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import CardEffect from "../../src/domain/engine/shared/card-effect.js";
 vi.mock("../../src/domain/engine/shared/card-effect.js", () => ({
     default: {
@@ -86,6 +87,21 @@ describe("PlayCard", () => {
             await PlayCard.discardCard({}, {}, {hasBeenPlayed: false}, card, currentCards);
 
             expect(currentCards.pass).toHaveBeenCalledWith({}, ["mockCardId"], expect.any(Object));
+        });
+
+        test("consigne la défausse du MJ au journal du combat, au nom du porteur de la main", async () => {
+            const card = {id: "mockCardId", _id: "mockCardId", name: "FQCARDTITLE.a", back: {img: "mockImg"}, origin: {name: "mockName"}};
+            const currentCards = {system: {fq: {owner: "hero7"}}, pass: vi.fn().mockResolvedValue()};
+            const previousCombat = game.combat;
+            game.combat = {round: 1, turn: 0};
+
+            try {
+                await PlayCard.discardCard({}, {}, {hasBeenPlayed: false}, card, currentCards);
+
+                expect(socket.executeAsGM).toHaveBeenCalledWith("logCardsDiscarded", "hero7", ["FQCARDTITLE.a"], "manual");
+            } finally {
+                game.combat = previousCombat;
+            }
         });
 
         test("avertit et ne défausse pas une carte éphémère", async () => {

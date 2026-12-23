@@ -1,0 +1,110 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+
+vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
+    socket: {executeAsGM: vi.fn()}
+}));
+
+import DiscardJournal from "../../src/domain/engine/shared/discard-journal.js";
+import {socket} from "../../src/hook/integration/socketlib.hook.js";
+
+/**
+ * Le journal des défausses d'un combat : ce que le client qui défausse envoie
+ * au MJ, et ce que le MJ écrit dans les flags du combat.
+ */
+describe("DiscardJournal", () => {
+    let originalCombat;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        originalCombat = globalThis.game.combat;
+        globalThis.game.combat = {round: 2, turn: 1, flags: {}, update: vi.fn()};
+    });
+
+    afterEach(() => {
+        globalThis.game.combat = originalCombat;
+    });
+
+    describe("report", () => {
+        it("envoie au MJ l'acteur, le nom des cartes et la cause", async () => {
+            await DiscardJournal.report("hero1", [{name: "FQCARDTITLE.a"}, {name: "FQCARDTITLE.b"}],
+                DiscardJournal.CAUSE.COST);
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("logCardsDiscarded", "hero1",
+                ["FQCARDTITLE.a", "FQCARDTITLE.b"], "cost");
+        });
+
+        it("n'envoie rien hors combat", async () => {
+            globalThis.game.combat = null;
+
+            await DiscardJournal.report("hero1", [{name: "FQCARDTITLE.a"}], DiscardJournal.CAUSE.ACTION);
+
+            expect(socket.executeAsGM).not.toHaveBeenCalled();
+        });
+
+        it("n'envoie rien sans carte nommée", async () => {
+            await DiscardJournal.report("hero1", [{}, null], DiscardJournal.CAUSE.ACTION);
+
+            expect(socket.executeAsGM).not.toHaveBeenCalled();
+        });
+
+        it("ne fait pas échouer la défausse quand le MJ ne répond pas", async () => {
+            const error = vi.spyOn(console, "error").mockImplementation(() => {});
+            socket.executeAsGM.mockRejectedValueOnce(new Error("aucun MJ"));
+
+            await expect(DiscardJournal.report("hero1", [{name: "FQCARDTITLE.a"}], DiscardJournal.CAUSE.MANUAL))
+                .resolves.toBeUndefined();
+
+            expect(error).toHaveBeenCalled();
+            error.mockRestore();
+        });
+    });
+
+    describe("write", () => {
+        it("ajoute une entrée datée du round et du tour", () => {
+            DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "action");
+
+            expect(game.combat.update).toHaveBeenCalledWith({
+                "flags.fq": {
+                    discards: [{actorId: "hero1", cards: ["FQCARDTITLE.a"], cause: "action", round: 2, turn: 1}]
+                }
+            });
+        });
+
+        it("écrit UNE entrée pour toutes les cartes d'un même coût", () => {
+            DiscardJournal.write("hero1", ["FQCARDTITLE.a", "FQCARDTITLE.b", "FQCARDTITLE.a"], "cost");
+
+            const {discards} = game.combat.update.mock.calls[0][0]["flags.fq"];
+            expect(discards).toHaveLength(1);
+            expect(discards[0].cards).toEqual(["FQCARDTITLE.a", "FQCARDTITLE.b", "FQCARDTITLE.a"]);
+        });
+
+        it("garde les entrées précédentes sans toucher au tableau du document", () => {
+            const previous = [{actorId: "hero2", cards: ["FQCARDTITLE.z"], cause: "cost", round: 1, turn: 0}];
+            game.combat.flags = {fq: {discards: previous, logs: [{cardName: "FQCARDTITLE.y"}]}};
+
+            DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "manual");
+
+            const {discards} = game.combat.update.mock.calls[0][0]["flags.fq"];
+            expect(discards).toHaveLength(2);
+            expect(discards).not.toBe(previous);
+            expect(previous).toHaveLength(1);
+        });
+
+        it("ne touche pas au journal des cartes jouées", () => {
+            game.combat.flags = {fq: {logs: [{cardName: "FQCARDTITLE.y"}]}};
+
+            DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost");
+
+            expect(game.combat.update.mock.calls[0][0]["flags.fq"]).not.toHaveProperty("logs");
+        });
+
+        it("n'écrit rien hors combat ni sans carte", () => {
+            DiscardJournal.write("hero1", [], "cost");
+            DiscardJournal.write("hero1", [null, ""], "cost");
+            expect(game.combat.update).not.toHaveBeenCalled();
+
+            globalThis.game.combat = null;
+            expect(() => DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost")).not.toThrow();
+        });
+    });
+});

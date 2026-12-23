@@ -7,6 +7,7 @@ import Advantage from "./advantage.js";
 import ConditionProbe from "./condition-probe.js";
 import DamageTraits from "./damage-traits.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
+import PlaySource from "../shared/play-source.js";
 
 /**
  * Utilitaires de calcul et d'application des dégâts et des soins FQ : jets de dés
@@ -681,22 +682,28 @@ export default class Damage {
      * réserve vient d'être bue) ; pour un soin, plafonne au max (max + tempmax).
      * Exécutée côté MJ via socket.
      *
-     * @param {string} targetId   - L'id du token cible.
-     * @param {number} value      - Le montant à appliquer (positif).
-     * @param {string} typeAction - Le type d'action (« damageFQ » ou « healFQ »).
+     * Chaque écriture de points de vie porte, dans ses options, l'estampille de
+     * la CARTE qui la cause quand il y en a une (cf. {@link PlaySource}) : c'est
+     * ce qui laisse un module de mesure rendre à une carte les points de vie
+     * qu'elle a réellement fait bouger.
+     *
+     * @param {string}  targetId   - L'id du token cible.
+     * @param {number}  value      - Le montant à appliquer (positif).
+     * @param {string}  typeAction - Le type d'action (« damageFQ » ou « healFQ »).
+     * @param {?object} [play]     - L'estampille du jeu de carte, null hors carte.
      *
      * @returns {void}
      */
-    static applyActorHpModification(targetId, value, typeAction) {
+    static applyActorHpModification(targetId, value, typeAction, play = null) {
         const targetActor = game.canvas.tokens.get(targetId)?.actor;
         if (!targetActor) return;
         if (typeAction === "damageFQ") {
             if (targetActor.system.attributes.hp.temp > value) {
-                targetActor.update({"system.attributes.hp.temp": targetActor.system.attributes.hp.temp - value});
+                PlaySource.update(targetActor, {"system.attributes.hp.temp": targetActor.system.attributes.hp.temp - value}, play);
                 value = 0;
             } else if (targetActor.system.attributes.hp.temp > 0) {
                 value -= targetActor.system.attributes.hp.temp;
-                targetActor.update({"system.attributes.hp.temp": 0});
+                PlaySource.update(targetActor, {"system.attributes.hp.temp": 0}, play);
             }
             // Le total d'arrivée est RETENU plutôt que relu sur l'acteur : la mise
             // à jour part sans être attendue, et `system.attributes.hp` rendrait
@@ -704,7 +711,7 @@ export default class Damage {
             let hpAfterDamage = targetActor.system.attributes.hp.value;
             if (value > 0) {
                 hpAfterDamage = Math.max(0, hpAfterDamage - value);
-                targetActor.update({"system.attributes.hp.value": hpAfterDamage});
+                PlaySource.update(targetActor, {"system.attributes.hp.value": hpAfterDamage}, play);
             }
             if (targetActor?.effects && targetActor.effects.size > 0) {
                 // Les PV temporaires FQ sont le SURPLUS au-dessus du maximum : un
@@ -723,9 +730,9 @@ export default class Damage {
         } else if (typeAction === "healFQ") {
             const max = targetActor.system.attributes.hp.max + targetActor.system.attributes.hp.tempmax;
             if (max >= (targetActor.system.attributes.hp.value + value)) {
-                targetActor.update({"system.attributes.hp.value": targetActor.system.attributes.hp.value + value});
+                PlaySource.update(targetActor, {"system.attributes.hp.value": targetActor.system.attributes.hp.value + value}, play);
             } else {
-                targetActor.update({"system.attributes.hp.value": max});
+                PlaySource.update(targetActor, {"system.attributes.hp.value": max}, play);
             }
         }
     }

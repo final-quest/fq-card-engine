@@ -65,6 +65,64 @@ describe("TickSources", () => {
         globalThis.Roll = originalRoll;
     });
 
+    describe("détail par carte", () => {
+        /**
+         * Un effet de tic posé par une carte.
+         *
+         * @param {string|number} value      - Son morceau de formule.
+         * @param {string}        casterId   - L'acteur qui l'a posé.
+         * @param {string}        cardName   - La carte qui l'a posé.
+         * @param {?string}       [choiceName] - Le choix joué.
+         *
+         * @returns {object} L'effet.
+         */
+        function cardTick(value, casterId, cardName, choiceName = null) {
+            const effect = tick(value, casterId);
+            effect.flags[SCOPE].source = {cardName, choiceName};
+            return effect;
+        }
+
+        it("détaille la part d'un lanceur par carte, choix compris", () => {
+            globalThis.Roll = vi.fn();
+
+            expect(TickSources.of(bearer([
+                cardTick("+3", "witch", "FQCARDTITLE.poison"),
+                cardTick("+2", "witch", "FQCARDTITLE.poison"),
+                cardTick("+4", "witch", "FQCARDTITLE.runes", "FQCARDCHOICE.red"),
+                cardTick(-6, "witch", "FQCARDTITLE.runes", "FQCARDCHOICE.blue")
+            ]))).toEqual([{
+                casterId: "witch",
+                damage: 9,
+                healing: 6,
+                cards: [
+                    {cardName: "FQCARDTITLE.poison", choiceName: null, damage: 5, healing: 0},
+                    {cardName: "FQCARDTITLE.runes", choiceName: "FQCARDCHOICE.red", damage: 4, healing: 0},
+                    {cardName: "FQCARDTITLE.runes", choiceName: "FQCARDCHOICE.blue", damage: 0, healing: 6}
+                ]
+            }]);
+        });
+
+        it("laisse hors du détail l'effet qui ne nomme aucune carte, sans le retirer de la part", () => {
+            globalThis.Roll = vi.fn();
+
+            expect(TickSources.of(bearer([
+                cardTick("+3", "witch", "FQCARDTITLE.poison"),
+                tick("+2", "witch")
+            ]))).toEqual([{
+                casterId: "witch",
+                damage: 5,
+                healing: 0,
+                cards: [{cardName: "FQCARDTITLE.poison", choiceName: null, damage: 3, healing: 0}]
+            }]);
+        });
+
+        it("n'ajoute aucun détail quand aucun effet ne nomme de carte", () => {
+            globalThis.Roll = vi.fn();
+
+            expect(TickSources.of(bearer([tick("+3", "witch")]))).toEqual([{casterId: "witch", damage: 3, healing: 0}]);
+        });
+    });
+
     it("aucune part sans effet de tic", () => {
         const frost = {flags: {[SCOPE]: {casterId: "elem"}}, system: {changes: [{key: "system.fq.action.max", value: "-1"}]}};
 

@@ -43,23 +43,52 @@ export default class TickSources {
      * (posé à la main, ou par autre chose qu'une carte) garde sa part, au nom de
      * personne (`casterId` null) : la retirer gonflerait celle des autres.
      *
+     * La part d'un lanceur se détaille par CARTE (`cards`) quand ses effets
+     * disent laquelle les a posés (`source`, estampillé avec `casterId`) : la
+     * somme de ce détail vaut la part, ou moins si un effet ne nomme aucune
+     * carte. Sans aucun effet nommé, le détail est absent.
+     *
      * @param {?object} actor - L'acteur dont le tour commence.
      *
-     * @returns {Array<{casterId: ?string, damage: number, healing: number}>} Les
-     *          poids de chaque lanceur, en dégâts et en soins.
+     * @returns {Array<{casterId: ?string, damage: number, healing: number,
+     *          cards: (Array<{cardName: string, choiceName: ?string, damage: number, healing: number}>|undefined)}>}
+     *          Les poids de chaque lanceur, en dégâts et en soins.
      */
     static of(actor) {
         const parts = new Map();
-        for (const {casterId, amount} of TickSources.#piecesOf(actor)) {
+        for (const {casterId, amount, source} of TickSources.#piecesOf(actor)) {
             const part = parts.get(casterId) ?? {casterId, damage: 0, healing: 0};
-            if (amount > 0) {
-                part.damage += amount;
-            } else {
-                part.healing -= amount;
+            TickSources.#weigh(part, amount);
+            if (source?.cardName) {
+                part.cards ??= [];
+                const choiceName = source.choiceName ?? null;
+                let card = part.cards.find(c => c.cardName === source.cardName && c.choiceName === choiceName);
+                if (!card) {
+                    card = {cardName: source.cardName, choiceName, damage: 0, healing: 0};
+                    part.cards.push(card);
+                }
+                TickSources.#weigh(card, amount);
             }
             parts.set(casterId, part);
         }
         return [...parts.values()];
+    }
+
+    /**
+     * Ajoute un morceau de tic à un poids : en dégâts s'il est positif, en soins
+     * s'il est négatif.
+     *
+     * @param {{damage: number, healing: number}} weight - Le poids à charger, EN PLACE.
+     * @param {number} amount                            - Ce que vaut le morceau.
+     *
+     * @returns {void}
+     */
+    static #weigh(weight, amount) {
+        if (amount > 0) {
+            weight.damage += amount;
+        } else {
+            weight.healing -= amount;
+        }
     }
 
     /**
@@ -90,25 +119,27 @@ export default class TickSources {
 
     /**
      * Les morceaux du tic d'un acteur, un par changement de dégâts par tour de
-     * ses effets actifs : qui l'a posé, ce qu'il pèse, et son élément.
+     * ses effets actifs : qui l'a posé, par quelle carte, ce qu'il pèse, et son
+     * élément.
      *
      * @param {?object} actor - L'acteur dont le tour commence.
      *
-     * @returns {Array<{casterId: ?string, amount: number, element: ?string}>} Les
-     *          morceaux qui pèsent quelque chose, dans l'ordre des effets.
+     * @returns {Array<{casterId: ?string, source: ?object, amount: number, element: ?string}>}
+     *          Les morceaux qui pèsent quelque chose, dans l'ordre des effets.
      */
     static #piecesOf(actor) {
         const data = actor?.getRollData?.() ?? {};
         const pieces = [];
         for (const effect of actor?.appliedEffects ?? []) {
             const casterId = effect?.flags?.[TickSources.FLAG_SCOPE]?.casterId || null;
+            const source = effect?.flags?.[TickSources.FLAG_SCOPE]?.source ?? null;
             for (const change of effect?.system?.changes ?? effect?.changes ?? []) {
                 if (change?.key !== TICK_KEY) {
                     continue;
                 }
                 const amount = TickSources.#amountOf(change.value, data);
                 if (amount) {
-                    pieces.push({casterId, amount, element: DamageTraits.elementsOf(change.value)[0] ?? null});
+                    pieces.push({casterId, source, amount, element: DamageTraits.elementsOf(change.value)[0] ?? null});
                 }
             }
         }

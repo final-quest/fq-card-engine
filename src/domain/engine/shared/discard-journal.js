@@ -1,0 +1,102 @@
+import {socket} from "../../../hook/integration/socketlib.hook.js";
+
+/**
+ * Le journal des DÉFAUSSES d'un combat : les cartes qui quittent une main sans
+ * être jouées.
+ *
+ * Trois gestes y mènent, et le journal dit lequel ({@link DiscardJournal.CAUSE}) :
+ * la carte payée comme coût en défausse d'une autre (`DiscardCost`), la carte
+ * sacrifiée contre un point d'action (`DiscardForAction`, Maj + clic), et la
+ * carte retirée d'une main par le MJ (`PlayCard.discardCard`).
+ *
+ * Un journal À PART (`flags.fq.discards` du combat) et non une entrée de plus
+ * dans celui des cartes jouées (`flags.fq.logs`) : les conditions de carte
+ * lisent ce dernier pour savoir ce qui vient d'être JOUÉ (cf. `CardCondition`),
+ * et une défausse n'est pas un jeu. Aucun prédicat du moteur ne lit ce
+ * journal-ci — il sert aux modules qui mesurent ce que devient une carte
+ * (FQ Arcades).
+ *
+ * Toutes les méthodes sont statiques : la classe sert de namespace.
+ */
+export default class DiscardJournal {
+
+    /**
+     * Pourquoi une carte quitte la main sans être jouée.
+     *
+     * @type {Readonly<{COST: string, ACTION: string, MANUAL: string}>}
+     */
+    static CAUSE = Object.freeze({COST: "cost", ACTION: "action", MANUAL: "manual"});
+
+    /**
+     * Consigne des cartes qui viennent d'être défaussées. Appelée par le client
+     * qui défausse ; l'écriture, elle, est menée par le MJ ({@link DiscardJournal.write}),
+     * seul à pouvoir modifier le combat. Sans objet hors combat.
+     *
+     * Le journal ne sert qu'à la mesure : son échec (aucun MJ connecté) est
+     * consigné en console et ne défait jamais une défausse déjà faite.
+     *
+     * @param {?string} actorId - L'id de l'acteur dont la main perd ces cartes.
+     * @param {Card[]}  cards   - Les cartes défaussées.
+     * @param {string}  cause   - Pourquoi (cf. {@link DiscardJournal.CAUSE}).
+     *
+     * @returns {Promise<void>}
+     */
+    static async report(actorId, cards, cause) {
+        const names = DiscardJournal.#names((cards ?? []).map(card => card?.name));
+        if (!game.combat || !names.length) {
+            return;
+        }
+        try {
+            await socket.executeAsGM("logCardsDiscarded", actorId ?? null, names, cause);
+        } catch (error) {
+            console.error("fq-card-engine | Défausse non consignée au journal du combat", error);
+        }
+    }
+
+    /**
+     * Écrit une défausse dans les flags du combat actif. S'exécute chez le MJ
+     * (socket `logCardsDiscarded`), comme `PlayCard.logCardPlayed`.
+     *
+     * UNE entrée par défausse, quel que soit le nombre de cartes : un coût de
+     * trois cartes écrit une entrée qui les nomme toutes les trois, pour que la
+     * dernière entrée d'une écriture dise toujours tout ce qu'elle a ajouté.
+     *
+     * @param {?string}  actorId   - L'id de l'acteur dont la main perd ces cartes.
+     * @param {string[]} cardNames - Les noms (clés i18n) des cartes défaussées.
+     * @param {string}   cause     - Pourquoi (cf. {@link DiscardJournal.CAUSE}).
+     *
+     * @returns {void}
+     */
+    static write(actorId, cardNames, cause) {
+        const cards = DiscardJournal.#names(cardNames);
+        if (!game.combat || !cards.length) {
+            return;
+        }
+        // Copie du tableau : `flags.fq.discards` peut être la référence live du
+        // document, et y pousser avant l'update ferait conclure à Foundry que
+        // rien n'a changé.
+        const discards = [...(game.combat.flags?.fq?.discards ?? [])];
+        discards.push({
+            actorId: actorId ?? null,
+            cards,
+            cause,
+            round: game.combat.round,
+            turn: game.combat.turn
+        });
+
+        game.combat.update({
+            "flags.fq": {discards}
+        });
+    }
+
+    /**
+     * Les noms de carte exploitables d'une liste : des chaînes non vides.
+     *
+     * @param {Array<*>} names - Les noms reçus.
+     *
+     * @returns {string[]} Les noms retenus, dans l'ordre.
+     */
+    static #names(names) {
+        return (names ?? []).filter(name => typeof name === "string" && name !== "");
+    }
+}

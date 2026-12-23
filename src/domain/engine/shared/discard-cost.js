@@ -2,6 +2,7 @@ import Constants, {disarmUpdateData, preparationOf} from "../../constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import CardSelection from "../../interface/window/card-selection.js";
 import {createInfo, createWarning} from "../../../core/utils/chat.utils.js";
+import DiscardJournal from "./discard-journal.js";
 
 /**
  * Coût en défausse d'une carte (`drop`) : le nombre de cartes que son lanceur
@@ -182,6 +183,9 @@ export default class DiscardCost {
      * premier rappel. Les cartes armées voyagent donc à part — `pass` applique
      * un seul `updateData` à tout un lot — et chacune avec le sien.
      *
+     * En combat, les cartes ainsi payées sont consignées au journal des
+     * défausses (cf. {@link DiscardJournal}).
+     *
      * @param {Card[]} chosen - Les cartes retenues par le joueur.
      * @param {Cards}  hand   - La main du lanceur.
      * @param {Cards}  to     - La pile de défausse cible.
@@ -206,5 +210,7 @@ export default class DiscardCost {
         createInfo(game.i18n.format("FQCARDENGINE.InfoMsgCardsDiscardedForCost",
             {names: chosen.map(c => game.i18n.localize(c.name)).join(", ")}),
         {actor: Constants.actorCurrent});
+        await DiscardJournal.report(hand?.system?.fq?.owner ?? Constants.actorCurrent?.id, chosen,
+            DiscardJournal.CAUSE.COST);
     }
 }

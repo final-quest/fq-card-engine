@@ -8,6 +8,7 @@ import Minion from "../../domain/engine/shared/minion.js";
 import ObjectUtils from "../../core/utils/object.utils.js";
 import TokenHud from "../../domain/interface/token-hud.js";
 import PlayCard from "../../domain/engine/play-card.js";
+import DiscardJournal from "../../domain/engine/shared/discard-journal.js";
 import {showDeckShuffledAlert} from "../../core/utils/dialog.utils.js";
 import ResultWindow from "../../domain/interface/window/result-window.js";
 import {registerResultBroadcaster} from "../../domain/engine/roll/result-presenter.js";
@@ -31,6 +32,7 @@ Hooks.once("socketlib.ready", () => {
     socket.register("drawCard", TradingCards.drawCard);
     socket.register("applyActorHpModification", Damage.applyActorHpModification);
     socket.register("logCardPlayed", PlayCard.logCardPlayed);
+    socket.register("logCardsDiscarded", DiscardJournal.write);
     socket.register("createActorFromData", Damage.createActorFromData);
     socket.register("createTempFold", Minion.createTempFold);
     socket.register("getRandomFileFromFolder", ObjectUtils.getRandomFileFromFolder);

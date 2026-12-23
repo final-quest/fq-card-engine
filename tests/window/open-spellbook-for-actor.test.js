@@ -14,6 +14,7 @@ vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
 // dépendre du rendu DOM réel.
 await import("../../src/init-engine.js");
 const SpellbookWindow = (await import("../../src/domain/interface/window/spellbook-window.js")).default;
+const TradingCards = (await import("../../src/domain/trading/trading-cards.js")).default;
 
 /**
  * Entrée `FqCardEngineModule.openSpellbookForActor` : le grimoire d'un
@@ -49,5 +50,25 @@ describe("FqCardEngineModule.openSpellbookForActor", () => {
         vi.spyOn(SpellbookWindow, "openForActor").mockReturnValue(undefined);
 
         expect(window.FqCardEngineModule.openSpellbookForActor("hero2")).toBe(false);
+    });
+});
+
+/**
+ * Entrée `FqCardEngineModule.deckCardsForActor` : la composition du deck d'un
+ * personnage donné, pour les modules qui mesurent ce que devient une carte
+ * sans lire les jeux de cartes du moteur.
+ */
+describe("FqCardEngineModule.deckCardsForActor", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    test("rend la composition du deck de l'acteur demandé", () => {
+        const composition = [{name: "FQCARDTITLE.strike", count: 2, choices: [null]}];
+        const spy = vi.spyOn(TradingCards, "deckComposition").mockReturnValue(composition);
+
+        expect(window.FqCardEngineModule.deckCardsForActor("hero2")).toBe(composition);
+
+        expect(spy).toHaveBeenCalledWith("hero2");
     });
 });

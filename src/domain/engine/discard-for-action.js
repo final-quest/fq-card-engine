@@ -4,6 +4,7 @@ import PlayCard from "./play-card.js";
 import TradingCards, {PILE_TYPE} from "../trading/trading-cards.js";
 import {stackActor} from "../trading/card-stacks.js";
 import {createInfo, createWarning} from "../../core/utils/chat.utils.js";
+import DiscardJournal from "./shared/discard-journal.js";
 
 /**
  * Clé du réglage de monde qui active la fonctionnalité. Exportée pour que
@@ -90,7 +91,8 @@ export default class DiscardForAction {
      *
      * Le point d'action est rendu APRÈS le transfert : une erreur de transfert
      * (droits, document disparu) laisse alors l'acteur inchangé plutôt que payé
-     * pour une carte qu'il a toujours en main.
+     * pour une carte qu'il a toujours en main. La carte sacrifiée est consignée
+     * au journal des défausses (cf. {@link DiscardJournal}).
      *
      * @param {Cards} hand - La main dont la carte sort.
      * @param {Card}  card - La carte sacrifiée.
@@ -117,6 +119,7 @@ export default class DiscardForAction {
             createInfo(game.i18n.format("FQCARDENGINE.InfoMsgCardSacrificedForAction", {
                 name: game.i18n.localize(card.name), count: ACTION_GAIN
             }), {actor});
+            await DiscardJournal.report(actor?.id, [card], DiscardJournal.CAUSE.ACTION);
             return true;
         } finally {
             inFlight.delete(card.id);

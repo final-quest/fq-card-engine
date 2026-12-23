@@ -5,6 +5,7 @@ import RollService from "./roll/roll-service.js";
 import CardFqSystem from "../system/cards/card-fq-system.mjs";
 import {createStatus, createWarning} from "../../core/utils/chat.utils.js";
 import TargetingPredicates from "./shared/targeting-predicates.js";
+import DiscardJournal from "./shared/discard-journal.js";
 
 /**
  * Orchestration du jeu d'une carte : gestion des cartes rejouables
@@ -21,6 +22,8 @@ export default class PlayCard {
      * seul : un joueur ne se débarrasse d'une carte qu'en la jouant, ou en la
      * payant comme coût en défausse d'une autre. Bloque la défausse d'une carte
      * déjà jouée ou éphémère, puis transfère la carte (face cachée si demandé).
+     * En combat, la défausse est consignée au journal des défausses
+     * (cf. {@link DiscardJournal}).
      *
      * @param {Cards}  to           - La pile de défausse cible.
      * @param {object} fd           - Les données du formulaire du dialogue (ex. `down` pour face cachée).
@@ -44,6 +47,9 @@ export default class PlayCard {
         }
 
         this.renderChatMessage(to, fd, card, "FQCARDENGINE.CardDiscard");
+
+        await DiscardJournal.report(currentCards?.system?.fq?.owner ?? Constants.actorCurrent?.id, [card],
+            DiscardJournal.CAUSE.MANUAL);
 
         return PlayCard.transferToPile(currentCards, to, card, fd);
     }

@@ -174,6 +174,16 @@ describe("ResourceHandler", () => {
             expect(localActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 26});
         });
 
+        it("porte l'estampille de la carte qui coûte ou rend ces points de vie", () => {
+            const localActor = actorWithHp({value: 18, max: 20, tempmax: 0});
+            const play = {id: "play1", actorId: "hero1", cardName: "FQCARDTITLE.pact", choiceName: null};
+
+            ResourceHandler.applyHpModification({hp: -4}, localActor, play);
+
+            expect(localActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 14},
+                {"fq-card-engine": {play}});
+        });
+
         it("applique un coût sans l'écrêter", () => {
             const localActor = actorWithHp({value: 18, max: 20, tempmax: 0});
             ResourceHandler.applyHpModification({hp: -4}, localActor);

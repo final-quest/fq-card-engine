@@ -17,6 +17,11 @@ import Constants from "../../src/domain/constants.js";
 import TradingCards from "../../src/domain/trading/trading-cards.js";
 import CardSelection from "../../src/domain/interface/window/card-selection.js";
 import {makeCard, makeChoice} from "../factories.js";
+import PlaySource from "../../src/domain/engine/shared/play-source.js";
+
+// L'estampille du jeu de la carte de test (`makeCard`), telle qu'elle accompagne
+// chaque écriture de points de vie : son id change à chaque jeu.
+const CARD_STAMP = expect.objectContaining({cardName: "Card", choiceName: null, actorId: "userCharacterId"});
 
 vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
     default: {},
@@ -188,6 +193,21 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         expect(poison.flags["fq-card-engine"].casterId).toBe("userCharacterId");
         expect(poison.flags.dae).toEqual({macroRepeat: "endEveryTurn"});
         expect(burn.flags["fq-card-engine"]).toEqual({casterId: "userCharacterId", expireOnDamage: true});
+    });
+
+    it("écrit sur l'effet la carte qui le pose, quand il naît du jeu d'une carte", async () => {
+        const play = PlaySource.open(game.user.character, {name: "FQCARDTITLE.poison"}, {name: "FQCARDCHOICE.red"});
+
+        try {
+            const [res] = await CardEffect.createEffectsFromData({data: [{name: "Poison", changes: []}]});
+
+            expect(res.flags["fq-card-engine"].source).toEqual({
+                cardName: "FQCARDTITLE.poison",
+                choiceName: "FQCARDCHOICE.red"
+            });
+        } finally {
+            PlaySource.close(play);
+        }
     });
 
     it("ne pose aucune estampille quand personne ne joue la carte", async () => {
@@ -896,8 +916,50 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
 
             await CardEffect.applyCardEffect(cardContent, makeCard(), {});
 
-            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ");
-            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token2", 3, "healFQ");
+            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ", CARD_STAMP);
+            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token2", 3, "healFQ", CARD_STAMP);
+        });
+
+        it("toutes les écritures de points de vie d'UN jeu portent la même estampille, lanceur compris", async () => {
+            Damage.buildDamageDiceLauncher.mockResolvedValueOnce([
+                {targetTokenId: "token1", value: 5, type: "damageFQ"},
+                {targetTokenId: "token2", value: 3, type: "damageFQ"}
+            ]);
+            const cardContent = makeChoice({damage: "1d6", name: "FQCARDCHOICE.red"});
+
+            await CardEffect.applyCardEffect(cardContent, makeCard(), {});
+
+            const stamps = socket.executeAsGM.mock.calls
+                .filter(([name]) => name === "applyActorHpModification")
+                .map(call => call[4]);
+            expect(stamps).toHaveLength(2);
+            expect(stamps[0]).toEqual({
+                id: expect.any(String), actorId: "userCharacterId", cardName: "Card", choiceName: "FQCARDCHOICE.red"
+            });
+            expect(stamps[1]).toBe(stamps[0]);
+            expect(ResourceHandler.applyHpModification).toHaveBeenCalledWith(cardContent, game.user.character, stamps[0]);
+        });
+
+        it("deux jeux de la même carte ne partagent pas leur estampille", async () => {
+            const hit = [{targetTokenId: "token1", value: 5, type: "damageFQ"}];
+            Damage.buildDamageDiceLauncher.mockResolvedValueOnce(hit).mockResolvedValueOnce(hit);
+
+            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+
+            const [first, second] = socket.executeAsGM.mock.calls
+                .filter(([name]) => name === "applyActorHpModification")
+                .map(call => call[4].id);
+            expect(first).not.toBe(second);
+        });
+
+        it("la carte ne prête plus son nom une fois résolue, même si elle échoue", async () => {
+            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            expect(PlaySource.currentSource()).toBeNull();
+
+            Damage.buildDamageDiceLauncher.mockRejectedValueOnce(new Error("boom"));
+            await expect(CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {})).rejects.toThrow("boom");
+            expect(PlaySource.currentSource()).toBeNull();
         });
 
         it("les PV n'arrivent qu'une fois l'affichage du résultat terminé", async () => {
@@ -988,7 +1050,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 makeChoice({damage: "1d6", chooseCardsList: "pack.deck.carte", chooseCardsCount: "1"}),
                 makeCard(), {});
 
-            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ");
+            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ", CARD_STAMP);
             expect(consoleError).toHaveBeenCalledWith(expect.any(Error));
         });
 
@@ -1018,7 +1080,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
 
             await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
 
-            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ");
+            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ", CARD_STAMP);
             registerResultPresenter(null);
         });
     });
