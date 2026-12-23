@@ -195,6 +195,42 @@ describe("XyPills", () => {
         });
     });
 
+    describe("fix", () => {
+        test("affiche la valeur arrêtée sans proposer de pastilles", () => {
+            XyPills.fix(root, "XXX", 3);
+
+            expect(root.querySelector(".fq-play-xy-pills")).toBeNull();
+            expect(root.querySelector(".fq-play-xy-current").textContent).toBe("3");
+            expect(XyPills.read(root)).toEqual({XXX: 3});
+            expect(XyPills.missing(root)).toEqual([]);
+        });
+
+        test("une valeur arrêtée à 0 est bien une valeur", () => {
+            XyPills.fix(root, "XXX", 0);
+
+            expect(XyPills.read(root)).toEqual({XXX: 0});
+        });
+
+        test("un rendu ultérieur ne redessine pas de pastilles", () => {
+            XyPills.fix(root, "XXX", 3);
+
+            XyPills.render(root, "XXX", {min: 1, max: 5});
+
+            expect(pills(root)).toHaveLength(0);
+            expect(XyPills.read(root)).toEqual({XXX: 3});
+        });
+
+        test("sans valeur connue, la variable reste en attente", () => {
+            XyPills.fix(root, "XXX", undefined);
+
+            expect(XyPills.read(root)).toEqual({XXX: null});
+        });
+
+        test("une variable sans rangée est ignorée", () => {
+            expect(() => XyPills.fix(root, "YYY", 2)).not.toThrow();
+        });
+    });
+
     describe("read et missing", () => {
         test("une carte sans variable n'a ni valeur ni variable en attente", () => {
             root = makeRoot([]);

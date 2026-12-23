@@ -150,6 +150,10 @@ export default {
      * les bornes du choix sélectionné ; le bouton qui joue la carte reste inactif
      * tant qu'une variable attend sa valeur (voir {@link XyPills}).
      *
+     * Une carte ARMÉE (réactive préparée) ne se joue pas depuis ce dialogue : il
+     * montre le choix et les valeurs préparés, et « Annuler la préparation » y
+     * remplace les boutons de jeu.
+     *
      * @param {Cards} currentCards - La main courante contenant la carte.
      * @param {Card}  card         - La carte à jouer.
      *
@@ -204,11 +208,18 @@ export default {
 
         const {hasXVariable, hasYVariable, hasVariables} = CardFqSystem.choiceVariables(firstChoice);
 
+        // Carte ARMÉE : le dialogue ne propose plus de la jouer, seulement d'annuler
+        // sa préparation. Il montre alors ce qui a été préparé — le choix retenu et
+        // ses valeurs X/Y — et non le premier choix de la carte.
+        const preparation = PreparedCard.getPreparation(card);
+        const shownChoice = (preparation && cardContents.find(cc => cc.name === preparation.fd?.nameContent))
+            || firstChoice;
+
         // Panneau de ciblage
         // (source de vérité unique → « ce qu'on voit = ce qui bloque »). Calculé pour le
-        // premier choix au rendu initial ; recalculé en direct par le hook renderDialog
+        // choix montré au rendu initial ; recalculé en direct par le hook renderDialog
         // (au ciblage/déciblage et au changement de choix).
-        const panel = ActorContext.runAsSync(character, () => TargetingView.build(firstChoice, {}));
+        const panel = ActorContext.runAsSync(character, () => TargetingView.build(shownChoice, {}));
 
         const charStats = character ? {
             name: character.name,
@@ -252,7 +263,7 @@ export default {
             descriptionSize: DisplayCard.getDescriptionSizeForCardSvg(description),
             titleSize,
             svgUid,
-            ...DisplayCard.buildBubbleData(firstChoice, card),
+            ...DisplayCard.buildBubbleData(shownChoice, card),
 
             discards,
             panel,
@@ -264,7 +275,7 @@ export default {
             hasYVariable,
             severalChoices,
             // Le choix sélectionné à l'ouverture : celui dont la carte montre les bulles.
-            selectedChoiceName: firstChoice.name,
+            selectedChoiceName: shownChoice.name,
             // Croix d'emplacement : inutile quand la zone posée fixe déjà la case.
             minions: firstChoice.minionsOnZone ? 0 : firstChoice.minions?.length,
             hasBeenPlayed: firstChoice.hasBeenPlayed,
@@ -309,22 +320,27 @@ export default {
             this.playValidatedCard(to, fd, cardContent, ctx);
         };
 
-        let buttons = severalChoices
-            ? ChoiceButtons.build(cardContents, mainButton, playSelected)
-            : {ok: {...mainButton(firstChoice), callback: playSelected}};
+        // Carte armée : « Annuler la préparation » REMPLACE les boutons qui la
+        // joueraient. Pour la jouer à la main — ou l'armer autrement — le joueur
+        // annule d'abord sa préparation, puis rouvre la carte.
+        let buttons;
         // Le bouton soumis à la touche Entrée (voir `playSelected`).
-        const defaultButton = severalChoices ? ChoiceButtons.buttonId(0) : "ok";
-
-        // Carte déjà armée : le désarmement est un bouton à part, pour ne jamais
-        // priver le joueur du jeu manuel pendant le tour d'un autre.
-        if (PreparedCard.isPrepared(card)) {
+        let defaultButton;
+        if (preparation) {
             buttons = {
-                ...buttons, unprepare: {
+                unprepare: {
                     icon: `<i class="fas fa-hourglass-end"></i>`,
                     label: game.i18n.localize("FQCARDENGINE.CancelPreparedCard"),
                     callback: () => PreparedCard.cancel(card)
                 }
             };
+            defaultButton = "unprepare";
+        } else if (severalChoices) {
+            buttons = ChoiceButtons.build(cardContents, mainButton, playSelected);
+            defaultButton = ChoiceButtons.buttonId(0);
+        } else {
+            buttons = {ok: {...mainButton(firstChoice), callback: playSelected}};
+            defaultButton = "ok";
         }
 
         // Défausse à la main : outil d'arbitrage réservé au MJ. Un joueur ne sort
@@ -520,6 +536,12 @@ export default {
             };
             const renderXY = () => {
                 if (!hasVariables) return;
+                // Carte armée : ses valeurs sont arrêtées, il n'y a rien à choisir.
+                if (preparation) {
+                    XyPills.fix(root, "XXX", preparation.fd?.XXX);
+                    XyPills.fix(root, "YYY", preparation.fd?.YYY);
+                    return;
+                }
                 const {cardContent} = this.getCardContent(root, cardContents, discards);
                 const choice = initCardContents[cardContents.indexOf(cardContent)];
                 ActorContext.runAsSync(character, () => {
@@ -542,6 +564,8 @@ export default {
                 });
             };
             renderXY();
+            // Carte armée : son texte se lit avec les valeurs préparées.
+            if (preparation && hasVariables) refreshDescription();
 
             acquireIfAutomatic();
 
@@ -558,14 +582,15 @@ export default {
                 enterTargeting();
             });
 
-            // En mode « Préparer », la sélection du joueur ne servira pas : le moteur
-            // choisira seul les cibles au déclenchement. Le panneau de ciblage
-            // s'efface au profit de la phrase qui dit sur qui la carte se jouera.
+            // En mode « Préparer » comme pour une carte déjà armée, la sélection du
+            // joueur ne servira pas : le moteur choisira seul les cibles au
+            // déclenchement. Le panneau de ciblage s'efface au profit de la phrase
+            // qui dit sur qui la carte se jouera.
             const refreshPreparedTargets = (cardContent) => {
                 const panel = root.querySelector(".fq-play-targets");
                 const hint = root.querySelector(".fq-play-prepared-targets");
                 if (!panel || !hint) return;
-                const key = isPrepareMode(cardContent) ? ReactiveTargets.hintKey(cardContent) : null;
+                const key = (preparation || isPrepareMode(cardContent)) ? ReactiveTargets.hintKey(cardContent) : null;
                 panel.classList.toggle("fq-play-targets--prepared", !!key);
                 hint.textContent = key ? game.i18n.localize(key) : "";
             };

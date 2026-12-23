@@ -439,6 +439,25 @@
     }
 }
 
+/* Carte armée : « Annuler la préparation » remplace les boutons qui la joueraient
+   et prend leur place, à droite. Deux colonnes de large, comme la pile des
+   choix : son libellé ne tient pas dans la dernière sur un petit écran. */
+.app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="unprepare"] {
+    grid-column: 3 / 5;
+    grid-row: 1;
+    justify-self: end;
+    align-self: center;
+}
+
+/* Écran étroit : le libellé se resserre pour que le bouton ne morde pas sur la carte. */
+@media (max-width: 1500px) {
+    .app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="unprepare"] {
+        font-size: 24px;
+        letter-spacing: 0.1em;
+        padding: 14px 12px;
+    }
+}
+
 /* Bouton principal en attente d'une valeur de X ou de Y : inactif, il ne joue
    rien tant que le joueur n'a pas choisi (xy-pills.js). */
 .app.dialog:has(.fq-play-dialog) .dialog-buttons button.fq-play-btn--waiting {
