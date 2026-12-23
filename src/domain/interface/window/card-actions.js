@@ -46,6 +46,13 @@ const PREPARE_ICON = "<i class=\"fas fa-hourglass-start\"></i>";
 // Classe du bouton principal tant qu'une variable X/Y attend sa valeur : il est
 // inactif, et son infobulle dit laquelle choisir (le message du refus au jeu).
 const WAITING_CLASS = "fq-play-btn--waiting";
+
+// Classe du dialogue d'une carte ARMÉE : ses boutons de jeu sont masqués, seul
+// « Annuler la préparation » est proposé (voir dialog-play.css).
+const ARMED_CLASS = "fq-play-armed";
+
+// Le bouton « Annuler la préparation » d'une carte armée.
+const UNPREPARE_SELECTOR = "button[data-button=\"unprepare\"]";
 const XY_MISSING_KEY = {
     XXX: "FQCARDENGINE.DialogPlayFormErrorXXX",
     YYY: "FQCARDENGINE.DialogPlayFormErrorYYY"
@@ -150,9 +157,10 @@ export default {
      * les bornes du choix sélectionné ; le bouton qui joue la carte reste inactif
      * tant qu'une variable attend sa valeur (voir {@link XyPills}).
      *
-     * Une carte ARMÉE (réactive préparée) ne se joue pas depuis ce dialogue : il
-     * montre le choix et les valeurs préparés, et « Annuler la préparation » y
-     * remplace les boutons de jeu.
+     * Une carte ARMÉE (réactive préparée) ne se joue pas telle quelle : le
+     * dialogue montre le choix et les valeurs préparés, et « Annuler la
+     * préparation » y remplace les boutons de jeu. Annuler la préparation ne
+     * ferme pas la fenêtre : elle retrouve ses boutons de jeu.
      *
      * @param {Cards} currentCards - La main courante contenant la carte.
      * @param {Card}  card         - La carte à jouer.
@@ -210,8 +218,11 @@ export default {
 
         // Carte ARMÉE : le dialogue ne propose plus de la jouer, seulement d'annuler
         // sa préparation. Il montre alors ce qui a été préparé — le choix retenu et
-        // ses valeurs X/Y — et non le premier choix de la carte.
+        // ses valeurs X/Y — et non le premier choix de la carte. L'état vit le temps
+        // du dialogue : annuler la préparation le lève SANS fermer la fenêtre, qui
+        // retrouve alors ses boutons de jeu (voir renderDialog).
         const preparation = PreparedCard.getPreparation(card);
+        let armed = !!preparation;
         const shownChoice = (preparation && cardContents.find(cc => cc.name === preparation.fd?.nameContent))
             || firstChoice;
 
@@ -311,6 +322,11 @@ export default {
         // la touche Entrée — qui soumet le bouton par défaut — joue ainsi le choix
         // entouré, jamais le premier de la carte.
         const playSelected = html => {
+            // Carte armée : ses boutons de jeu sont masqués, mais la touche Entrée
+            // soumet toujours le bouton par défaut — elle ne doit rien jouer.
+            if (armed) {
+                throw new FormError(game.i18n.localize("FQCARDENGINE.DialogPlayFormErrorPrepared"));
+            }
             const {to, fd, cardContent} = this.getCardContent(html[0], cardContents, discards);
             const ctx = {firstChoice, cardContents, hasVariables, initCardContents, currentCards, card};
             if (isPrepareMode(cardContent)) {
@@ -320,27 +336,26 @@ export default {
             this.playValidatedCard(to, fd, cardContent, ctx);
         };
 
-        // Carte armée : « Annuler la préparation » REMPLACE les boutons qui la
-        // joueraient. Pour la jouer à la main — ou l'armer autrement — le joueur
-        // annule d'abord sa préparation, puis rouvre la carte.
-        let buttons;
+        let buttons = severalChoices
+            ? ChoiceButtons.build(cardContents, mainButton, playSelected)
+            : {ok: {...mainButton(firstChoice), callback: playSelected}};
         // Le bouton soumis à la touche Entrée (voir `playSelected`).
-        let defaultButton;
+        const defaultButton = severalChoices ? ChoiceButtons.buttonId(0) : "ok";
+
+        // Carte armée : « Annuler la préparation » prend la PLACE des boutons qui
+        // la joueraient, masqués tant qu'elle est armée. Pour la jouer à la main —
+        // ou l'armer autrement — le joueur annule d'abord sa préparation : la
+        // fenêtre reste ouverte et retrouve ses boutons de jeu. Le clic est
+        // intercepté par le dialogue rendu (voir renderDialog) ; ce callback n'est
+        // que le repli du bouton de Foundry, qui fermerait la fenêtre.
         if (preparation) {
             buttons = {
-                unprepare: {
+                ...buttons, unprepare: {
                     icon: `<i class="fas fa-hourglass-end"></i>`,
                     label: game.i18n.localize("FQCARDENGINE.CancelPreparedCard"),
                     callback: () => PreparedCard.cancel(card)
                 }
             };
-            defaultButton = "unprepare";
-        } else if (severalChoices) {
-            buttons = ChoiceButtons.build(cardContents, mainButton, playSelected);
-            defaultButton = ChoiceButtons.buttonId(0);
-        } else {
-            buttons = {ok: {...mainButton(firstChoice), callback: playSelected}};
-            defaultButton = "ok";
         }
 
         // Défausse à la main : outil d'arbitrage réservé au MJ. Un joueur ne sort
@@ -537,7 +552,7 @@ export default {
             const renderXY = () => {
                 if (!hasVariables) return;
                 // Carte armée : ses valeurs sont arrêtées, il n'y a rien à choisir.
-                if (preparation) {
+                if (armed) {
                     XyPills.fix(root, "XXX", preparation.fd?.XXX);
                     XyPills.fix(root, "YYY", preparation.fd?.YYY);
                     return;
@@ -565,7 +580,7 @@ export default {
             };
             renderXY();
             // Carte armée : son texte se lit avec les valeurs préparées.
-            if (preparation && hasVariables) refreshDescription();
+            if (armed && hasVariables) refreshDescription();
 
             acquireIfAutomatic();
 
@@ -590,7 +605,7 @@ export default {
                 const panel = root.querySelector(".fq-play-targets");
                 const hint = root.querySelector(".fq-play-prepared-targets");
                 if (!panel || !hint) return;
-                const key = (preparation || isPrepareMode(cardContent)) ? ReactiveTargets.hintKey(cardContent) : null;
+                const key = (armed || isPrepareMode(cardContent)) ? ReactiveTargets.hintKey(cardContent) : null;
                 panel.classList.toggle("fq-play-targets--prepared", !!key);
                 hint.textContent = key ? game.i18n.localize(key) : "";
             };
@@ -675,6 +690,44 @@ export default {
                 refreshMainButton();
             });
             if (severalChoices || hasVariables) refreshMainButton();
+
+            // ── Carte armée : annuler la préparation sans fermer la fenêtre ──
+            // Le clic est intercepté en phase de capture, avant le bouton de
+            // Foundry qui fermerait le dialogue. La préparation levée, la fenêtre
+            // se remet en état de jouer la carte : ses boutons de jeu reviennent,
+            // les pastilles de X/Y aussi — sur les valeurs préparées, quand elles
+            // tiennent encore dans les bornes — et le panneau de ciblage reprend
+            // sa place.
+            root.classList.toggle(ARMED_CLASS, armed);
+            if (armed) {
+                const disarm = async () => {
+                    await PreparedCard.cancel(card);
+                    armed = false;
+                    root.classList.remove(ARMED_CLASS);
+                    root.querySelector(UNPREPARE_SELECTOR)?.remove();
+                    renderXY();
+                    acquireIfAutomatic();
+                    renderPanel();
+                    refreshDescription();
+                    refreshMainButton();
+                    // Comme à l'ouverture d'une carte ordinaire : la touche Entrée
+                    // soumet le bouton par défaut, qui doit donc avoir le focus.
+                    root.querySelector(".dialog-buttons .dialog-button.default")?.focus();
+                };
+                let disarming = null;
+                root.addEventListener("click", (event) => {
+                    if (!armed || !event.target.closest(UNPREPARE_SELECTOR)) return;
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    // Un seul désarmement à la fois. S'il échoue, la carte reste
+                    // armée et le bouton en place.
+                    disarming ??= disarm()
+                        .catch(error => console.error("fq-card-engine | Annulation de la préparation impossible", error))
+                        .finally(() => {
+                            disarming = null;
+                        });
+                }, true);
+            }
             // Nettoyage obligatoire à la fermeture de CETTE dialog : retirer le hook
             // targetToken (pas de fuite), enlever la barre et revenir à l'outil « select »
             // si on ferme en plein ciblage.

@@ -18,7 +18,7 @@
  * n'est choisi, comme le champ numérique vide que les pastilles remplacent.
  *
  * Une carte préparée a ses valeurs arrêtées : ses rangées les affichent sans
- * pastilles ({@link XyPills.fix}).
+ * pastilles ({@link XyPills.fix}), jusqu'à ce que sa préparation soit annulée.
  *
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
@@ -177,8 +177,11 @@ export default class XyPills {
 
     /**
      * Fige une variable sur une valeur déjà arrêtée — celle d'une carte préparée :
-     * la rangée l'affiche (« X = 3 ») sans plus proposer de pastilles, et
-     * {@link XyPills.read} la rend comme une valeur choisie.
+     * la rangée l'affiche (« X = 3 ») sans proposer de pastilles, et
+     * {@link XyPills.read} la rend comme une valeur choisie. Un rendu ultérieur
+     * ({@link XyPills.render}) ramène les pastilles, la valeur figée restant
+     * choisie si elle tient dans les bornes : c'est ce qui arrive quand la
+     * préparation est annulée.
      *
      * @param {HTMLElement} root     - La racine du dialogue.
      * @param {string}      variable - La variable : `XXX` ou `YYY`.
@@ -191,7 +194,8 @@ export default class XyPills {
         if (!row) {
             return;
         }
-        row.querySelector(`.${XyPills.PILLS_CLASS}`)?.remove();
+        row.querySelector(`.${XyPills.PILLS_CLASS}`)?.replaceChildren();
+        row.classList.remove(XyPills.EMPTY_CLASS);
         XyPills.#mark(row, Number.isFinite(value) ? value : null);
     }
 

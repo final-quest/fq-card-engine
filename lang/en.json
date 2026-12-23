@@ -139,6 +139,7 @@
   "FQCARDENGINE.DialogPlayFormError": "Form Error",
   "FQCARDENGINE.DialogPlayFormErrorXXX": "No value for X",
   "FQCARDENGINE.DialogPlayFormErrorYYY": "No value for Y",
+  "FQCARDENGINE.DialogPlayFormErrorPrepared": "Cancel the card's preparation before playing it",
   "FQCARDENGINE.DialogPlayXYNoValue": "No possible value",
   "FQCARDENGINE.DialogPlayXYUnaffordable": "Not enough resources for this value",
   "FQCARDENGINE.DialogPlayFormErrorMinionLocation": "Select right number of FREE minion location for this spell",

@@ -540,158 +540,281 @@ describe("playDialog", () => {
         });
 
         describe("carte déjà armée", () => {
-            const PREPARED = {"fq-card-engine": {prepared: {fd: {}, toId: "pile-1"}}};
+            const ARMED_CLASS = "fq-play-armed";
 
             /**
-             * Récupère le callback passé au dernier appel `Hooks.once("renderDialog", cb)`.
+             * Construit une carte réactive armée, dont `unsetFlag` lève réellement
+             * la préparation comme le ferait Foundry.
              *
-             * @returns {Function} Le dernier callback `renderDialog` capturé.
+             * @param {object} [fd]        L'instantané du formulaire de la préparation.
+             * @param {object} [overrides] Surcharge de la carte (choix, face…).
+             * @returns {object} La carte armée.
              */
-            function lastRenderDialogCallback() {
-                const calls = Hooks.once.mock.calls.filter(call => call[0] === "renderDialog");
-                return calls[calls.length - 1][1];
+            function makeArmedCard(fd = {}, overrides = {}) {
+                const armedCard = makeReactiveCard({
+                    flags: {"fq-card-engine": {prepared: {fd, toId: "pile-1"}}},
+                    ...overrides
+                });
+                armedCard.unsetFlag = vi.fn(async () => {
+                    delete armedCard.flags["fq-card-engine"].prepared;
+                });
+                return armedCard;
             }
 
             /**
-             * Ouvre le dialogue d'une carte et retourne ses boutons.
+             * Ouvre le dialogue d'une carte, puis le « rend » : une racine jsdom
+             * porte le formulaire et les boutons tels que Foundry les monte, et le
+             * hook `renderDialog` du dialogue y est joué.
              *
-             * @param {object} preparedCard La carte à ouvrir.
-             * @returns {Promise<object>} L'appel passé à `Dialog.wait`.
+             * @param {object}   shownCard            La carte à ouvrir.
+             * @param {object}   [options]            Les options du rendu.
+             * @param {string[]} [options.variables]  Les variables X/Y qui ont une rangée de pastilles.
+             * @param {string}   [options.selected]   Le nom du choix que porte le champ caché.
+             * @returns {Promise<{root: HTMLElement, buttons: object, defaultButton: string}>} Le dialogue rendu.
              */
-            async function openDialog(preparedCard) {
-                currentCards = makeHand([preparedCard]);
+            async function openArmedDialog(shownCard, {variables = [], selected} = {}) {
+                currentCards = makeHand([shownCard]);
                 globalThis.game.cards = [currentCards, pile];
-                await window.FqCardEngineModule.playDialog(currentCards, preparedCard);
-                return Dialog.wait.mock.calls[0][0];
+                await window.FqCardEngineModule.playDialog(currentCards, shownCard);
+                const {buttons, default: defaultButton} = Dialog.wait.mock.calls[0][0];
+                const root = document.createElement("div");
+                root.innerHTML = "<form class=\"cards-dialog\">"
+                    + (selected ? `<input type="hidden" name="nameContent" value="${selected}">` : "")
+                    + `${makeXyRowsHtml(variables)}</form>`
+                    + "<div class=\"fq-play-targets\"><div class=\"fq-play-prepared-targets\"></div></div>"
+                    + "<div class=\"dialog-buttons\">"
+                    + Object.keys(buttons).map(id => `<button class="dialog-button ${id}${id === defaultButton ? " default" : ""}"`
+                        + ` data-button="${id}"></button>`).join("")
+                    + "</div>";
+                document.body.append(root);
+                const calls = Hooks.once.mock.calls.filter(call => call[0] === "renderDialog");
+                calls[calls.length - 1][1]({element: root, close: vi.fn().mockResolvedValue(null)}, null);
+                return {root, buttons, defaultButton};
             }
 
-            test("« Annuler la préparation » remplace le bouton qui la jouerait", async () => {
+            /**
+             * Clique « Annuler la préparation » et attend que le dialogue ait levé
+             * la préparation.
+             *
+             * @param {HTMLElement} root La racine du dialogue rendu.
+             * @returns {Promise<void>}
+             */
+            async function cancelPreparation(root) {
+                root.querySelector("button[data-button=\"unprepare\"]").click();
+                await vi.waitFor(() => expect(root.classList.contains(ARMED_CLASS)).toBe(false));
+            }
+
+            let rollSpy;
+
+            beforeEach(async () => {
+                const RollService = (await import("../../src/domain/engine/roll/roll-service.js")).default;
+                // Le Roll du harnais vaut toujours 10 : pour de vraies bornes de X,
+                // une formule purement numérique est évaluée comme un nombre.
+                rollSpy = vi.spyOn(RollService, "rollResultSync").mockImplementation((formula) => {
+                    const value = Number(formula);
+                    return Number.isFinite(value) ? value : 10;
+                });
+            });
+
+            afterEach(() => {
+                rollSpy.mockRestore();
+                document.body.replaceChildren();
+            });
+
+            test("« Annuler la préparation » rejoint les boutons de jeu, que la fenêtre masque", async () => {
                 setTurn("someone-else");
 
-                const {buttons, default: defaultButton} = await openDialog(makeReactiveCard({flags: PREPARED}));
+                const {root, buttons, defaultButton} = await openArmedDialog(makeArmedCard());
 
-                expect(Object.keys(buttons)).toEqual(["unprepare"]);
+                expect(Object.keys(buttons)).toEqual(["ok", "unprepare"]);
                 expect(buttons.unprepare.label).toBe("FQCARDENGINE.CancelPreparedCard");
                 // La touche Entrée soumet le bouton par défaut : il doit exister.
-                expect(defaultButton).toBe("unprepare");
+                expect(defaultButton).toBe("ok");
+                // La classe qui masque les boutons de jeu (dialog-play.css).
+                expect(root.classList.contains(ARMED_CLASS)).toBe(true);
             });
 
-            test("à son propre tour non plus, elle ne propose pas d'être armée à nouveau", async () => {
-                setTurn();
-
-                const {buttons} = await openDialog(makeReactiveCard({flags: PREPARED}));
-
-                expect(Object.keys(buttons)).toEqual(["unprepare"]);
-            });
-
-            test("le bouton annule la préparation sans jouer la carte", async () => {
-                const reactiveCard = makeReactiveCard({flags: PREPARED});
-                reactiveCard.unsetFlag = vi.fn().mockResolvedValue(null);
+            test("tant qu'elle est armée, la touche Entrée ne la joue pas", async () => {
                 setTurn("someone-else");
+                const {root, buttons} = await openArmedDialog(makeArmedCard());
 
-                const {buttons} = await openDialog(reactiveCard);
-                await buttons.unprepare.callback([makePlayRoot()]);
-
-                expect(reactiveCard.unsetFlag).toHaveBeenCalledWith("fq-card-engine", "prepared");
+                // Entrée soumet le bouton par défaut sans passer par son clic.
+                expect(() => buttons.ok.callback([root])).toThrow("FQCARDENGINE.DialogPlayFormErrorPrepared");
                 expect(PlayCard.callBackplayCard).not.toHaveBeenCalled();
             });
 
-            test("carte à plusieurs choix : aucun bouton de choix, et le dialogue montre le choix préparé", async () => {
-                const reactiveCard = makeReactiveCard({
-                    flags: {"fq-card-engine": {prepared: {fd: {nameContent: "FQCARDCHOICE.Second"}, toId: "pile-1"}}},
-                    choices: [
-                        makePlayableChoice({name: "FQCARDCHOICE.First"}),
-                        makePlayableChoice({name: "FQCARDCHOICE.Second", reactive: true})
-                    ]
-                });
-                setTurn("someone-else");
+            test("à son propre tour, la touche Entrée ne l'arme pas une seconde fois", async () => {
+                const armedCard = makeArmedCard();
+                armedCard.setFlag = vi.fn().mockResolvedValue(null);
+                setTurn();
+                const {root, buttons} = await openArmedDialog(armedCard);
 
-                const {buttons} = await openDialog(reactiveCard);
-
-                expect(Object.keys(buttons)).toEqual(["unprepare"]);
-                expect(renderTemplateSpy).toHaveBeenCalledWith(
-                    expect.stringContaining("dialog-play.hbs"),
-                    // La bulle « réactif » est celle du second choix, pas du premier.
-                    expect.objectContaining({selectedChoiceName: "FQCARDCHOICE.Second", reactive: true})
-                );
+                expect(() => buttons.ok.callback([root])).toThrow("FQCARDENGINE.DialogPlayFormErrorPrepared");
+                expect(armedCard.setFlag).not.toHaveBeenCalled();
             });
 
-            test("carte à plusieurs choix : le dialogue rendu fige le X préparé et ne monte aucune pile de choix", async () => {
-                const reactiveCard = makeReactiveCard({
-                    flags: {"fq-card-engine": {prepared: {fd: {nameContent: "FQCARDCHOICE.Second", XXX: 2}, toId: "pile-1"}}},
+            test("annuler la préparation ne ferme pas la fenêtre", async () => {
+                const armedCard = makeArmedCard();
+                setTurn("someone-else");
+                const {root} = await openArmedDialog(armedCard);
+                // Le bouton de Foundry fermerait le dialogue : son clic ne doit pas lui parvenir.
+                const foundryClick = vi.fn();
+                root.querySelector("button[data-button=\"unprepare\"]").addEventListener("click", foundryClick);
+
+                await cancelPreparation(root);
+
+                expect(foundryClick).not.toHaveBeenCalled();
+                expect(armedCard.unsetFlag).toHaveBeenCalledExactlyOnceWith("fq-card-engine", "prepared");
+                expect(PlayCard.callBackplayCard).not.toHaveBeenCalled();
+            });
+
+            test("la préparation annulée, la fenêtre retrouve ses boutons de jeu et la carte se joue", async () => {
+                const playValidatedCard = vi.spyOn(window.FqCardEngineModule, "playValidatedCard").mockReturnValue(null);
+                setTurn("someone-else");
+                const {root, buttons} = await openArmedDialog(makeArmedCard());
+
+                await cancelPreparation(root);
+
+                expect(root.querySelector("button[data-button=\"unprepare\"]")).toBeNull();
+                expect(root.querySelector("button[data-button=\"ok\"]")).not.toBeNull();
+                // Comme à l'ouverture d'une carte ordinaire, Entrée joue : le bouton par défaut a le focus.
+                expect(document.activeElement).toBe(root.querySelector("button[data-button=\"ok\"]"));
+                buttons.ok.callback([root]);
+                expect(playValidatedCard).toHaveBeenCalledTimes(1);
+                playValidatedCard.mockRestore();
+            });
+
+            test("à son propre tour, la préparation annulée, la carte peut être armée autrement", async () => {
+                const armedCard = makeArmedCard();
+                armedCard.setFlag = vi.fn().mockResolvedValue(null);
+                setTurn();
+                const {root, buttons} = await openArmedDialog(armedCard);
+
+                await cancelPreparation(root);
+                await buttons.ok.callback([root]);
+
+                expect(armedCard.setFlag).toHaveBeenCalledWith("fq-card-engine", "prepared", expect.any(Object));
+            });
+
+            test("deux clics coup sur coup n'annulent la préparation qu'une fois", async () => {
+                const armedCard = makeArmedCard();
+                setTurn("someone-else");
+                const {root} = await openArmedDialog(armedCard);
+                const unprepare = root.querySelector("button[data-button=\"unprepare\"]");
+
+                unprepare.click();
+                unprepare.click();
+                await vi.waitFor(() => expect(root.classList.contains(ARMED_CLASS)).toBe(false));
+
+                expect(armedCard.unsetFlag).toHaveBeenCalledTimes(1);
+            });
+
+            test("si l'annulation échoue, la carte reste armée et la fenêtre ne propose toujours pas de la jouer", async () => {
+                const armedCard = makeArmedCard();
+                armedCard.unsetFlag = vi.fn().mockRejectedValue(new Error("refusé"));
+                const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+                setTurn("someone-else");
+                const {root, buttons} = await openArmedDialog(armedCard);
+
+                root.querySelector("button[data-button=\"unprepare\"]").click();
+                await vi.waitFor(() => expect(logged).toHaveBeenCalled());
+
+                expect(root.classList.contains(ARMED_CLASS)).toBe(true);
+                expect(root.querySelector("button[data-button=\"unprepare\"]")).not.toBeNull();
+                expect(() => buttons.ok.callback([root])).toThrow("FQCARDENGINE.DialogPlayFormErrorPrepared");
+                logged.mockRestore();
+            });
+
+            test("les valeurs X préparées sont affichées sans pastilles ; l'annulation ramène les pastilles sur la valeur préparée", async () => {
+                const armedCard = makeArmedCard({XXX: 3}, {
+                    face: 0, faces: [{text: "{0_damage}", img: "face.png"}],
+                    choices: [makePlayableChoice({reactive: true, damage: "XXXd6", xmin: "1", xmax: "4"})]
+                });
+                setTurn("someone-else");
+                const {root} = await openArmedDialog(armedCard, {variables: ["XXX"]});
+                root.insertAdjacentHTML("beforeend",
+                    "<div class=\"fq-card-description-box\"><span class=\"fq-card-description\"></span></div>");
+
+                expect(root.querySelectorAll(".fq-play-xy-pill")).toHaveLength(0);
+                expect(root.querySelector(".fq-play-xy-current").textContent).toBe("3");
+
+                await cancelPreparation(root);
+
+                const pills = [...root.querySelectorAll(".fq-play-xy-pill")];
+                expect(pills.map(pill => pill.textContent)).toEqual(["1", "2", "3", "4"]);
+                expect(root.querySelector(".fq-play-xy-pill--selected").textContent).toBe("3");
+                expect(root.querySelector(".fq-play-xy-current").textContent).toBe("3");
+                // La valeur préparée tient toujours : le bouton de jeu n'attend rien.
+                expect(root.querySelector("button[data-button=\"ok\"]").classList.contains("fq-play-btn--waiting")).toBe(false);
+                // Le texte de la carte se lit avec cette valeur.
+                expect(root.querySelector(".fq-card-description").innerHTML).toContain("3d6");
+            });
+
+            test("carte à plusieurs choix : le dialogue montre le choix préparé, puis rend ses boutons de choix", async () => {
+                const armedCard = makeArmedCard({nameContent: "FQCARDCHOICE.Second", XXX: 2}, {
                     choices: [
                         makePlayableChoice({name: "FQCARDCHOICE.First", damage: "XXXd6", xmin: "1", xmax: "4"}),
                         makePlayableChoice({name: "FQCARDCHOICE.Second", reactive: true, damage: "XXXd8", xmin: "1", xmax: "6"})
                     ]
                 });
                 setTurn("someone-else");
-                await openDialog(reactiveCard);
-                const root = document.createElement("div");
-                root.innerHTML = "<form class=\"cards-dialog\">"
-                    + "<input type=\"hidden\" name=\"nameContent\" value=\"FQCARDCHOICE.Second\">"
-                    + `${makeXyRowsHtml(["XXX"])}</form>`
-                    + "<div class=\"dialog-buttons\"><button class=\"dialog-button unprepare\" data-button=\"unprepare\"></button></div>";
+                // Le formulaire du harnais ne lit rien par défaut : ici, le choix que porte le champ caché.
+                globalThis.foundry.applications.ux.FormDataExtended = vi.fn().mockImplementation(function (form) {
+                    this.object = {nameContent: form?.querySelector("input[name=\"nameContent\"]")?.value};
+                });
 
-                lastRenderDialogCallback()({element: root, close: vi.fn().mockResolvedValue(null)}, null);
+                const {root, buttons} = await openArmedDialog(armedCard,
+                    {variables: ["XXX"], selected: "FQCARDCHOICE.Second"});
 
-                expect(root.querySelector(".fq-play-choices")).toBeNull();
+                expect(Object.keys(buttons)).toEqual(["choice0", "choice1", "unprepare"]);
+                expect(renderTemplateSpy).toHaveBeenCalledWith(
+                    expect.stringContaining("dialog-play.hbs"),
+                    // La bulle « réactif » est celle du second choix, pas du premier.
+                    expect.objectContaining({selectedChoiceName: "FQCARDCHOICE.Second", reactive: true})
+                );
+                // La pile des choix est montée, mais masquée tant que la carte est armée.
+                expect(root.classList.contains(ARMED_CLASS)).toBe(true);
                 expect(root.querySelectorAll(".fq-play-xy-pill")).toHaveLength(0);
                 expect(root.querySelector(".fq-play-xy-current").textContent).toBe("2");
-                // Le seul bouton n'attend rien : il n'est jamais rendu inactif.
-                const unprepare = root.querySelector("button[data-button=\"unprepare\"]");
-                expect(unprepare.classList.contains("fq-play-btn--waiting")).toBe(false);
-                expect(unprepare.hasAttribute("aria-disabled")).toBe(false);
+
+                await cancelPreparation(root);
+
+                // Le choix préparé reste entouré, ses pastilles sont celles de SES bornes.
+                expect(root.querySelector("button[data-button=\"choice1\"]").classList.contains("fq-play-choice--selected")).toBe(true);
+                expect(root.querySelectorAll(".fq-play-xy-pill")).toHaveLength(6);
+                expect(root.querySelector(".fq-play-xy-pill--selected").textContent).toBe("2");
             });
 
-            test("MJ : la défausse à la main reste proposée à côté de l'annulation", async () => {
+            test("MJ : la défausse à la main reste proposée", async () => {
                 globalThis.game.user.isGM = true;
                 setTurn("someone-else");
 
-                const {buttons} = await openDialog(makeReactiveCard({flags: PREPARED}));
+                const {buttons} = await openArmedDialog(makeArmedCard());
 
-                expect(Object.keys(buttons)).toEqual(["unprepare", "discard"]);
+                expect(Object.keys(buttons)).toEqual(["ok", "unprepare", "discard"]);
             });
 
-            test("les valeurs X préparées sont affichées, sans pastilles à choisir", async () => {
-                const reactiveCard = makeReactiveCard({
-                    flags: {"fq-card-engine": {prepared: {fd: {XXX: 3}, toId: "pile-1"}}},
-                    face: 0, faces: [{text: "{0_damage}", img: "face.png"}],
-                    choices: [makePlayableChoice({reactive: true, damage: "XXXd6", xmin: "1", xmax: "4"})]
-                });
+            test("le panneau de ciblage cède la place à la phrase des cibles préparées, et revient à l'annulation", async () => {
                 setTurn("someone-else");
-                await openDialog(reactiveCard);
-                const root = document.createElement("div");
-                root.innerHTML = `<form class="cards-dialog">${makeXyRowsHtml(["XXX"])}</form>`
-                    + "<div class=\"fq-card-description-box\"><span class=\"fq-card-description\"></span></div>";
+                const {root} = await openArmedDialog(makeArmedCard());
+                const panel = root.querySelector(".fq-play-targets");
 
-                lastRenderDialogCallback()({element: root, close: vi.fn().mockResolvedValue(null)}, null);
-
-                expect(root.querySelectorAll(".fq-play-xy-pill")).toHaveLength(0);
-                expect(root.querySelector(".fq-play-xy-pills")).toBeNull();
-                expect(root.querySelector(".fq-play-xy-current").textContent).toBe("3");
-                // Le texte de la carte se lit avec la valeur préparée.
-                expect(root.querySelector(".fq-card-description").innerHTML).toContain("3d6");
-            });
-
-            test("hors de son tour aussi, le panneau de ciblage cède la place à la phrase des cibles préparées", async () => {
-                setTurn("someone-else");
-                await openDialog(makeReactiveCard({flags: PREPARED}));
-                const root = document.createElement("div");
-                root.innerHTML = "<form class=\"cards-dialog\"></form>"
-                    + "<div class=\"fq-play-targets\"><div class=\"fq-play-prepared-targets\"></div></div>";
-
-                lastRenderDialogCallback()({element: root, close: vi.fn().mockResolvedValue(null)}, null);
-
-                expect(root.querySelector(".fq-play-targets").classList.contains("fq-play-targets--prepared")).toBe(true);
+                expect(panel.classList.contains("fq-play-targets--prepared")).toBe(true);
                 expect(root.querySelector(".fq-play-prepared-targets").textContent).toMatch(/^FQCARDENGINE\.PreparedTargets/);
+
+                await cancelPreparation(root);
+
+                expect(panel.classList.contains("fq-play-targets--prepared")).toBe(false);
+                expect(root.querySelector(".fq-play-prepared-targets").textContent).toBe("");
             });
 
-            test("une carte réactive non armée garde ses boutons de jeu", async () => {
+            test("une carte réactive non armée n'a ni bouton d'annulation ni boutons masqués", async () => {
                 setTurn("someone-else");
 
-                const {buttons} = await openDialog(makeReactiveCard());
+                const {root, buttons} = await openArmedDialog(makeReactiveCard());
 
                 expect(Object.keys(buttons)).toEqual(["ok"]);
+                expect(root.classList.contains(ARMED_CLASS)).toBe(false);
             });
         });
 

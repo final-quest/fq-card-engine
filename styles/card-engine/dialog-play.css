@@ -439,9 +439,17 @@
     }
 }
 
-/* Carte armée : « Annuler la préparation » remplace les boutons qui la joueraient
-   et prend leur place, à droite. Deux colonnes de large, comme la pile des
-   choix : son libellé ne tient pas dans la dernière sur un petit écran. */
+/* Carte armée : les boutons qui la joueraient sont masqués tant que sa
+   préparation tient (classe posée par card-actions.js, retirée quand la
+   préparation est annulée — la fenêtre reste ouverte). */
+.app.dialog.fq-play-armed:has(.fq-play-dialog) .dialog-buttons button[data-button="ok"],
+.app.dialog.fq-play-armed:has(.fq-play-dialog) .dialog-buttons .fq-play-choices {
+    display: none;
+}
+
+/* « Annuler la préparation » prend leur place, à droite. Deux colonnes de
+   large, comme la pile des choix : son libellé ne tient pas dans la dernière
+   sur un petit écran. */
 .app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="unprepare"] {
     grid-column: 3 / 5;
     grid-row: 1;

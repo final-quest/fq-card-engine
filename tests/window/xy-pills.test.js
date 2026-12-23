@@ -197,9 +197,11 @@ describe("XyPills", () => {
 
     describe("fix", () => {
         test("affiche la valeur arrêtée sans proposer de pastilles", () => {
+            XyPills.render(root, "XXX", {min: 1, max: 5});
+
             XyPills.fix(root, "XXX", 3);
 
-            expect(root.querySelector(".fq-play-xy-pills")).toBeNull();
+            expect(pills(root)).toHaveLength(0);
             expect(root.querySelector(".fq-play-xy-current").textContent).toBe("3");
             expect(XyPills.read(root)).toEqual({XXX: 3});
             expect(XyPills.missing(root)).toEqual([]);
@@ -211,13 +213,31 @@ describe("XyPills", () => {
             expect(XyPills.read(root)).toEqual({XXX: 0});
         });
 
-        test("un rendu ultérieur ne redessine pas de pastilles", () => {
+        test("un rendu ultérieur ramène les pastilles, la valeur figée restant choisie", () => {
             XyPills.fix(root, "XXX", 3);
 
             XyPills.render(root, "XXX", {min: 1, max: 5});
 
-            expect(pills(root)).toHaveLength(0);
+            expect(pills(root)).toHaveLength(5);
+            expect(root.querySelector(".fq-play-xy-pill--selected").textContent).toBe("3");
             expect(XyPills.read(root)).toEqual({XXX: 3});
+        });
+
+        test("un rendu ultérieur lâche la valeur figée qui sort des bornes", () => {
+            XyPills.fix(root, "XXX", 9);
+
+            XyPills.render(root, "XXX", {min: 1, max: 5});
+
+            expect(XyPills.read(root)).toEqual({XXX: null});
+        });
+
+        test("figer une rangée sans valeur possible retire son message", () => {
+            XyPills.render(root, "XXX", {min: 1, max: 0}, {emptyText: "Aucune valeur possible"});
+
+            XyPills.fix(root, "XXX", 3);
+
+            expect(root.querySelector(".fq-play-xy-none")).toBeNull();
+            expect(root.querySelector(".fq-play-xy-row").classList.contains("fq-play-xy-row--empty")).toBe(false);
         });
 
         test("sans valeur connue, la variable reste en attente", () => {
