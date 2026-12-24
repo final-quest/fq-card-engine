@@ -276,15 +276,134 @@ describe("Damage", () => {
             expect(twinOnGmScene.update).not.toHaveBeenCalled();
         });
 
-        it("porte l'estampille de la carte sur CHAQUE écriture de points de vie", () => {
+        it("porte l'estampille de la carte sur l'écriture de points de vie", () => {
             setupTargetActor({temp: 4, value: 20, max: 20, tempmax: 0}, {size: 0, filter: () => []});
             const play = {id: "play1", actorId: "hero1", cardName: "FQCARDTITLE.fireball", choiceName: null};
             const options = {"fq-card-engine": {play}};
 
             Damage.applyActorHpModification("token1", 10, "damageFQ", play);
 
-            expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.temp": 0}, options);
-            expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 14}, options);
+            expect(targetActor.update).toHaveBeenCalledWith(
+                {"system.attributes.hp.temp": 0, "system.attributes.hp.value": 14}, options);
+        });
+
+        describe("un coup, une écriture, et elle est attendue", () => {
+            /**
+             * Un acteur dont les écritures n'arrivent qu'après un aller-retour,
+             * comme celles de Foundry : `system.attributes.hp` garde l'ancien
+             * total tant que la mise à jour n'est pas revenue du serveur.
+             *
+             * @param {object} hp - Les points de vie de départ.
+             *
+             * @returns {object} L'acteur.
+             */
+            function networkedActor(hp) {
+                const actor = {
+                    system: {attributes: {hp: {...hp}}},
+                    effects: {size: 0, filter: () => []},
+                    update: vi.fn(async data => {
+                        await new Promise(resolve => setTimeout(resolve, 5));
+                        for (const [path, value] of Object.entries(data)) {
+                            actor.system.attributes.hp[path.split(".").pop()] = value;
+                        }
+                    })
+                };
+                game.canvas.tokens = {get: vi.fn(() => ({actor}))};
+                return actor;
+            }
+
+            // Deux moitiés de coup, c'étaient deux mouvements pour qui mesure
+            // les dégâts — et deux messages réseau.
+            it("les PV temporaires et les PV partent dans la même mise à jour", () => {
+                setupTargetActor({temp: 3, value: 20, max: 20, tempmax: 0}, {size: 0, filter: () => []});
+
+                Damage.applyActorHpModification("token1", 5, "damageFQ");
+
+                expect(targetActor.update).toHaveBeenCalledTimes(1);
+                expect(targetActor.update).toHaveBeenCalledWith(
+                    {"system.attributes.hp.temp": 0, "system.attributes.hp.value": 18});
+            });
+
+            it("la promesse ne se résout qu'une fois le coup écrit", async () => {
+                const actor = networkedActor({temp: 0, value: 20, max: 20, tempmax: 0});
+
+                const hit = Damage.applyActorHpModification("token1", 5, "damageFQ");
+                expect(actor.system.attributes.hp.value).toBe(20);
+
+                await hit;
+                expect(actor.system.attributes.hp.value).toBe(15);
+            });
+
+            // Le bug corrigé : sans attendre, le second coup lisait les points de
+            // vie d'AVANT le premier et l'effaçait en s'écrivant — 20, puis 13
+            // au lieu de 8.
+            it("deux coups de suite sur la même cible s'additionnent", async () => {
+                const actor = networkedActor({temp: 0, value: 20, max: 20, tempmax: 0});
+
+                await Damage.applyActorHpModification("token1", 5, "damageFQ");
+                await Damage.applyActorHpModification("token1", 7, "damageFQ");
+
+                expect(actor.system.attributes.hp.value).toBe(8);
+            });
+
+            // Deux JOUEURS qui frappent la même cible au même instant ne
+            // s'attendent pas entre eux : leurs coups se rejoignent chez le MJ,
+            // en deux appels distincts que rien n'ordonnait.
+            it("deux coups arrivés en même temps de deux joueurs s'additionnent aussi", async () => {
+                const actor = networkedActor({temp: 0, value: 20, max: 20, tempmax: 0});
+
+                await Promise.all([
+                    Damage.applyActorHpModification("token1", 5, "damageFQ"),
+                    Damage.applyActorHpModification("token1", 7, "damageFQ")
+                ]);
+
+                expect(actor.system.attributes.hp.value).toBe(8);
+            });
+
+            it("un coup et un soin arrivés en même temps s'appliquent tous les deux", async () => {
+                const actor = networkedActor({temp: 0, value: 10, max: 20, tempmax: 0});
+
+                await Promise.all([
+                    Damage.applyActorHpModification("token1", 6, "damageFQ"),
+                    Damage.applyActorHpModification("token1", 4, "healFQ")
+                ]);
+
+                expect(actor.system.attributes.hp.value).toBe(8);
+            });
+
+            it("les effets qui tombent avec le coup partent en une suppression, après les points de vie", async () => {
+                const order = [];
+                const effects = [
+                    {id: "bouclier", flags: {"fq-card-engine": {expireOnDamage: true}}},
+                    {id: "sommeil", flags: {"fq-card-engine": {expireOnDamage: true}}},
+                    {id: "force", flags: {"fq-card-engine": {expireOnDamage: false}}}
+                ];
+                setupTargetActor({temp: 0, value: 20, max: 20, tempmax: 0},
+                    {size: effects.length, filter: fn => effects.filter(fn)});
+                targetActor.update = vi.fn(async () => {
+                    order.push("pv");
+                });
+                targetActor.deleteEmbeddedDocuments = vi.fn(async () => {
+                    order.push("effets");
+                });
+
+                await Damage.applyActorHpModification("token1", 5, "damageFQ");
+
+                expect(targetActor.deleteEmbeddedDocuments).toHaveBeenCalledTimes(1);
+                expect(targetActor.deleteEmbeddedDocuments).toHaveBeenCalledWith("ActiveEffect", ["bouclier", "sommeil"]);
+                expect(order).toEqual(["pv", "effets"]);
+            });
+
+            it("une écriture refusée est consignée en console et ne lève pas : le jeu de celui qui frappe continue", async () => {
+                const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+                setupTargetActor({temp: 0, value: 20, max: 20, tempmax: 0}, {size: 0, filter: () => []});
+                targetActor.update = vi.fn().mockRejectedValue(new Error("acteur supprimé"));
+
+                await expect(Damage.applyActorHpModification("token1", 5, "damageFQ")).resolves.toBeUndefined();
+
+                expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("Points de vie non écrits"), expect.any(Error));
+                consoleError.mockRestore();
+            });
         });
 
         it("porte l'estampille de la carte sur un soin", () => {
@@ -311,8 +430,8 @@ describe("Damage", () => {
 
             Damage.applyActorHpModification("token1", 5, "damageFQ");
 
-            expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.temp": 0});
-            expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 18});
+            expect(targetActor.update).toHaveBeenCalledWith(
+                {"system.attributes.hp.temp": 0, "system.attributes.hp.value": 18});
         });
 
         it("damageFQ: bounds hp.value to 0 when damages exceed remaining hp", () => {
@@ -323,46 +442,47 @@ describe("Damage", () => {
             expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 0});
         });
 
-        it("damageFQ: removes effects flagged expireOnDamage only", () => {
-            const expiringEffect = {flags: {"fq-card-engine": {expireOnDamage: true}}, delete: vi.fn()};
-            const persistentEffect = {flags: {"fq-card-engine": {expireOnDamage: false}}, delete: vi.fn()};
+        it("damageFQ: removes effects flagged expireOnDamage only", async () => {
+            const expiringEffect = {id: "expiring", flags: {"fq-card-engine": {expireOnDamage: true}}};
+            const persistentEffect = {id: "persistent", flags: {"fq-card-engine": {expireOnDamage: false}}};
             setupTargetActor({temp: 0, value: 20, max: 20, tempmax: 0}, {
                 size: 2,
                 filter: (fn) => [expiringEffect, persistentEffect].filter(fn)
             });
+            targetActor.deleteEmbeddedDocuments = vi.fn().mockResolvedValue();
 
-            Damage.applyActorHpModification("token1", 5, "damageFQ");
+            await Damage.applyActorHpModification("token1", 5, "damageFQ");
 
-            expect(expiringEffect.delete).toHaveBeenCalledTimes(1);
-            expect(persistentEffect.delete).not.toHaveBeenCalled();
+            expect(targetActor.deleteEmbeddedDocuments).toHaveBeenCalledWith("ActiveEffect", ["expiring"]);
         });
 
-        it("damageFQ: le bouclier marqué expireOnTempHpSpent tombe quand les PV retombent au maximum nu", () => {
-            const shield = {flags: {"fq-card-engine": {expireOnTempHpSpent: true}}, delete: vi.fn()};
-            const plainEffect = {flags: {"fq-card-engine": {expireOnDamage: false}}, delete: vi.fn()};
+        it("damageFQ: le bouclier marqué expireOnTempHpSpent tombe quand les PV retombent au maximum nu", async () => {
+            const shield = {id: "shield", flags: {"fq-card-engine": {expireOnTempHpSpent: true}}};
+            const plainEffect = {id: "plain", flags: {"fq-card-engine": {expireOnDamage: false}}};
             setupTargetActor({temp: 0, value: 26, max: 20, tempmax: 6}, {
                 size: 2,
                 filter: (fn) => [shield, plainEffect].filter(fn)
             });
+            targetActor.deleteEmbeddedDocuments = vi.fn().mockResolvedValue();
 
-            Damage.applyActorHpModification("token1", 6, "damageFQ");
+            await Damage.applyActorHpModification("token1", 6, "damageFQ");
 
             expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 20});
-            expect(shield.delete).toHaveBeenCalledTimes(1);
-            expect(plainEffect.delete).not.toHaveBeenCalled();
+            expect(targetActor.deleteEmbeddedDocuments).toHaveBeenCalledWith("ActiveEffect", ["shield"]);
         });
 
-        it("damageFQ: le bouclier survit tant qu'il reste des PV temporaires au-dessus du maximum", () => {
-            const shield = {flags: {"fq-card-engine": {expireOnTempHpSpent: true}}, delete: vi.fn()};
+        it("damageFQ: le bouclier survit tant qu'il reste des PV temporaires au-dessus du maximum", async () => {
+            const shield = {id: "shield", flags: {"fq-card-engine": {expireOnTempHpSpent: true}}};
             setupTargetActor({temp: 0, value: 26, max: 20, tempmax: 6}, {
                 size: 1,
                 filter: (fn) => [shield].filter(fn)
             });
+            targetActor.deleteEmbeddedDocuments = vi.fn().mockResolvedValue();
 
-            Damage.applyActorHpModification("token1", 3, "damageFQ");
+            await Damage.applyActorHpModification("token1", 3, "damageFQ");
 
             expect(targetActor.update).toHaveBeenCalledWith({"system.attributes.hp.value": 23});
-            expect(shield.delete).not.toHaveBeenCalled();
+            expect(targetActor.deleteEmbeddedDocuments).not.toHaveBeenCalled();
         });
 
         it("healFQ: bounds the heal to max + tempmax", () => {

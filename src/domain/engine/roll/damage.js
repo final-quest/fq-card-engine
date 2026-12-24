@@ -10,6 +10,7 @@ import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import PlaySource from "../shared/play-source.js";
 import TokenRef from "../shared/token-ref.js";
 import CombatRef from "../shared/combat-ref.js";
+import SerialUtils from "../../../core/utils/serial.utils.js";
 
 /**
  * Utilitaires de calcul et d'application des dégâts et des soins FQ : jets de dés
@@ -712,53 +713,113 @@ export default class Damage {
      * scène : le coup s'applique même quand le MJ affiche une autre scène que
      * celle du combat, où un id nu ne désignait plus personne.
      *
+     * UN coup, UNE écriture, et elle est ATTENDUE. Les points de vie
+     * temporaires et les points de vie partent dans la même mise à jour — un
+     * seul mouvement pour qui mesure le coup, au lieu de deux moitiés —, et les
+     * effets qui tombent avec lui en une seule suppression. La promesse rendue
+     * ne se résout qu'une fois le tout arrivé : le client qui joue attend donc
+     * que le coup soit écrit avant d'envoyer le suivant. Sans cela, deux coups
+     * de suite sur la même cible lisaient tous deux les points de vie d'AVANT
+     * le premier, et le second effaçait le premier en s'écrivant.
+     *
+     * Les coups d'une MÊME cible passent en outre l'un après l'autre ici, chez
+     * le MJ (cf. {@link SerialUtils.run}) : deux joueurs qui la frappent au
+     * même instant ne s'attendent pas entre eux, et c'est ici que leurs coups
+     * se rejoignent.
+     *
+     * Une écriture refusée est consignée en console et ne lève pas : le jeu de
+     * celui qui frappe continue, comme avant.
+     *
      * @param {string}  targetId   - La référence du token cible : son uuid, ou son id nu.
      * @param {number}  value      - Le montant à appliquer (positif).
      * @param {string}  typeAction - Le type d'action (« damageFQ » ou « healFQ »).
      * @param {?object} [play]     - L'estampille du jeu de carte, null hors carte.
      *
-     * @returns {void}
+     * @returns {Promise<void>} Résolue quand le coup est écrit.
      */
-    static applyActorHpModification(targetId, value, typeAction, play = null) {
+    static async applyActorHpModification(targetId, value, typeAction, play = null) {
         const targetActor = TokenRef.actorOf(targetId);
         if (!targetActor) return;
-        if (typeAction === "damageFQ") {
-            if (targetActor.system.attributes.hp.temp > value) {
-                PlaySource.update(targetActor, {"system.attributes.hp.temp": targetActor.system.attributes.hp.temp - value}, play);
-                value = 0;
-            } else if (targetActor.system.attributes.hp.temp > 0) {
-                value -= targetActor.system.attributes.hp.temp;
-                PlaySource.update(targetActor, {"system.attributes.hp.temp": 0}, play);
+        try {
+            await SerialUtils.run(targetActor, () => {
+                if (typeAction === "damageFQ") {
+                    return Damage.#applyDamage(targetActor, value, play);
+                }
+                if (typeAction === "healFQ") {
+                    return Damage.#applyHeal(targetActor, value, play);
+                }
+            });
+        } catch (error) {
+            console.error("fq-card-engine | Points de vie non écrits", error);
+        }
+    }
+
+    /**
+     * Écrit un soin, plafonné au maximum relevé (max + tempmax).
+     *
+     * @param {object}  targetActor - L'acteur soigné.
+     * @param {number}  value       - Le soin.
+     * @param {?object} play        - L'estampille du jeu de carte, null hors carte.
+     *
+     * @returns {Promise<void>} Résolue quand les points de vie sont écrits.
+     */
+    static async #applyHeal(targetActor, value, play) {
+        const hp = targetActor.system.attributes.hp;
+        await PlaySource.update(targetActor,
+            {"system.attributes.hp.value": Math.min(hp.value + value, hp.max + hp.tempmax)}, play);
+    }
+
+    /**
+     * Écrit des dégâts : les points de vie temporaires les absorbent d'abord, le
+     * reste entame les points de vie, bornés à 0 ; puis tombent les effets
+     * marqués `expireOnDamage` et, quand les points de vie retombent au maximum
+     * nu, ceux marqués `expireOnTempHpSpent`.
+     *
+     * @param {object}  targetActor - L'acteur frappé.
+     * @param {number}  value       - Les dégâts.
+     * @param {?object} play        - L'estampille du jeu de carte, null hors carte.
+     *
+     * @returns {Promise<void>} Résolue quand points de vie et effets sont écrits.
+     */
+    static async #applyDamage(targetActor, value, play) {
+        const hp = targetActor.system.attributes.hp;
+        const change = {};
+        let remaining = value;
+        if (hp.temp > 0) {
+            const absorbed = Math.min(hp.temp, remaining);
+            if (absorbed) {
+                change["system.attributes.hp.temp"] = hp.temp - absorbed;
             }
-            // Le total d'arrivée est RETENU plutôt que relu sur l'acteur : la mise
-            // à jour part sans être attendue, et `system.attributes.hp` rendrait
-            // encore l'ancien total au moment de juger du bouclier.
-            let hpAfterDamage = targetActor.system.attributes.hp.value;
-            if (value > 0) {
-                hpAfterDamage = Math.max(0, hpAfterDamage - value);
-                PlaySource.update(targetActor, {"system.attributes.hp.value": hpAfterDamage}, play);
-            }
-            if (targetActor?.effects && targetActor.effects.size > 0) {
-                // Les PV temporaires FQ sont le SURPLUS au-dessus du maximum : un
-                // effet relève le plafond (`hp.tempmax`) et un gain de PV le
-                // remplit. Retomber au maximum NU — et non à `effectiveMax`, qui
-                // porte encore le bonus du bouclier — c'est les avoir tous bus :
-                // le bouclier n'a plus rien à absorber et tombe, aura comprise.
-                const tempHpSpent = hpAfterDamage <= targetActor.system.attributes.hp.max;
-                targetActor.effects.filter(effect => {
-                    const flags = effect?.flags?.[FqCardEngineModule.moduleName] ?? {};
-                    return flags.expireOnDamage || (tempHpSpent && flags.expireOnTempHpSpent);
-                }).forEach(effect => {
-                    effect.delete();
-                });
-            }
-        } else if (typeAction === "healFQ") {
-            const max = targetActor.system.attributes.hp.max + targetActor.system.attributes.hp.tempmax;
-            if (max >= (targetActor.system.attributes.hp.value + value)) {
-                PlaySource.update(targetActor, {"system.attributes.hp.value": targetActor.system.attributes.hp.value + value}, play);
-            } else {
-                PlaySource.update(targetActor, {"system.attributes.hp.value": max}, play);
-            }
+            remaining -= absorbed;
+        }
+        // Le total d'arrivée est RETENU plutôt que relu sur l'acteur : c'est lui
+        // qui juge du bouclier, quoi que rende `system.attributes.hp` entre-temps.
+        let hpAfterDamage = hp.value;
+        if (remaining > 0) {
+            hpAfterDamage = Math.max(0, hp.value - remaining);
+            change["system.attributes.hp.value"] = hpAfterDamage;
+        }
+        // Les effets qui tombent sont relevés AVANT l'écriture : ce sont ceux que
+        // la cible portait quand le coup l'a touchée.
+        //
+        // Les PV temporaires FQ sont le SURPLUS au-dessus du maximum : un effet
+        // relève le plafond (`hp.tempmax`) et un gain de PV le remplit. Retomber
+        // au maximum NU — et non à `effectiveMax`, qui porte encore le bonus du
+        // bouclier — c'est les avoir tous bus : le bouclier n'a plus rien à
+        // absorber et tombe, aura comprise.
+        const tempHpSpent = hpAfterDamage <= hp.max;
+        const expired = targetActor.effects?.size > 0
+            ? targetActor.effects.filter(effect => {
+                const flags = effect?.flags?.[FqCardEngineModule.moduleName] ?? {};
+                return flags.expireOnDamage || (tempHpSpent && flags.expireOnTempHpSpent);
+            }).map(effect => effect.id)
+            : [];
+
+        if (Object.keys(change).length) {
+            await PlaySource.update(targetActor, change, play);
+        }
+        if (expired.length) {
+            await targetActor.deleteEmbeddedDocuments("ActiveEffect", expired);
         }
     }
 

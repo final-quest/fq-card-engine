@@ -1,5 +1,6 @@
 import {socket} from "../../../hook/integration/socketlib.hook.js";
 import CombatRef from "./combat-ref.js";
+import CombatJournal from "./combat-journal.js";
 
 /**
  * Le journal des DÉFAUSSES d'un combat : les cartes qui quittent une main sans
@@ -69,29 +70,28 @@ export default class DiscardJournal {
      *                                (cf. {@link CombatRef}) : le MJ écrit dans celui-là, et non
      *                                dans celui qu'il affiche. Omis, le combat affiché, comme avant.
      *
-     * @returns {void}
+     * @returns {Promise<void>} Résolue quand l'entrée est écrite, à son tour
+     *          parmi les écritures du combat (cf. {@link CombatJournal}). Une
+     *          écriture refusée est consignée en console.
      */
-    static write(actorId, cardNames, cause, combatId = undefined) {
+    static async write(actorId, cardNames, cause, combatId = undefined) {
         const cards = DiscardJournal.#names(cardNames);
         const combat = CombatRef.resolve(combatId);
         if (!combat || !cards.length) {
             return;
         }
-        // Copie du tableau : `flags.fq.discards` peut être la référence live du
-        // document, et y pousser avant l'update ferait conclure à Foundry que
-        // rien n'a changé.
-        const discards = [...(combat.flags?.fq?.discards ?? [])];
-        discards.push({
+        const entry = {
             actorId: actorId ?? null,
             cards,
             cause,
             round: combat.round,
             turn: combat.turn
-        });
-
-        combat.update({
-            "flags.fq": {discards}
-        });
+        };
+        try {
+            await CombatJournal.append(combat, "discards", entry);
+        } catch (error) {
+            console.error("fq-card-engine | Défausse non consignée au journal du combat", error);
+        }
     }
 
     /**

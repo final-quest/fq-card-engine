@@ -7,6 +7,7 @@ import {createStatus, createWarning} from "../../core/utils/chat.utils.js";
 import TargetingPredicates from "./shared/targeting-predicates.js";
 import DiscardJournal from "./shared/discard-journal.js";
 import CombatRef from "./shared/combat-ref.js";
+import CombatJournal from "./shared/combat-journal.js";
 
 /**
  * Orchestration du jeu d'une carte : gestion des cartes rejouables
@@ -399,30 +400,35 @@ export default class PlayCard {
      *                                       celui-là, et non dans celui qu'il affiche. Omis, le
      *                                       combat affiché, comme avant.
      *
-     * @returns {void}
+     * @returns {Promise<void>} Résolue quand l'entrée est ÉCRITE : le client qui
+     *          joue attend ainsi que sa carte soit au journal avant de passer à la
+     *          suite, et deux cartes rapprochées ne s'effacent plus l'une l'autre
+     *          (cf. {@link CombatJournal}). Une écriture refusée est consignée en
+     *          console et ne défait jamais un jeu déjà fait.
      */
-    static logCardPlayed(initResultatArray, cardContent, actorId, targetsId, cardName = null, actorTokenId = null,
-        cost = null, combatId = undefined) {
+    static async logCardPlayed(initResultatArray, cardContent, actorId, targetsId, cardName = null,
+        actorTokenId = null, cost = null, combatId = undefined) {
         const combat = CombatRef.resolve(combatId);
-        if (combat) {
-            // Copie du tableau : muter en place celui des flags rendrait le diff
-            // de `update()` vide, et l'entrée ne serait ni persistée ni diffusée.
-            const FQLogs = [...(combat.flags.fq?.logs ?? [])];
-            FQLogs.push({
-                "actorId": actorId,
-                "actorTokenId": actorTokenId ?? null,
-                "targetsId": targetsId ?? [],
-                "cardName": cardName ?? null,
-                "round": combat.round,
-                "turn": combat.turn,
-                resultArray: {...initResultatArray},
-                "cardContent": {...cardContent},
-                ...(cost ? {cost: {...cost}} : {})
-            });
-
-            combat.update({
-                "flags.fq": {logs: FQLogs}
-            });
+        if (!combat) {
+            return;
+        }
+        // Round et tour du moment où la carte est jouée, pas de celui où
+        // l'entrée finit par s'écrire.
+        const entry = {
+            "actorId": actorId,
+            "actorTokenId": actorTokenId ?? null,
+            "targetsId": targetsId ?? [],
+            "cardName": cardName ?? null,
+            "round": combat.round,
+            "turn": combat.turn,
+            resultArray: {...initResultatArray},
+            "cardContent": {...cardContent},
+            ...(cost ? {cost: {...cost}} : {})
+        };
+        try {
+            await CombatJournal.append(combat, "logs", entry);
+        } catch (error) {
+            console.error("fq-card-engine | Carte jouée non consignée au journal du combat", error);
         }
     }
 }

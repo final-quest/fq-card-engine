@@ -322,9 +322,9 @@ describe("Application directe des PV (socket MJ, EXHA-02) — PV temporaires et 
 
         Damage.applyActorHpModification("target-token", 6, "damageFQ");
 
-        expect(update).toHaveBeenCalledTimes(2);
-        expect(update).toHaveBeenNthCalledWith(1, {"system.attributes.hp.temp": 0});
-        expect(update).toHaveBeenNthCalledWith(2, {"system.attributes.hp.value": 18});
+        // Un coup, UNE écriture : PV temporaires et PV partent ensemble.
+        expect(update).toHaveBeenCalledTimes(1);
+        expect(update).toHaveBeenCalledWith({"system.attributes.hp.temp": 0, "system.attributes.hp.value": 18});
     });
 
     test("dégâts : sans PV temporaires, les PV normaux sont bornés à 0 minimum", () => {

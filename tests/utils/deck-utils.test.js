@@ -583,33 +583,106 @@ describe("TradingCards", () => {
 
         // L'id d'acteur ne distingue pas deux PNJ non liés posés depuis le même
         // acteur : c'est le jeton qui dit lequel a joué.
-        it("journalise le jeton de l'auteur, ou null quand l'appelant n'en fournit pas", () => {
+        it("journalise le jeton de l'auteur, ou null quand l'appelant n'en fournit pas", async () => {
             const updateMock = vi.fn();
             game.combat = {flags: {fq: {logs: []}}, round: 2, turn: 1, update: updateMock};
 
-            PlayCard.logCardPlayed([], {targetType: "Default"}, "spider", ["target1"], null, "tok-2");
+            await PlayCard.logCardPlayed([], {targetType: "Default"}, "spider", ["target1"], null, "tok-2");
             expect(updateMock.mock.calls[0][0]["flags.fq"].logs[0]).toEqual(
                 expect.objectContaining({actorId: "spider", actorTokenId: "tok-2"}));
 
-            PlayCard.logCardPlayed([], {targetType: "Default"}, "spider", ["target1"]);
+            await PlayCard.logCardPlayed([], {targetType: "Default"}, "spider", ["target1"]);
             expect(updateMock.mock.calls[1][0]["flags.fq"].logs[0].actorTokenId).toBeNull();
         });
 
         // Une activité dnd5e ne porte pas son coût dans son contenu : il est
         // journalisé à part, et seulement quand l'appelant en fournit un.
-        it("journalise le coût à part du contenu, et n'écrit pas le champ sans coût fourni", () => {
+        it("journalise le coût à part du contenu, et n'écrit pas le champ sans coût fourni", async () => {
             const updateMock = vi.fn();
             game.combat = {flags: {fq: {logs: []}}, round: 2, turn: 1, update: updateMock};
             const cost = {action: -1, mana: -2, zeal: 0};
 
-            PlayCard.logCardPlayed([], {damage: "2d6"}, "me", ["target1"], null, "tok-1", cost);
+            await PlayCard.logCardPlayed([], {damage: "2d6"}, "me", ["target1"], null, "tok-1", cost);
             const logged = updateMock.mock.calls[0][0]["flags.fq"].logs[0];
             expect(logged.cost).toEqual(cost);
             expect(logged.cost).not.toBe(cost);
             expect(logged.cardContent).toEqual({damage: "2d6"});
 
-            PlayCard.logCardPlayed([], {damage: "2d6"}, "me", ["target1"]);
+            await PlayCard.logCardPlayed([], {damage: "2d6"}, "me", ["target1"]);
             expect(updateMock.mock.calls[1][0]["flags.fq"].logs[0]).not.toHaveProperty("cost");
+        });
+
+        describe("deux cartes rapprochées", () => {
+            /**
+             * Un combat dont les écritures n'arrivent qu'après un aller-retour,
+             * comme celles de Foundry : ses flags gardent l'ancien journal tant
+             * que la mise à jour n'est pas revenue du serveur.
+             *
+             * @returns {object} Le combat.
+             */
+            function networkedCombat() {
+                const combat = {
+                    id: "combat", round: 2, turn: 1, flags: {fq: {logs: []}},
+                    update: vi.fn(async data => {
+                        await new Promise(resolve => setTimeout(resolve, 5));
+                        combat.flags.fq = {...combat.flags.fq, ...data["flags.fq"]};
+                    })
+                };
+                return combat;
+            }
+
+            // Le bug corrigé : la seconde écriture relisait le journal d'AVANT
+            // la première et l'effaçait en se réécrivant. La carte disparaissait
+            // du journal — donc des conditions de carte et des statistiques.
+            it("aucune ne s'efface : la seconde attend que la première soit arrivée", async () => {
+                game.combat = networkedCombat();
+
+                const first = PlayCard.logCardPlayed([], {}, "hero", [], "FQCARDTITLE.First");
+                const second = PlayCard.logCardPlayed([], {}, "ally", [], "FQCARDTITLE.Second");
+                await Promise.all([first, second]);
+
+                expect(game.combat.flags.fq.logs.map(log => log.cardName))
+                    .toEqual(["FQCARDTITLE.First", "FQCARDTITLE.Second"]);
+            });
+
+            it("la promesse ne se résout qu'une fois la carte au journal", async () => {
+                game.combat = networkedCombat();
+
+                const logged = PlayCard.logCardPlayed([], {}, "hero", [], "FQCARDTITLE.First");
+                expect(game.combat.flags.fq.logs).toHaveLength(0);
+
+                await logged;
+                expect(game.combat.flags.fq.logs).toHaveLength(1);
+            });
+
+            it("chaque entrée garde le round et le tour du moment où la carte est jouée", async () => {
+                game.combat = networkedCombat();
+
+                const first = PlayCard.logCardPlayed([], {}, "hero", [], "FQCARDTITLE.First");
+                const second = PlayCard.logCardPlayed([], {}, "ally", [], "FQCARDTITLE.Second");
+                // Le tour change pendant que la seconde attend d'être écrite.
+                game.combat.turn = 2;
+                await Promise.all([first, second]);
+
+                expect(game.combat.flags.fq.logs.map(log => log.turn)).toEqual([1, 1]);
+            });
+
+            it("une écriture refusée est consignée en console, ne lève pas et ne retient pas la suivante", async () => {
+                const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+                game.combat = networkedCombat();
+                const write = game.combat.update.getMockImplementation();
+                game.combat.update.mockRejectedValueOnce(new Error("combat verrouillé")).mockImplementation(write);
+
+                const first = PlayCard.logCardPlayed([], {}, "hero", [], "FQCARDTITLE.First");
+                const second = PlayCard.logCardPlayed([], {}, "ally", [], "FQCARDTITLE.Second");
+
+                await expect(first).resolves.toBeUndefined();
+                await second;
+                expect(consoleError).toHaveBeenCalledWith(
+                    expect.stringContaining("Carte jouée non consignée"), expect.any(Error));
+                expect(game.combat.flags.fq.logs.map(log => log.cardName)).toEqual(["FQCARDTITLE.Second"]);
+                consoleError.mockRestore();
+            });
         });
 
         it("n'ajoute pas l'entrée dans le tableau des flags : muter en place viderait le diff de update()", () => {

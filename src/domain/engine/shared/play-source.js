@@ -2,8 +2,8 @@
  * Quelle carte est derrière ce qui arrive en combat.
  *
  * Une carte jouée bouge des points de vie en plusieurs écritures — une par
- * cible, deux quand des points de vie temporaires absorbent une part du coup,
- * une de plus pour ce qu'elle coûte ou rend à son lanceur. Rien, sur ces
+ * coup porté à une cible, points de vie temporaires compris, et une de plus
+ * pour ce qu'elle coûte ou rend à son lanceur. Rien, sur ces
  * écritures, ne dit de quelle carte elles viennent : le journal du combat
  * (`PlayCard.logCardPlayed`) n'est écrit qu'APRÈS elles, et il porte ce que la
  * carte a annoncé, pas ce qui a réellement bougé — un coup de 30 sur une cible à

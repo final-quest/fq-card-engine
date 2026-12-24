@@ -119,6 +119,37 @@ describe("DiscardJournal", () => {
             expect(() => DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost")).not.toThrow();
         });
 
+        // Trois cartes défaussées coup sur coup par le MJ (Maj+clic) : chaque
+        // écriture relisait le journal d'avant la précédente et l'effaçait.
+        it("des défausses rapprochées s'additionnent, et la promesse attend l'écriture", async () => {
+            const combat = {
+                round: 2, turn: 1, flags: {},
+                update: vi.fn(async data => {
+                    await new Promise(resolve => setTimeout(resolve, 5));
+                    combat.flags.fq = {...combat.flags.fq, ...data["flags.fq"]};
+                })
+            };
+            globalThis.game.combat = combat;
+
+            const first = DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "manual");
+            const second = DiscardJournal.write("hero1", ["FQCARDTITLE.b"], "manual");
+            expect(combat.flags.fq).toBeUndefined();
+            await Promise.all([first, second]);
+
+            expect(combat.flags.fq.discards.map(entry => entry.cards)).toEqual([["FQCARDTITLE.a"], ["FQCARDTITLE.b"]]);
+        });
+
+        it("une écriture refusée est consignée en console et ne lève pas", async () => {
+            const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+            game.combat.update.mockRejectedValueOnce(new Error("combat verrouillé"));
+
+            await expect(DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost")).resolves.toBeUndefined();
+
+            expect(consoleError).toHaveBeenCalledWith(
+                expect.stringContaining("Défausse non consignée"), expect.any(Error));
+            consoleError.mockRestore();
+        });
+
         describe("quand le MJ affiche une autre scène", () => {
             let playersCombat;
 
