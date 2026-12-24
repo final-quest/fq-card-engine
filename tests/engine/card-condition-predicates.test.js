@@ -344,6 +344,16 @@ describe("CardCondition — portée et géométrie des cibles", () => {
         expect(CardCondition.targetsWithinReach({minReach: "0", maxReach: "6"})).toBe(true);
     });
 
+    it("targetsWithinReach : une portée maximale sans limite (`infini`) ne garde que la portée minimale", () => {
+        const far = foe(500 * GRID, 0);
+        mountScene({tokens: [me(), far], targets: [far]});
+        expect(CardCondition.targetsWithinReach({minReach: "2", maxReach: "infini"})).toBe(true);
+
+        const close = foe(GRID, 0);
+        mountScene({tokens: [me(), close], targets: [close]});
+        expect(CardCondition.targetsWithinReach({minReach: "2", maxReach: "infini"})).toBe(false);
+    });
+
     it("targetsAlignedWithSelf : toutes les cibles sur ma colonne ou ma ligne", () => {
         const a = makeToken({id: "a", actorId: "a", x: 0, y: 2 * GRID});
         const b = makeToken({id: "b", actorId: "b", x: 0, y: 5 * GRID});

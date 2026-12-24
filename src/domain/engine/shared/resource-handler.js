@@ -4,6 +4,7 @@ import Constants from "../../constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {createWarning} from "../../../core/utils/chat.utils.js";
 import PlaySource from "./play-source.js";
+import CardBound from "../../system/cards/card-bound.js";
 
 
 /**
@@ -308,12 +309,13 @@ export default class ResourceHandler {
      * DEUX appelants qui traduisent ensuite le verdict à leur façon :
      * - la dialog (`playValidatedCard`) → `FormError` (garde la dialog ouverte) ;
      * - l'intégration dnd5e (`dnd5e.hook`) → message de chat + booléen (via `warnTargeting`).
-     * Les valeurs `nbTargets`/`minReach`/`maxReach` sont supposées déjà RÉSOLUES.
+     * Les valeurs `nbTargets`/`minReach`/`maxReach` sont supposées déjà RÉSOLUES ;
+     * une borne sans limite y garde son mot-clé `infini` ({@link CardBound}).
      *
      * @param {object} actor        - L'acteur lanceur.
-     * @param {number} nbTargets    - Le nombre de cibles autorisé (falsy = une seule).
+     * @param {number|string} nbTargets - Le nombre de cibles autorisé (falsy = une seule).
      * @param {number} minReach     - La portée minimale (en cases).
-     * @param {number} maxReach     - La portée maximale (en cases).
+     * @param {number|string} maxReach  - La portée maximale (en cases).
      * @param {string} [targetType=CardFqSystem.TARGET_TYPE_DEFAULT] - Le type de ciblage FQ.
      *
      * @returns {{verdict: string, targets: object[], outOfReach: {target: object, dist: number}[], blocked: object[]}}
@@ -374,7 +376,7 @@ export default class ResourceHandler {
         } else if (verdict === V.OUT_OF_REACH) {
             outOfReach.forEach(({target, dist}) => {
                 createWarning(game.i18n.format("FQCARDENGINE.WarningMsgCantReachTarget", {
-                    targetName: target.name, minReach, maxReach, dist
+                    targetName: target.name, minReach, maxReach: CardBound.label(maxReach), dist
                 }), {actor: Constants.actorCurrent});
             });
         } else if (verdict === V.BLOCKED_BY_WALL) {
@@ -388,12 +390,12 @@ export default class ResourceHandler {
 
     /**
      * Détermine le nombre de cibles autorisé d'après le gabarit de ciblage :
-     * la valeur déclarée pour une cible unique, un très grand nombre pour une
-     * zone d'effet, 1 par défaut.
+     * la valeur déclarée pour une cible unique, aucune limite pour une zone
+     * d'effet ({@link CardBound.UNLIMITED}), 1 par défaut.
      *
      * @param {object} target - La configuration de ciblage (`template.type`, `value`).
      *
-     * @returns {number} Le nombre de cibles autorisé.
+     * @returns {number|string} Le nombre de cibles autorisé, ou `infini`.
      */
     static determineNbTargets(target) {
         const singleTargets = ["self", "enemy", "creature", "ally", "object", "creatureOrObject", "willing", "any", "space"];
@@ -403,7 +405,7 @@ export default class ResourceHandler {
         if (singleTargets.includes(target?.template?.type)) {
             return target?.value ?? 1;
         } else if (areaTargets.includes(target?.template?.type)) {
-            return 99999;
+            return CardBound.UNLIMITED;
         } else {
             return 1;
         }

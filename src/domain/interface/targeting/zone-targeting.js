@@ -5,6 +5,7 @@ import RollService from "../../engine/roll/roll-service.js";
 import TargetingPredicates from "../../engine/shared/targeting-predicates.js";
 import Geometry from "../../engine/shared/geometry.js";
 import LineOfSight from "../../engine/shared/line-of-sight.js";
+import CardBound from "../../system/cards/card-bound.js";
 
 /**
  * Ciblage par zone (targetType « Zone ») : pose interactive d'une forme sur le
@@ -416,15 +417,16 @@ export default class ZoneTargeting {
      * @param {object} casterToken - Le document token du lanceur.
      * @param {object} region      - La région posée (sa première forme porte l'origine).
      *
-     * @returns {{minReach: number, maxReach: number, dist: number}|null}
-     *          Le détail hors-portée (pour le message formaté), ou null si la zone est à portée.
+     * @returns {{minReach: number, maxReach: number|string, dist: number}|null}
+     *          Le détail hors-portée (pour le message formaté, « ∞ » pour une portée
+     *          sans limite), ou null si la zone est à portée.
      */
     static checkZoneReach(cardContent, casterToken, region) {
         if (!cardContent?.minReach && !cardContent?.maxReach) {
             return null;
         }
         const minReach = RollService.resolveOrZero(cardContent.minReach);
-        const maxReach = RollService.resolveOrZero(cardContent.maxReach) + Constants.rangeBonus;
+        const maxReach = RollService.resolveBound(cardContent.maxReach) + Constants.rangeBonus;
 
         // Origine ramenée au coin de sa case pour mesurer en cases entières,
         // comme la géométrie token → token.
@@ -433,6 +435,6 @@ export default class ZoneTargeting {
             casterToken.x, casterToken.y, originX, originY,
             casterToken.width, 1, casterToken.height, 1);
 
-        return (minReach > dist || maxReach < dist) ? {minReach, maxReach, dist} : null;
+        return (minReach > dist || maxReach < dist) ? {minReach, maxReach: CardBound.label(maxReach), dist} : null;
     }
 }

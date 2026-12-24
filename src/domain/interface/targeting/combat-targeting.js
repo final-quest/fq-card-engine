@@ -71,6 +71,6 @@ export default class CombatTargeting {
     static acquireTargets(cardContent, fd = {}) {
         const cc = ZoneTargeting.resolveCardContent(cardContent, fd);
         return CombatTargeting.acquireCombatants(cc.targetType,
-            RollService.resolveOrZero(cc.minReach), RollService.resolveOrZero(cc.maxReach));
+            RollService.resolveOrZero(cc.minReach), RollService.resolveBound(cc.maxReach));
     }
 }

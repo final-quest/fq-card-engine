@@ -5,6 +5,7 @@ import Constants from "../../constants.js";
 import RollService from "../../engine/roll/roll-service.js";
 import Geometry from "../../engine/shared/geometry.js";
 import LineOfSight from "../../engine/shared/line-of-sight.js";
+import CardBound from "../../system/cards/card-bound.js";
 
 /**
  * View-model d'affichage du ciblage pour la "dialog-play" .
@@ -16,7 +17,7 @@ export default class TargetingView {
      * @param {object} cardContent - Le choix de carte sélectionné.
      * @param {object} [fd={}]     - Les données du formulaire (XXX/YYY saisis).
      *
-     * @returns {{manual: boolean, isZone: boolean|undefined, required: number, count: number, minReach: *, maxReach: *, targets: object[]}}
+     * @returns {{manual: boolean, isZone: boolean|undefined, required: number, requiredLabel: (number|string|undefined), count: number, minReach: *, maxReach: *, targets: object[]}}
      *          Le view-model : ciblage manuel ?, ciblage par zone ?, nombre requis, nombre courant, portées résolues, et les cibles courantes.
      */
     static build(cardContent, fd = {}) {
@@ -33,13 +34,14 @@ export default class TargetingView {
 
         const cc = ZoneTargeting.resolveCardContent(cardContent, fd);
 
-        const required = (cc.nbTargets ? RollService.rollResultSync(cc.nbTargets) : cc.nbTargets) || 1;
+        const required = (cc.nbTargets ? RollService.resolveBound(cc.nbTargets) : cc.nbTargets) || 1;
 
         const tokens = Constants.myTargets(cardContent?.targetType);
         const {minReach, maxReach} = (cc.minReach || cc.maxReach)
             ? {
                 minReach: RollService.rollResultSync(cc.minReach),
-                maxReach: RollService.rollResultSync(cc.maxReach) + Constants.rangeBonus
+                maxReach: (CardBound.isUnlimited(cc.maxReach) ? Infinity : RollService.rollResultSync(cc.maxReach))
+                    + Constants.rangeBonus
             }
             : {minReach: cc.minReach, maxReach: cc.maxReach};
 
@@ -105,6 +107,10 @@ export default class TargetingView {
             return {manual, isCombat, combatLabelKey, required: tokens.length, count: tokens.length, tooMuchTargets: false, minReach, maxReach, targets};
         }
 
-        return {manual, required, count: tokens.length, tooMuchTargets: tokens.length > required, minReach, maxReach, targets};
+        // Le compteur affiche « 3 / ∞ » pour un nombre de cibles sans limite.
+        return {
+            manual, required, requiredLabel: CardBound.label(required), count: tokens.length,
+            tooMuchTargets: tokens.length > required, minReach, maxReach, targets
+        };
     }
 }

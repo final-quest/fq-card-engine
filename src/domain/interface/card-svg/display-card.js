@@ -1,6 +1,7 @@
 import Constants from "../../constants.js";
 import RollService from "../../engine/roll/roll-service.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
+import CardBound from "../../system/cards/card-bound.js";
 import FormulaDisplay, {
     ABILITY_EMOJIS, DAMAGE_TYPE_EMOJIS, EMOJI_TOOLTIP_KEYS, FORMULA_FIELDS, WEAPON_EMOJIS
 } from "./formula-display.js";
@@ -83,8 +84,9 @@ function sizeForLength(steps, length) {
 export default class DisplayCard {
     /**
      * Calcule la valeur à afficher dans une bulle de carte (action, mana, portée…).
-     * Renvoie « 0 » si vide, « ∞ » au-delà de 99, la valeur évaluée du jet, ou
-     * l'expression symbolique repliée si des variables subsistent (XXX→X, YYY→Y).
+     * Renvoie « 0 » si vide, « ∞ » pour une borne sans limite ({@link CardBound}),
+     * la valeur évaluée du jet, ou l'expression symbolique repliée si des
+     * variables subsistent (XXX→X, YYY→Y).
      *
      * @param {string} str - L'expression brute de la bulle (peut contenir des bonus/variables).
      *
@@ -94,8 +96,9 @@ export default class DisplayCard {
         if (str === "" || !str) {
             return "0";
         }
-        const match = str.match(/-?\d+/g);
-        if (match?.length && match[0] > 99) return "∞";
+        if (CardBound.isUnlimited(str)) {
+            return CardBound.SYMBOL;
+        }
         const result = RollService.replaceAbilitiesBonus(str);
         try {
             return RollService.rollResultSync(result);
@@ -420,7 +423,7 @@ export default class DisplayCard {
         if (replayable === "A") {
             return "FQCARDENGINE.TooltipReplayableAuto";
         }
-        if (replayable === "∞") {
+        if (replayable === CardBound.SYMBOL) {
             return "FQCARDENGINE.TooltipReplayableInfinite";
         }
         return "FQCARDENGINE.TooltipReplayableCharges";
@@ -573,7 +576,7 @@ export default class DisplayCard {
         const baseMaxReach = DisplayCard.getNumberForBubbleCardSvg(choice.maxReach);
         // Une portée illimitée n'a rien à gagner ni à perdre au bonus de portée :
         // il y vaut 0, pour que la bulle ne se colore pas d'un changement qui n'existe pas.
-        const reachBonus = baseMaxReach === "∞" ? 0 : DisplayCard.#rangeBonus(choice, actor);
+        const reachBonus = baseMaxReach === CardBound.SYMBOL ? 0 : DisplayCard.#rangeBonus(choice, actor);
         const maxReach = reachBonus
             ? DisplayCard.getNumberForBubbleCardSvg(DisplayCard.#withRangeBonus(choice.maxReach, reachBonus))
             : baseMaxReach;

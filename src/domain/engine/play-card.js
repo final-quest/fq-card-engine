@@ -4,6 +4,7 @@ import CardResolution from "./shared/card-resolution.js";
 import DiscardCost from "./shared/discard-cost.js";
 import RollService from "./roll/roll-service.js";
 import CardFqSystem from "../system/cards/card-fq-system.mjs";
+import CardBound from "../system/cards/card-bound.js";
 import {createStatus, createWarning} from "../../core/utils/chat.utils.js";
 import TargetingPredicates from "./shared/targeting-predicates.js";
 import DiscardJournal from "./shared/discard-journal.js";
@@ -124,6 +125,16 @@ export default class PlayCard {
                 });
                 createStatus(game.i18n.localize("FQCARDENGINE.InfoMsgAutoSpell"),
                     {actor: Constants.actorCurrent, color: SUCCESS_COLOR});
+            } else if (CardBound.isUnlimited(cardContent.replayable)) {
+                // Rejouable sans limite : aucune charge à décompter. La carte reste
+                // en main, marquée jouée ; le mot-clé est réécrit tel quel, ce qui
+                // remet au propre une carte qui portait encore l'ancien grand nombre.
+                cardContent.replayable = CardBound.UNLIMITED;
+                CardEffect.rewriteCardContent(card, initCardContents, {
+                    replayable: CardBound.UNLIMITED, hasBeenPlayed: true
+                });
+                createStatus(game.i18n.format("FQCARDENGINE.InfoMsgReplayableSpell"),
+                    {actor: Constants.actorCurrent, color: SUCCESS_COLOR});
             } else if (cardContent?.replayable) {
                 cardContent.replayable = RollService.rollResultSync(cardContent.replayable);
                 if (Number(cardContent?.replayable) > 1) {
@@ -131,14 +142,9 @@ export default class PlayCard {
                         replayable: Number(cardContent?.replayable) - 1, hasBeenPlayed: true
                     });
                 }
-                if (Number(cardContent.replayable) > 100) {
-                    createStatus(game.i18n.format("FQCARDENGINE.InfoMsgReplayableSpell"),
-                        {actor: Constants.actorCurrent, color: SUCCESS_COLOR});
-                } else {
-                    createStatus(game.i18n.format("FQCARDENGINE.InfoMsgRemainingCharge",
-                        {remainingCharge: Number(cardContent.replayable) - 1}),
-                    {actor: Constants.actorCurrent, color: SUCCESS_COLOR});
-                }
+                createStatus(game.i18n.format("FQCARDENGINE.InfoMsgRemainingCharge",
+                    {remainingCharge: Number(cardContent.replayable) - 1}),
+                {actor: Constants.actorCurrent, color: SUCCESS_COLOR});
             }
         }
 
@@ -150,7 +156,8 @@ export default class PlayCard {
 
         if (cardContent && !ephemeral &&
             (!cardContent.replayable || (cardContent.replayable !== CardFqSystem.REPLAYABLE_PASSIVE &&
-                cardContent.replayable !== CardFqSystem.REPLAYABLE_AUTO && cardContent.replayable <= 1)) &&
+                cardContent.replayable !== CardFqSystem.REPLAYABLE_AUTO &&
+                !CardBound.isUnlimited(cardContent.replayable) && cardContent.replayable <= 1)) &&
             leavesHand
         ) {
             result = PlayCard.transferToPile(currentCards, to, card, fd);

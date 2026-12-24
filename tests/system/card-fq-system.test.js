@@ -1,4 +1,4 @@
-import {beforeAll, describe, expect, it, vi} from "vitest";
+import {beforeAll, beforeEach, describe, expect, it, vi} from "vitest";
 
 // ─── Caractérisation du modèle de carte + verrou v14 EffectChangeData ─────────
 //
@@ -164,6 +164,14 @@ describe("CardFqSystem.getChoiceSchema", () => {
         ]));
     });
 
+    it("expose les règles de toucher comme des cases à cocher, à côté des bonus", () => {
+        const choice = CardFqSystem.getChoiceSchema();
+
+        expect(choice.noCrit).toEqual({required: false, label: "FQCARDENGINE.NoCrit"});
+        expect(choice.sureCrit).toEqual({required: false, label: "FQCARDENGINE.SureCrit"});
+        expect(choice.unavoidable).toEqual({required: false, label: "FQCARDENGINE.Unavoidable"});
+    });
+
     it("expose la structure du visuel (path/onTarget/onCaster)", () => {
         const choice = CardFqSystem.getChoiceSchema();
 
@@ -239,5 +247,25 @@ describe("CardFqSystem.getMessageSchema", () => {
 
         expect(msg).toHaveProperty("key");
         expect(msg).toHaveProperty("arg");
+    });
+});
+
+describe("CardFqSystem.isPlayedThisRound — rejouabilité", () => {
+    const played = {hasBeenPlayed: true, playedRound: "2"};
+
+    beforeEach(() => {
+        globalThis.game.combat = {round: 2};
+    });
+
+    it("un choix passif déjà joué ce round est bloqué", () => {
+        expect(CardFqSystem.isPlayedThisRound({...played, replayable: "passif"})).toBe(true);
+    });
+
+    it("un choix à charges ne l'est jamais", () => {
+        expect(CardFqSystem.isPlayedThisRound({...played, replayable: "3"})).toBe(false);
+    });
+
+    it("un choix rejouable sans limite (`infini`) ne l'est jamais non plus", () => {
+        expect(CardFqSystem.isPlayedThisRound({...played, replayable: "infini"})).toBe(false);
     });
 });

@@ -4,6 +4,7 @@ import TargetingPredicates from "./targeting-predicates.js";
 import TradingCards, {HAND_TYPE} from "../../trading/trading-cards.js";
 import WeaponDamage, {WEAPON_TOKENS} from "../roll/weapon-damage.js";
 import CardScript from "./card-script.js";
+import CardBound from "../../system/cards/card-bound.js";
 
 /**
  * Hooks Foundry qui peuvent rendre un choix réactif jouable, donc au terme
@@ -580,7 +581,8 @@ export default class CardCondition {
     /**
      * Indique si toutes les cibles sélectionnées sont à portée de la carte, la
      * portée étant lue depuis le contenu du choix (`minReach`/`maxReach`) —
-     * jamais passée en dur par le script.
+     * jamais passée en dur par le script. Une portée maximale sans limite
+     * (`infini`) ne laisse que la portée minimale à respecter.
      *
      * @param {object} cardContent - Le contenu (choix) de la carte, portées résolues.
      *
@@ -597,7 +599,7 @@ export default class CardCondition {
             return false;
         }
         const minReach = Number(cardContent.minReach) || 0;
-        const maxReach = Number(cardContent.maxReach);
+        const maxReach = CardBound.isUnlimited(cardContent.maxReach) ? Infinity : Number(cardContent.maxReach);
         return !TargetingPredicates.findOutOfReachTargets(casterToken, targets, minReach, maxReach).length;
     }
 

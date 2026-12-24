@@ -58,6 +58,6 @@ export default class AdjacentTargeting {
     static acquireTargets(cardContent, fd = {}) {
         const cc = ZoneTargeting.resolveCardContent(cardContent, fd);
         return AdjacentTargeting.acquireWithin(
-            RollService.resolveOrZero(cc.minReach), RollService.resolveOrZero(cc.maxReach));
+            RollService.resolveOrZero(cc.minReach), RollService.resolveBound(cc.maxReach));
     }
 }

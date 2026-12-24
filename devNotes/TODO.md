@@ -11,8 +11,9 @@
 - Utiliser la portée des armes pour certaines cartes?
 - Rajouter des règles d'architectures
 - Déplacer la tooltip de distance entre les cibles + Attaques dd'opportunités dans le fq-enhanced-combat
-- Valeurs sentinelles (`-9999`, `999999999`, `99999999`) utilisées comme drapeaux (pas de crit, cible inesquivable,
-  portée/cibles infinies, rejouable infini) : fragiles, à remplacer par de vrais flags.
+- Valeurs sentinelles, la suite : les états d'immunité portés par des EFFETS (`999999` de points de vie, `-999999` de
+  bonus de dégâts sur Dissimulation, Garde absolue, Immatérialité, Bouclier Divin, Canalisation Des Ombres) sont encore
+  de grands nombres. Les champs de carte, eux, ont leurs vrais flags (`noCrit`, `sureCrit`, `unavoidable`, `infini`).
 - Faire un générateur pour créer son propre start heroes? stats de base?
 - Sort qui touche tous les alliés du canvas? tous les ennemis de canvas? (AURA)
 - faire bouger tornade effet magique

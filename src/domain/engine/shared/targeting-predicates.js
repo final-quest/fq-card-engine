@@ -3,6 +3,7 @@ import LineOfSight from "./line-of-sight.js";
 import Constants from "../../constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import ActivityMemo from "./activity-memo.js";
+import CardBound from "../../system/cards/card-bound.js";
 
 /**
  * Prédicats purs de ciblage, extraits de `ResourceHandler.checkIfCanCardCanReachTargets`
@@ -113,7 +114,8 @@ export default class TargetingPredicates {
      * selon exactement la logique et l'ordre du moteur.
      *
      * @param {number} targetCount - Le nombre de cibles actuellement sélectionnées.
-     * @param {number} nbTargets   - Le nombre de cibles autorisé (falsy = une seule).
+     * @param {number|string} nbTargets - Le nombre de cibles autorisé (falsy = une seule,
+     *        `infini` = sans limite).
      *
      * @returns {string} Un verdict de `TargetingPredicates.TARGET_COUNT`.
      */
@@ -124,7 +126,7 @@ export default class TargetingPredicates {
         if (!nbTargets && targetCount > 1) {
             return TargetingPredicates.TARGET_COUNT.MULTIPLE_NOT_ALLOWED;
         }
-        if (nbTargets && targetCount > nbTargets) {
+        if (nbTargets && targetCount > CardBound.valueOf(nbTargets)) {
             return TargetingPredicates.TARGET_COUNT.TOO_MANY;
         }
         return TargetingPredicates.TARGET_COUNT.OK;
@@ -151,15 +153,16 @@ export default class TargetingPredicates {
      * @param {object}   casterToken - Le document token du lanceur.
      * @param {object[]} targets     - Les cibles à vérifier.
      * @param {number}   minReach    - La portée minimale (en cases).
-     * @param {number}   maxReach    - La portée maximale (en cases).
+     * @param {number|string} maxReach - La portée maximale (en cases ; `infini` = sans limite).
      *
      * @returns {{target: object, dist: number}[]} Les cibles hors portée et leur distance.
      */
     static findOutOfReachTargets(casterToken, targets, minReach, maxReach) {
         const outOfReach = [];
+        const max = CardBound.valueOf(maxReach);
         targets.forEach(target => {
             const dist = Geometry.distanceBetweenTokens(casterToken, target);
-            if (minReach > dist || maxReach < dist) {
+            if (minReach > dist || max < dist) {
                 outOfReach.push({target, dist});
             }
         });
@@ -254,14 +257,15 @@ export default class TargetingPredicates {
      * @param {object}   casterToken     - Le document token du lanceur.
      * @param {object[]} candidates      - Les tokens déjà pré-filtrés à considérer.
      * @param {number}   minReach        - La portée minimale résolue (falsy = 0).
-     * @param {number}   maxReach        - La portée maximale résolue (falsy = `fallbackMax`).
+     * @param {number|string} maxReach   - La portée maximale résolue (falsy = `fallbackMax`,
+     *        `infini` = sans limite).
      * @param {number}   [fallbackMax=1] - La borne haute par défaut quand `maxReach` est vide.
      *
      * @returns {object[]} Les tokens candidats dans l'anneau de portée et en vue.
      */
     static tokensWithinRange(casterToken, candidates, minReach, maxReach, fallbackMax = 1) {
         const min = minReach || 0;
-        const max = (maxReach || fallbackMax) + Constants.rangeBonus;
+        const max = CardBound.valueOf(maxReach || fallbackMax) + Constants.rangeBonus;
         return candidates.filter(token => {
             const dist = Geometry.distanceBetweenTokens(casterToken, token);
             return dist >= min && dist <= max && !LineOfSight.isBlocked(casterToken, token);

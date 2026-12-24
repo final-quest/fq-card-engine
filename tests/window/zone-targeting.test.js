@@ -368,6 +368,32 @@ describe("ZoneTargeting.placeZoneAndAcquireTargets — acquisition des cibles", 
         expect(result).toEqual({status: "outOfReach", count: 0});
     });
 
+    test("portée maximale sans limite (`infini`) : une zone lointaine se pose", async () => {
+        const enemy = sceneToken({id: "t1", x: 100, y: 5});
+        const region = regionLike({x: 100, y: 5}, ({x}) => x > 50); // distance 19, hors de toute portée chiffrée
+        mountZoneWorld(region, [casterToken(), enemy]);
+
+        const result = await ZoneTargeting.placeZoneAndAcquireTargets(
+            makeChoice({targetType: "Zone", zoneShape: "circle", zoneSize: "2", minReach: "1", maxReach: "infini"}));
+
+        expect(ui.notifications.warn).not.toHaveBeenCalled();
+        expect(enemy.object.setTarget).toHaveBeenCalledWith(true, {releaseOthers: false});
+        expect(result).toEqual({status: "ok", count: 1});
+    });
+
+    test("portée sans limite, zone trop PROCHE : l'avertissement écrit « ∞ », pas « Infinity »", async () => {
+        const region = regionLike({x: 2, y: 7}, () => true); // distance 1 < minReach 4
+        mountZoneWorld(region, [casterToken()]);
+        const format = vi.spyOn(game.i18n, "format");
+
+        const result = await ZoneTargeting.placeZoneAndAcquireTargets(
+            makeChoice({targetType: "Zone", zoneShape: "circle", zoneSize: "2", minReach: "4", maxReach: "infini"}));
+
+        expect(result).toEqual({status: "outOfReach", count: 0});
+        expect(format).toHaveBeenCalledWith("FQCARDENGINE.WarningMsgZoneOutOfReach",
+            expect.objectContaining({minReach: 4, maxReach: "∞"}));
+    });
+
     test("aucune portée déclarée : la zone se pose n'importe où et couvre tout, lanceur compris", async () => {
         const caster = casterToken();
         const enemy = sceneToken({id: "t1", x: 100, y: 100});

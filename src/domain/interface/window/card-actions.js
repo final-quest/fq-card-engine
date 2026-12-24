@@ -407,7 +407,7 @@ export default {
                 const label = targetingBar?.querySelector(".fq-play-targeting-bar-label");
                 if (label) {
                     label.classList.toggle("fq-play-target--oor", view.tooMuchTargets);
-                    label.textContent = `${game.i18n.localize("FQCARDENGINE.TargetingPanelInProgress")} ${view.count} / ${view.required}`;
+                    label.textContent = `${game.i18n.localize("FQCARDENGINE.TargetingPanelInProgress")} ${view.count} / ${view.requiredLabel ?? view.required}`;
                 }
             };
 

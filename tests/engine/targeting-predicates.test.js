@@ -30,6 +30,18 @@ describe("TargetingPredicates.evaluateTargetCount", () => {
         expect(TargetingPredicates.evaluateTargetCount(2, 2)).toBe(OK);
     });
 
+    test("nombre de cibles sans limite (`infini`) -> jamais trop de cibles", () => {
+        expect(TargetingPredicates.evaluateTargetCount(1, "infini")).toBe(OK);
+        expect(TargetingPredicates.evaluateTargetCount(250, "infini")).toBe(OK);
+        // Sans limite ne veut pas dire sans cible.
+        expect(TargetingPredicates.evaluateTargetCount(0, "infini")).toBe(NONE);
+    });
+
+    test("l'ancienne écriture par un grand nombre reste sans limite", () => {
+        expect(TargetingPredicates.evaluateTargetCount(12000, "9999")).toBe(OK);
+        expect(TargetingPredicates.evaluateTargetCount(12000, 999999999)).toBe(OK);
+    });
+
     test("les verdicts sont des valeurs de chaîne figées et stables", () => {
         expect(NONE).toBe("none");
         expect(MULTIPLE_NOT_ALLOWED).toBe("multipleNotAllowed");
@@ -96,6 +108,17 @@ describe("TargetingPredicates.findOutOfReachTargets", () => {
         expect(out[0].dist).toBe(1);
     });
 
+    test("portée maximale sans limite (`infini`) -> aucune cible n'est trop loin", () => {
+        const remote = {document: {x: 5000, y: 5, width: 1, height: 1}, name: "Très loin"};
+        expect(TargetingPredicates.findOutOfReachTargets(caster, [target, remote], 0, "infini")).toEqual([]);
+    });
+
+    test("portée maximale sans limite : la portée minimale s'applique toujours", () => {
+        const out = TargetingPredicates.findOutOfReachTargets(caster, [target], 2, "infini");
+        expect(out).toHaveLength(1);
+        expect(out[0].dist).toBe(1);
+    });
+
     test("token 0.5×0.5 adjacent -> à portée d'un corps à corps (1..1)", () => {
         // Petit token centré dans la case adjacente (0,5) : posé en (1.25, 6.25).
         // Sans arrondi à la case, la distance vaudrait 1.5 et le corps à corps échouerait.
@@ -131,6 +154,16 @@ describe("TargetingPredicates.tokensWithinRange", () => {
     test("ne retient que l'anneau [min, max]", () => {
         expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, 1)).toEqual([near]);
         expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 2, 3)).toEqual([far]);
+    });
+
+    test("portée maximale sans limite (`infini`) : tout l'au-delà de la portée minimale", () => {
+        expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, "infini")).toEqual([near, far]);
+        expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 2, "infini")).toEqual([far]);
+    });
+
+    test("portée sans limite : le bonus de portée de l'acteur n'y change rien", () => {
+        spies.push(vi.spyOn(Constants, "rangeBonus", "get").mockReturnValue(-2));
+        expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, "infini")).toEqual([near, far]);
     });
 
     test("une cible qu'un mur dérobe n'est pas acquise, même à portée", () => {

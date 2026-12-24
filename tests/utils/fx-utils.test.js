@@ -65,6 +65,11 @@ describe("Fx", () => {
                 .toBe(visualEffectData.generics.range.cold);
         });
 
+        it("portée sans limite (`infini`) -> catégorie range, comme toute portée longue", () => {
+            expect(Fx.getDamageGenericEffectPath("1d6", "infini", "cold"))
+                .toBe(visualEffectData.generics.range.cold);
+        });
+
         it("typeEffect falsy -> entrée default", () => {
             expect(Fx.getDamageGenericEffectPath("1d6", 1, undefined))
                 .toBe(visualEffectData.generics.melee.default);

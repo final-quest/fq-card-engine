@@ -246,6 +246,82 @@ describe("PlayCard", () => {
         });
     });
 
+    // Rejouabilité : un nombre porte des CHARGES, `infini` n'en compte aucune.
+    // « Sans limite » s'écrivait par un grand nombre (`99999999`) que le moteur
+    // devinait au-delà de 100 — et décomptait quand même à chaque jeu.
+    describe("callBackplayCard — rejouabilité", () => {
+        const statuses = () => ChatMessage.create.mock.calls.map(([message]) => message.content).join("\n");
+        let originalRoll;
+
+        beforeEach(() => {
+            originalRoll = globalThis.Roll;
+            // Un `replayable` numérique est évalué comme une formule : le jet rend ici le nombre écrit.
+            globalThis.Roll = vi.fn(function (formula) {
+                this.evaluateSync = () => ({total: Number(formula)});
+            });
+        });
+
+        afterEach(() => {
+            globalThis.Roll = originalRoll;
+        });
+
+        test("`infini` : la carte reste en main, sans aucune charge à décompter", async () => {
+            const cardContent = {replayable: "infini"};
+            const initCardContents = [{replayable: "infini"}];
+            const card = makeCard();
+            const currentCards = {pass: vi.fn().mockResolvedValue()};
+
+            await PlayCard.callBackplayCard({}, {}, cardContent, false, initCardContents, currentCards, card);
+
+            expect(currentCards.pass).not.toHaveBeenCalled();
+            expect(CardEffect.rewriteCardContent).toHaveBeenCalledWith(
+                card, initCardContents, {replayable: "infini", hasBeenPlayed: true});
+            expect(statuses()).toContain("FQCARDENGINE.InfoMsgReplayableSpell");
+            expect(statuses()).not.toContain("FQCARDENGINE.InfoMsgRemainingCharge");
+            expect(globalThis.Roll).not.toHaveBeenCalled();
+        });
+
+        test("l'ancienne écriture `99999999` se joue comme `infini` et est remise au propre", async () => {
+            const cardContent = {replayable: "99999999"};
+            const card = makeCard();
+            const currentCards = {pass: vi.fn().mockResolvedValue()};
+
+            await PlayCard.callBackplayCard({}, {}, cardContent, false, [{replayable: "99999999"}], currentCards, card);
+
+            expect(currentCards.pass).not.toHaveBeenCalled();
+            // Plus de décompte fantôme (99999998, 99999997…) : le mot-clé s'écrit à la place.
+            expect(CardEffect.rewriteCardContent).toHaveBeenCalledWith(
+                card, expect.anything(), {replayable: "infini", hasBeenPlayed: true});
+            expect(statuses()).toContain("FQCARDENGINE.InfoMsgReplayableSpell");
+        });
+
+        test("un grand nombre de charges reste un nombre : 150 n'est pas « sans limite »", async () => {
+            const cardContent = {replayable: "150"};
+            const card = makeCard();
+            const currentCards = {pass: vi.fn().mockResolvedValue()};
+
+            await PlayCard.callBackplayCard({}, {}, cardContent, false, [{replayable: "150"}], currentCards, card);
+
+            expect(currentCards.pass).not.toHaveBeenCalled();
+            expect(CardEffect.rewriteCardContent).toHaveBeenCalledWith(
+                card, expect.anything(), {replayable: 149, hasBeenPlayed: true});
+            expect(statuses()).toContain("FQCARDENGINE.InfoMsgRemainingCharge");
+            expect(statuses()).toContain("\"remainingCharge\":149");
+            expect(statuses()).not.toContain("FQCARDENGINE.InfoMsgReplayableSpell");
+        });
+
+        test("la dernière charge part à la défausse", async () => {
+            const cardContent = {replayable: "1"};
+            const card = makeCard();
+            const currentCards = {pass: vi.fn().mockResolvedValue()};
+
+            await PlayCard.callBackplayCard({}, {}, cardContent, false, [{replayable: "1"}], currentCards, card);
+
+            expect(CardEffect.rewriteCardContent).not.toHaveBeenCalled();
+            expect(currentCards.pass).toHaveBeenCalled();
+        });
+    });
+
     describe("destroyPlayedCard (carte éphémère)", () => {
         /**
          * Carte éphémère en main dont l'exemplaire d'origine est resté dans le deck

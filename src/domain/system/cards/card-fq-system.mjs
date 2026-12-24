@@ -2,6 +2,7 @@ import StatusEffects from "../effects/status-effects.js";
 import {ABILITY_CHOICE} from "../../abilities.js";
 import {WEAPON_TOKEN_CHOICE} from "../../weapon-tokens.js";
 import {NEUTRAL_CLASS as NEUTRAL, fqClassChoices} from "../../classes.js";
+import CardBound from "./card-bound.js";
 
 const {SchemaField, StringField, NumberField, BooleanField, ArrayField, FilePathField} = foundry.data.fields;
 
@@ -235,8 +236,9 @@ export default class CardFqSystem extends foundry.abstract.TypeDataModel {
      *
      * Un `replayable` numérique porte des CHARGES : la carte reste rejouable
      * autant de fois que ses charges le permettent, y compris plusieurs fois dans
-     * le même tour. Seul un `replayable` vide ou non numérique (`passif`,
-     * `auto`, `ephemere`) bloque.
+     * le même tour — et sans compter du tout pour un `replayable` sans limite
+     * (`infini`). Seul un `replayable` vide ou l'un des mots-clés `passif`,
+     * `auto`, `ephemere` bloque.
      *
      * @param {object} [choice] - Le choix (contenu) d'une carte.
      *
@@ -244,7 +246,7 @@ export default class CardFqSystem extends foundry.abstract.TypeDataModel {
      */
     static isPlayedThisRound(choice) {
         const replayable = choice?.replayable ?? "";
-        if (replayable !== "" && Number.isFinite(Number(replayable))) {
+        if (CardBound.isUnlimited(replayable) || (replayable !== "" && Number.isFinite(Number(replayable)))) {
             return false;
         }
         return !!choice?.hasBeenPlayed && !!game.combat && choice?.playedRound === game.combat.round?.toString();
@@ -390,6 +392,12 @@ export default class CardFqSystem extends foundry.abstract.TypeDataModel {
             heal: new StringField({required: true, label: "FQCARDENGINE.Heal"}),
             bonusCrit: new StringField({required: true, label: "FQCARDENGINE.BonusCrit"}),
             bonusEva: new StringField({required: true, label: "FQCARDENGINE.BonusEva"}),
+            // Les règles de toucher qui ne sont pas des bonus : elles s'écrivaient par
+            // un bonus démesuré (`-9999` de critique, `-9999` d'esquive), elles sont
+            // des cases à cocher. `noCrit` l'emporte sur `sureCrit`.
+            noCrit: new BooleanField({required: false, label: "FQCARDENGINE.NoCrit"}),
+            sureCrit: new BooleanField({required: false, label: "FQCARDENGINE.SureCrit"}),
+            unavoidable: new BooleanField({required: false, label: "FQCARDENGINE.Unavoidable"}),
 
             // Jet pour toucher. Un seul modificateur sert aux deux cas : l'attaque
             // jette `d20 + modificateur` contre la classe d'armure, la sauvegarde
@@ -474,7 +482,8 @@ export default class CardFqSystem extends foundry.abstract.TypeDataModel {
             // d'emplacement, et un seul sbire est invoqué.
             minionsOnZone: new BooleanField({required: false, label: "FQCARDENGINE.InvokeMinionOnZone"}),
 
-            // La carte est rejouable (« passif » = reste en main, ou nombre de charges),
+            // La carte est rejouable (« passif » = reste en main, nombre de charges,
+            // ou « infini » = rejouable sans limite, cf. CardBound),
             // « auto » = rejouée seule au début de chaque tour du porteur,
             // ou « ephemere » = détruite définitivement au jeu, sans passer par la défausse
             replayable: new StringField({required: true, label: "FQCARDENGINE.Replayable"}),

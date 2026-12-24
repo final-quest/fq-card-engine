@@ -3,6 +3,7 @@ import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import CardCondition from "../shared/card-condition.js";
 import TargetingPredicates from "../shared/targeting-predicates.js";
 import Geometry from "../shared/geometry.js";
+import CardBound from "../../system/cards/card-bound.js";
 
 /**
  * Les cibles qu'un réactif PRÉPARÉ se choisit seul à son déclenchement.
@@ -94,7 +95,7 @@ export default class ReactiveTargets {
         if (!fitting.length) {
             return null;
         }
-        const allowed = Math.max(1, Math.floor(Number(choice.nbTargets)) || 1);
+        const allowed = Math.max(1, Math.floor(Number(CardBound.valueOf(choice.nbTargets))) || 1);
         for (let count = Math.min(allowed, fitting.length); count > 1; count--) {
             const group = fitting.slice(0, count);
             if (Constants.withTargetsSync(group, isPlayable)) {

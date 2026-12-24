@@ -3,6 +3,7 @@ import {socket} from "../../../hook/integration/socketlib.hook.js";
 import {visualEffectData} from "../../system/fx/visualEffectData.js";
 import PackUtils from "../../../core/utils/pack.utils.js";
 import ObjectUtils from "../../../core/utils/object.utils.js";
+import CardBound from "../../system/cards/card-bound.js";
 
 /**
  * Utilitaires d'effets audiovisuels lors du jeu des cartes, s'appuyant sur le
@@ -624,7 +625,8 @@ export default class Fx {
         let seq = new Sequence();
         seq.effect().file(effectFile);
 
-        if ((cardContent.visual?.path || cardContent.damage) && cardContent.maxReach > 2 && !cardContent.visual?.onTarget) {
+        if ((cardContent.visual?.path || cardContent.damage) && CardBound.valueOf(cardContent.maxReach) > 2
+            && !cardContent.visual?.onTarget) {
             seq.atLocation(myToken).stretchTo(target).waitUntilFinished();
         } else {
             seq.atLocation(target)
@@ -934,7 +936,7 @@ export default class Fx {
      * @returns {string} Le chemin du fichier vidéo générique correspondant.
      */
     static getDamageGenericEffectPath(damageFormula, maxReach, typeEffect) {
-        const category = maxReach > 2 ? visualEffectData.generics.range : visualEffectData.generics.melee;
+        const category = CardBound.valueOf(maxReach) > 2 ? visualEffectData.generics.range : visualEffectData.generics.melee;
         return category[typeEffect ?? "default"];
     }
 

@@ -101,8 +101,17 @@ describe("DisplayCard.getNumberForBubbleCardSvg", () => {
         expect(DisplayCard.getNumberForBubbleCardSvg("", {})).toBe("0");
     });
 
-    it("renvoie « ∞ » quand le premier nombre extrait dépasse 99", () => {
-        expect(DisplayCard.getNumberForBubbleCardSvg("100", {})).toBe("∞");
+    it("renvoie « ∞ » pour une borne sans limite (`infini`)", () => {
+        expect(DisplayCard.getNumberForBubbleCardSvg("infini", {})).toBe("∞");
+    });
+
+    it.each(["9999", "99999999", "999999999"])(
+        "renvoie encore « ∞ » pour l'ancienne écriture %s", (legacy) => {
+            expect(DisplayCard.getNumberForBubbleCardSvg(legacy, {})).toBe("∞");
+        });
+
+    it("ne devine plus « ∞ » au-delà de 99 : 100 est un nombre comme un autre", () => {
+        expect(DisplayCard.getNumberForBubbleCardSvg("100", {})).not.toBe("∞");
     });
 
     describe("branches restantes (evaluateSync / simplify)", () => {
@@ -567,8 +576,9 @@ describe("DisplayCard — périmètres exclus : non-régression (D-12, D-13, Tas
     // vérifiée identique sur les 29 valeurs de bulle à variable des packs).
     // Ne subsiste ici que ce que D-13 gardait de PROPRE à la bulle : ses deux
     // sorties symboliques, qui ne passent par aucun analyseur.
-    it("les sorties propres à la bulle ronde sont inchangées (vide → « 0 », au-delà de 99 → « ∞ »)", () => {
+    it("les sorties propres à la bulle ronde sont inchangées (vide → « 0 », sans limite → « ∞ »)", () => {
         expect(DisplayCard.getNumberForBubbleCardSvg("")).toBe("0");
+        expect(DisplayCard.getNumberForBubbleCardSvg("infini").toString()).toBe("∞");
         expect(DisplayCard.getNumberForBubbleCardSvg("999999").toString()).toBe("∞");
     });
 });
@@ -949,11 +959,25 @@ describe("DisplayCard.buildBubbleData — bulle de rejouabilité", () => {
             expect(data.replayableTooltip).toBe("FQCARDENGINE.TooltipReplayableCharges");
         });
 
-        it("affiche « ∞ » et le tooltip de rejouabilité sans limite au-delà de 99", () => {
+        it("affiche « ∞ » et le tooltip de rejouabilité sans limite pour `infini`", () => {
+            const data = DisplayCard.buildBubbleData({replayable: "infini"});
+
+            expect(data.replayable).toBe("∞");
+            expect(data.replayableTooltip).toBe("FQCARDENGINE.TooltipReplayableInfinite");
+        });
+
+        it("l'ancienne écriture `999999` garde sa bulle « ∞ »", () => {
             const data = DisplayCard.buildBubbleData({replayable: "999999"});
 
             expect(data.replayable).toBe("∞");
             expect(data.replayableTooltip).toBe("FQCARDENGINE.TooltipReplayableInfinite");
+        });
+
+        it("150 charges s'affichent 150 : « sans limite » ne se devine plus au-delà de 99", () => {
+            const data = DisplayCard.buildBubbleData({replayable: "150"});
+
+            expect(data.replayable).toBe(150);
+            expect(data.replayableTooltip).toBe("FQCARDENGINE.TooltipReplayableCharges");
         });
     });
 });
@@ -1038,7 +1062,15 @@ describe("DisplayCard.buildBubbleData — bonus de portée", () => {
         expect(data.reachFill).toBe("black");
     });
 
-    it("une portée illimitée reste « ∞ » et ne se colore pas", () => {
+    it("une portée sans limite (`infini`) reste « ∞ » et ne se colore pas", () => {
+        const data = DisplayCard.buildBubbleData({minReach: "1", maxReach: "infini"}, null, holder(3));
+
+        expect(data.maxReach).toBe("∞");
+        expect(data.reachBonus).toBe(0);
+        expect(data.reachFill).toBe("black");
+    });
+
+    it("l'ancienne écriture d'une portée illimitée reste « ∞ » et ne se colore pas", () => {
         const data = DisplayCard.buildBubbleData({minReach: "1", maxReach: "999999999"}, null, holder(3));
 
         expect(data.maxReach).toBe("∞");

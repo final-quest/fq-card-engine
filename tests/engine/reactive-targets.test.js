@@ -177,6 +177,17 @@ describe("ReactiveTargets", () => {
 
             expect(ReactiveTargets.choose({...HOSTILE_CHOICE, nbTargets: "3"}, bearer, verdict)).toEqual([a, b]);
         });
+
+        it("un nombre de cibles sans limite (`infini`) réunit toutes celles qui conviennent", () => {
+            const me = token("me", {disposition: FRIENDLY, x: 0});
+            const a = token("a", {disposition: HOSTILE, x: 1});
+            const b = token("b", {disposition: HOSTILE, x: 2});
+            const c = token("c", {disposition: HOSTILE, x: 3});
+            const bearer = mountCombat([me, c, b, a]);
+
+            expect(ReactiveTargets.choose({...HOSTILE_CHOICE, nbTargets: "infini"}, bearer, () => true))
+                .toEqual([a, b, c]);
+        });
     });
 
     describe("carte bienveillante", () => {

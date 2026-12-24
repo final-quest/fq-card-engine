@@ -170,6 +170,19 @@
                     {{formInput ../fields.fq.fields.choices.element.fields.bonusEva value=choice.bonusEva
                                 name=(concat "system.fq.choices." i ".bonusEva") rootId=../rootId}}
                 </div>
+                <div class="form-fields">
+                    <label>{{localize "FQCARDENGINE.NoCrit"}}</label>
+                    {{formInput ../fields.fq.fields.choices.element.fields.noCrit value=choice.noCrit
+                                name=(concat "system.fq.choices." i ".noCrit") rootId=../rootId}}
+
+                    <label>{{localize "FQCARDENGINE.SureCrit"}}</label>
+                    {{formInput ../fields.fq.fields.choices.element.fields.sureCrit value=choice.sureCrit
+                                name=(concat "system.fq.choices." i ".sureCrit") rootId=../rootId}}
+
+                    <label>{{localize "FQCARDENGINE.Unavoidable"}}</label>
+                    {{formInput ../fields.fq.fields.choices.element.fields.unavoidable value=choice.unavoidable
+                                name=(concat "system.fq.choices." i ".unavoidable") rootId=../rootId}}
+                </div>
             </fieldset>
             <fieldset>
                 <legend>🔨 <label>{{localize "FQCARDENGINE.AttributeModifiers"}} </label></legend>

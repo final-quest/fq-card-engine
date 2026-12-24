@@ -256,6 +256,28 @@ describe("ResourceHandler", () => {
             expect(outOfReach[0].dist).toBe(10);
         });
 
+        it("verdict OK pour une carte sans limite de portée ni de cibles (`infini`)", () => {
+            vi.spyOn(Constants, "myTargets").mockReturnValue([
+                {document: {name: "T1", x: 100, y: 100, width: 1, height: 1}},
+                {document: {name: "T2", x: 900, y: 900, width: 1, height: 1}},
+                {document: {name: "T3", x: 5000, y: 0, width: 1, height: 1}}
+            ]);
+            game.canvas.scene.tokens = [{actorId: "casterId", x: 0, y: 0, width: 1, height: 1}];
+            vi.spyOn(Geometry, "getMinDistanceBetweenTwoToken").mockReturnValue(4000);
+
+            expect(ResourceHandler.evaluateTargeting(caster, "infini", 1, "infini").verdict).toBe(V.OK);
+        });
+
+        it("portée sans limite : une cible trop PROCHE reste hors de portée", () => {
+            vi.spyOn(Constants, "myTargets").mockReturnValue([
+                {document: {name: "T1", x: 10, y: 0, width: 1, height: 1}}
+            ]);
+            game.canvas.scene.tokens = [{actorId: "casterId", x: 0, y: 0, width: 1, height: 1}];
+            vi.spyOn(Geometry, "getMinDistanceBetweenTwoToken").mockReturnValue(1);
+
+            expect(ResourceHandler.evaluateTargeting(caster, 1, 2, "infini").verdict).toBe(V.OUT_OF_REACH);
+        });
+
         it("verdict OK quand la cible est à portée, sans aucun message de chat", () => {
             vi.spyOn(Constants, "myTargets").mockReturnValue([
                 {document: {name: "T1", x: 10, y: 0, width: 1, height: 1}}
@@ -320,9 +342,9 @@ describe("ResourceHandler", () => {
             expect(ResourceHandler.determineNbTargets({template: {type: "creature"}})).toBe(1);
         });
 
-        it("returns 99999 for area-of-effect templates", () => {
-            expect(ResourceHandler.determineNbTargets({template: {type: "cone"}})).toBe(99999);
-            expect(ResourceHandler.determineNbTargets({template: {type: "radius"}})).toBe(99999);
+        it("returns the unlimited keyword for area-of-effect templates", () => {
+            expect(ResourceHandler.determineNbTargets({template: {type: "cone"}})).toBe("infini");
+            expect(ResourceHandler.determineNbTargets({template: {type: "radius"}})).toBe("infini");
         });
 
         it("returns 1 by default for unknown/missing template types", () => {

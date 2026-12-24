@@ -1,5 +1,6 @@
 import Constants from "../../constants.js";
 import {ABILITIES} from "../../abilities.js";
+import CardBound from "../../system/cards/card-bound.js";
 
 // Réexporté pour les appelants historiques : la liste vit désormais dans un
 // module sans dépendance, que le schéma de carte peut importer sans cycle.
@@ -34,6 +35,20 @@ export default class RollService {
      */
     static resolveOrZero(value) {
         return value ? RollService.rollResultSync(value) : 0;
+    }
+
+    /**
+     * Évalue une BORNE de carte (portée maximale, nombre de cibles) pour la
+     * comparer : `Infinity` si elle est sans limite ({@link CardBound}), sinon
+     * la lecture ordinaire d'un champ optionnel ({@link RollService.resolveOrZero}).
+     * Le résultat sert à mesurer, pas à être écrit dans un contenu de carte.
+     *
+     * @param {string|number} [value] - La valeur brute de la borne.
+     *
+     * @returns {number} `Infinity`, le total du jet, ou 0 si le champ est vide.
+     */
+    static resolveBound(value) {
+        return CardBound.isUnlimited(value) ? Infinity : RollService.resolveOrZero(value);
     }
 
     /**

@@ -1540,6 +1540,44 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             expect(cardContent.minReach).toBe(10);
             expect(cardContent.maxReach).toBe(13); // 10 (roll déterministe) + 3 (bonus.range)
         });
+
+        it("une portée sans limite garde son mot-clé : ni jet, ni bonus de portée", async () => {
+            game.user.character.system.fq.bonus.range = 3;
+            const cardContent = {minReach: "1", maxReach: "infini"};
+
+            await CardEffect.prepareDataFromCard(cardContent);
+
+            expect(cardContent.minReach).toBe(10);
+            expect(cardContent.maxReach).toBe("infini");
+        });
+
+        it("un nombre de cibles sans limite garde son mot-clé", async () => {
+            const cardContent = {minReach: "1", maxReach: "2", nbTargets: "infini"};
+
+            await CardEffect.prepareDataFromCard(cardContent);
+
+            expect(cardContent.nbTargets).toBe("infini");
+        });
+
+        it("l'ancienne écriture est ramenée au mot-clé, au lieu d'un grand nombre + bonus", async () => {
+            game.user.character.system.fq.bonus.range = 3;
+            const cardContent = {minReach: "1", maxReach: "999999999", nbTargets: "9999"};
+
+            await CardEffect.prepareDataFromCard(cardContent);
+
+            expect(cardContent.maxReach).toBe("infini");
+            expect(cardContent.nbTargets).toBe("infini");
+        });
+
+        it("le contenu préparé traverse JSON sans perdre sa portée (journal de combat, socket)", async () => {
+            const cardContent = {minReach: "1", maxReach: "infini", nbTargets: "infini"};
+
+            await CardEffect.prepareDataFromCard(cardContent);
+            const logged = JSON.parse(JSON.stringify(cardContent));
+
+            expect(logged.maxReach).toBe("infini");
+            expect(logged.nbTargets).toBe("infini");
+        });
     });
 
     describe("checkIfCanUseCard — branches combat et validations", () => {

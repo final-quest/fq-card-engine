@@ -19,7 +19,7 @@
     {{else}}
         <button type="button" class="fq-play-target-btn">🎯 {{localize "FQCARDENGINE.TargetingPanelTargetButton"}}</button>
 
-        <div class="fq-play-targets-counter{{#if tooMuchTargets}} fq-play-target--oor{{/if}}">{{localize "FQCARDENGINE.TargetingPanelCounterLabel"}} {{count}} / {{required}}</div>
+        <div class="fq-play-targets-counter{{#if tooMuchTargets}} fq-play-target--oor{{/if}}">{{localize "FQCARDENGINE.TargetingPanelCounterLabel"}} {{count}} / {{requiredLabel}}</div>
     {{/if}}
 
     {{#each targets}}

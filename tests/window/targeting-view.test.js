@@ -59,6 +59,24 @@ describe("TargetingView.build — required / count / targets", () => {
         expect(TargetingView.build(makeChoice({maxReach: "3", nbTargets: "2"})).required).toBe(2);
     });
 
+    test("le compteur affiche le nombre requis tel quel", () => {
+        mountDeterministic();
+        expect(TargetingView.build(makeChoice({maxReach: "3", nbTargets: "2"})).requiredLabel).toBe(2);
+    });
+
+    test("nombre de cibles sans limite (`infini`) : compteur « ∞ », jamais trop de cibles", () => {
+        mountDeterministic();
+        const view = TargetingView.build(makeChoice({maxReach: "3", nbTargets: "infini"}));
+        expect(view.required).toBe(Infinity);
+        expect(view.requiredLabel).toBe("∞");
+        expect(view.tooMuchTargets).toBe(false);
+    });
+
+    test("l'ancienne écriture `999999999` s'affiche « ∞ » et non plus en chiffres", () => {
+        mountDeterministic();
+        expect(TargetingView.build(makeChoice({maxReach: "3", nbTargets: "999999999"})).requiredLabel).toBe("∞");
+    });
+
     test("monde par défaut : count 1, une cible", () => {
         mountDeterministic();
         const view = TargetingView.build(makeChoice({targetType: "Default", maxReach: "3"}));
@@ -86,6 +104,18 @@ describe("TargetingView.build — portées résolues", () => {
     test("bonus de portée de l'acteur ajouté à maxReach", () => {
         mountDeterministic({character: {system: {fq: {bonus: {range: 2}}}}});
         expect(TargetingView.build(makeChoice({maxReach: "3"})).maxReach).toBe(5);
+    });
+
+    test("portée maximale sans limite (`infini`) : aucune cible hors portée", () => {
+        mountDeterministic();
+        const view = TargetingView.build(makeChoice({targetType: "Default", minReach: "1", maxReach: "infini"}));
+        expect(view.maxReach).toBe(Infinity);
+        expect(view.targets[0].outOfReach).toBe(false);
+    });
+
+    test("portée sans limite : un malus de portée ne la raccourcit pas", () => {
+        mountDeterministic({character: {system: {fq: {bonus: {range: -3}}}}});
+        expect(TargetingView.build(makeChoice({minReach: "1", maxReach: "infini"})).maxReach).toBe(Infinity);
     });
 });
 

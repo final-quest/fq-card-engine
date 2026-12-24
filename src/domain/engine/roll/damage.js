@@ -408,13 +408,13 @@ export default class Damage {
     /**
      * Jette l'esquive d'une cible (1d20 contre `21 - esquive - bonusEva`) et la
      * consigne au rapport. Aucun dé n'est lancé si la cible n'a aucun score
-     * d'esquive : elle figure quand même au rapport, sans jet, pour que l'absence
-     * d'esquive se lise. Une cible sans défense n'esquive pas : elle figure au
-     * rapport comme telle.
+     * d'esquive, ou si la carte est INESQUIVABLE (`unavoidable`) : elle figure
+     * quand même au rapport, sans jet, pour que l'absence d'esquive se lise. Une
+     * cible sans défense n'esquive pas : elle figure au rapport comme telle.
      *
      * @param {object} target      - Le jeton ciblé.
      * @param {string} targetName  - Le nom affiché du jeton.
-     * @param {object} cardContent - Le contenu (choix) de la carte (`bonusEva`).
+     * @param {object} cardContent - Le contenu (choix) de la carte (`bonusEva`, `unavoidable`).
      * @param {object} plan        - Le plan de défense de la cible.
      * @param {RollReport} [report] - Le rapport où consigner le jet.
      *
@@ -428,12 +428,12 @@ export default class Damage {
             });
             return false;
         }
-        const evaToReach = Damage.#scoreThreshold(
+        const evaToReach = cardContent.unavoidable === true ? null : Damage.#scoreThreshold(
             target.actor?.system?.fq?.attributes.evasion, cardContent.bonusEva);
         const evasionScore = evaToReach === null ? 0 : await Damage.rollTotalAsync("1d20");
         const evaded = evaToReach !== null && evasionScore >= evaToReach;
         // Un seuil nul signale qu'aucun dé n'a été lancé : la cible n'a pas de
-        // score d'esquive, elle figure au rapport sans jet.
+        // score d'esquive ou la carte est inesquivable, elle figure au rapport sans jet.
         report?.addEvasion({
             targetTokenId: target.id, targetName,
             roll: evaToReach === null ? null : evasionScore,
@@ -441,6 +441,28 @@ export default class Damage {
             evaded
         });
         return evaded;
+    }
+
+    /**
+     * Le seuil de critique d'un choix. Deux règles de carte passent avant le
+     * calcul : une carte SANS CRITIQUE (`noCrit`) n'a aucun seuil — aucun dé
+     * n'est lancé —, et une carte au CRITIQUE ASSURÉ (`sureCrit`) a le seuil 1,
+     * celui d'un score de 20, que tout dé atteint. Sans critique l'emporte si
+     * les deux sont cochées : la règle qui ferme gagne sur celle qui ouvre.
+     *
+     * @param {object} actor       - L'acteur lanceur.
+     * @param {object} cardContent - Le contenu (choix) de la carte.
+     *
+     * @returns {?number} Le seuil à atteindre au d20, ou null si aucun critique n'est possible.
+     */
+    static #criticalThreshold(actor, cardContent) {
+        if (cardContent.noCrit === true) {
+            return null;
+        }
+        if (cardContent.sureCrit === true) {
+            return 1;
+        }
+        return Damage.#scoreThreshold(actor?.system?.fq.attributes.critical, cardContent.bonusCrit);
     }
 
     /**
@@ -530,14 +552,13 @@ export default class Damage {
      * ce qui se lit comme « aucun critique n'était possible ».
      *
      * @param {object} actor       - L'acteur lanceur.
-     * @param {object} cardContent - Le contenu (choix) de la carte (`bonusCrit`).
+     * @param {object} cardContent - Le contenu (choix) de la carte (`bonusCrit`, `noCrit`, `sureCrit`).
      * @param {RollReport} report - Le rapport où consigner le jet de critique.
      *
      * @returns {Promise<boolean>} True si le jet atteint le seuil de critique.
      */
     static async #rollCritical(actor, cardContent, report) {
-        const critToReach = Damage.#scoreThreshold(
-            actor?.system?.fq.attributes.critical, cardContent.bonusCrit);
+        const critToReach = Damage.#criticalThreshold(actor, cardContent);
         if (critToReach === null) {
             return false;
         }

@@ -10,6 +10,7 @@ import Fx from "./fx.js";
 import {createInfo, createWarning} from "../../../core/utils/chat.utils.js";
 import {ERROR_COLOR} from "../../../core/constants.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
+import CardBound from "../../system/cards/card-bound.js";
 import {socket} from "../../../hook/integration/socketlib.hook.js";
 import CardSelection from "../../interface/window/card-selection.js";
 import DiscardCost from "./discard-cost.js";
@@ -943,6 +944,11 @@ export default class CardEffect {
      * (hp, action, mana, zeal, pioche, défausse) et bonus (critique, esquive,
      * toucher et DD de sauvegarde). Mute `cardContent` sur place.
      *
+     * Une borne SANS LIMITE (portée maximale, nombre de cibles) n'a aucun nombre
+     * à tirer : elle garde son mot-clé `infini` ({@link CardBound}), que le bonus
+     * de portée ne change pas. Le contenu préparé part au journal de combat et
+     * traverse le socket ; `Infinity` y deviendrait `null`.
+     *
      * @param {object} cardContent - Le contenu (choix) de la carte à préparer.
      *
      * @returns {void}
@@ -951,12 +957,17 @@ export default class CardEffect {
         // TARGETING
         if (cardContent?.minReach || cardContent?.maxReach) {
             cardContent.minReach = RollService.rollDiceSync(cardContent.minReach);
-            cardContent.maxReach = RollService.rollDiceSync(cardContent.maxReach) + Constants.rangeBonus;
+            cardContent.maxReach = CardBound.isUnlimited(cardContent.maxReach)
+                ? CardBound.UNLIMITED
+                : RollService.rollDiceSync(cardContent.maxReach) + Constants.rangeBonus;
+        }
+        if (CardBound.isUnlimited(cardContent?.nbTargets)) {
+            cardContent.nbTargets = CardBound.UNLIMITED;
         }
         // CIBLES, COÛTS (hp/action/mana/zeal/draw/drop) ET BONUS (crit/esquive/toucher)
         for (const field of ["nbTargets", "hp", "action", "mana", "zeal", "draw", "drop",
             "bonusCrit", "bonusEva", "hitBonus", "saveDc"]) {
-            if (cardContent?.[field]) {
+            if (cardContent?.[field] && cardContent[field] !== CardBound.UNLIMITED) {
                 cardContent[field] = RollService.rollDiceSync(cardContent[field]);
             }
         }
