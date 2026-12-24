@@ -10,6 +10,7 @@ import TargetingPredicates from "./shared/targeting-predicates.js";
 import DiscardJournal from "./shared/discard-journal.js";
 import CombatRef from "./shared/combat-ref.js";
 import CombatJournal from "./shared/combat-journal.js";
+import CardPlayAnimation from "../interface/window/card-play-animation.js";
 
 /**
  * Orchestration du jeu d'une carte : gestion des cartes rejouables
@@ -62,8 +63,9 @@ export default class PlayCard {
      * Callback principal du jeu d'une carte, déclenché à la validation du dialogue.
      * Le contenu est déjà entièrement recalculé en amont (bonus de caractéristiques,
      * variables X/Y, données dérivées) par `playValidatedCard` ; cette méthode vérifie
-     * que la carte peut être utilisée, gère la logique de rejouabilité (passive ou à
-     * charges), transfère la carte vers la défausse le cas échéant, puis applique
+     * que la carte peut être utilisée, lance l'envol de la carte à l'écran, gère la
+     * logique de rejouabilité (passive ou à charges), transfère la carte vers la
+     * défausse le cas échéant, puis applique
      * les effets de la carte. Un choix éphémère ne passe jamais par la défausse :
      * la carte est détruite dès la validation, avant l'application des effets
      * (cf. {@link PlayCard.destroyPlayedCard}).
@@ -89,6 +91,10 @@ export default class PlayCard {
         if (!await DiscardCost.pay(cardContent, card, to)) {
             return;
         }
+
+        // La carte est jouée pour de bon : elle s'envole de la main, pour le
+        // seul joueur qui la joue. Rien n'attend la fin de l'animation.
+        CardPlayAnimation.play(card, cardContent);
 
         // AVANT le traitement passif/charges : la copie de la carte prise dans les
         // flags du message (cf. renderChatMessage) doit figer la carte telle qu'elle

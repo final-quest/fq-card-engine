@@ -12,6 +12,7 @@ import DiscardCost from "../../src/domain/engine/shared/discard-cost.js";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import CardEffect from "../../src/domain/engine/shared/card-effect.js";
 import CardResolution from "../../src/domain/engine/shared/card-resolution.js";
+import CardPlayAnimation from "../../src/domain/interface/window/card-play-animation.js";
 // La résolution de la carte est remplacée : ces tests s'arrêtent au moment où
 // le jeu lui passe la main.
 vi.mock("../../src/domain/engine/shared/card-resolution.js", () => ({
@@ -163,6 +164,64 @@ describe("PlayCard", () => {
             expect(currentCards.pass).not.toHaveBeenCalled();
             expect(CardResolution.resolve).not.toHaveBeenCalled();
             expect(ChatMessage.create).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("envol de la carte jouée", () => {
+        afterEach(() => {
+            DiscardCost.pay.mockRestore?.();
+            CardEffect.checkIfCanUseCard.mockReturnValue(true);
+        });
+
+        const playableCard = () => ({
+            id: "mockCardId", _id: "mockCardId",
+            back: {img: "mockImg"}, origin: {name: "mockName"}, flags: {}
+        });
+
+        test("la carte s'envole une fois le jeu acquis, avec le choix joué pour sa teinte", async () => {
+            const play = vi.spyOn(CardPlayAnimation, "play").mockResolvedValue();
+            const cardContent = {damage: "2d6[fire]"};
+            const card = playableCard();
+
+            await PlayCard.callBackplayCard({}, {}, cardContent, true, {}, {pass: vi.fn().mockResolvedValue()}, card);
+
+            expect(play).toHaveBeenCalledTimes(1);
+            expect(play).toHaveBeenCalledWith(card, cardContent);
+        });
+
+        test("elle part AVANT la résolution : l'animation n'attend ni les dés ni les effets", async () => {
+            const order = [];
+            vi.spyOn(CardPlayAnimation, "play").mockImplementation(() => {
+                order.push("envol");
+                // Une animation qui ne finirait jamais ne doit rien retenir.
+                return new Promise(() => {});
+            });
+            CardResolution.resolve.mockImplementationOnce(async () => {
+                order.push("résolution");
+            });
+
+            await PlayCard.callBackplayCard({}, {}, {}, true, {}, {pass: vi.fn().mockResolvedValue()}, playableCard());
+
+            expect(order).toEqual(["envol", "résolution"]);
+        });
+
+        test("une carte refusée ne s'envole pas", async () => {
+            const play = vi.spyOn(CardPlayAnimation, "play").mockResolvedValue();
+            CardEffect.checkIfCanUseCard.mockReturnValue(false);
+
+            await PlayCard.callBackplayCard({}, {}, {}, true, {}, {pass: vi.fn().mockResolvedValue()}, playableCard());
+
+            expect(play).not.toHaveBeenCalled();
+        });
+
+        test("un coût en défausse que le joueur ne paie pas ne fait rien s'envoler", async () => {
+            const play = vi.spyOn(CardPlayAnimation, "play").mockResolvedValue();
+            vi.spyOn(DiscardCost, "pay").mockResolvedValue(false);
+
+            await PlayCard.callBackplayCard({}, {}, {drop: -1}, true, {}, {pass: vi.fn().mockResolvedValue()},
+                playableCard());
+
+            expect(play).not.toHaveBeenCalled();
         });
     });
 

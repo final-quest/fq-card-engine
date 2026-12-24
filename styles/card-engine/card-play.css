@@ -1,0 +1,226 @@
+/* ============================================================
+   FQ CARD ENGINE — Envol d'une carte jouée
+   La carte quitte la main vers le plateau, se redresse, s'illumine
+   à la couleur de son élément, puis se dissout en étincelles.
+
+   L'animation porte sur une COPIE de la carte (le « fantôme »,
+   card-play-animation.js), posée en position fixe sur l'originale :
+     .fq-card-play          le trajet
+     .fq-card-play-frame    la carte : inclinaison, taille, lueur, disparition
+     .fq-card-play-body     la copie du visuel
+     .fq-card-play-veil     le voile de lumière qui la balaie
+     .fq-card-play-flash    l'éclat final
+     .fq-card-play-spark    les étincelles
+   ============================================================ */
+
+/* La carte de la main s'efface le temps de l'envol : son fantôme la remplace.
+   `opacity`, et non `visibility` ou `display` : l'illustration du fantôme est un
+   motif SVG, qu'un ancêtre masqué emporterait avec lui. */
+.fq-card-engine-card.fq-card--played,
+.fq-card.fq-card--played {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.fq-card-play {
+    /* Durée de l'envol : à garder calée sur PLAY_DURATION_MS (card-play-animation.js). */
+    --fq-card-play-ms: 820ms;
+    /* La teinte : l'or de l'interface, sauf élément reconnu ci-dessous. */
+    --play-rgb: var(--fq-gold-rgb);
+    position: fixed;
+    left: var(--play-x, 0);
+    top: var(--play-y, 0);
+    width: var(--play-w, 0);
+    height: var(--play-h, 0);
+    pointer-events: none;
+    /* Au-dessus des fenêtres — celle du jeu se referme pendant l'envol —, sous les infobulles. */
+    z-index: calc(var(--z-index-tooltip, 9999) - 1);
+    animation: fq-card-play-travel var(--fq-card-play-ms) cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+/* ── Teintes : une par type de dégâts de dnd5e, plus le soin ── */
+.fq-card-play[data-tone="acid"] { --play-rgb: 190, 230, 60; }
+.fq-card-play[data-tone="bludgeoning"],
+.fq-card-play[data-tone="piercing"],
+.fq-card-play[data-tone="slashing"] { --play-rgb: 205, 214, 226; }
+.fq-card-play[data-tone="cold"] { --play-rgb: 127, 212, 255; }
+.fq-card-play[data-tone="fire"] { --play-rgb: 255, 122, 47; }
+.fq-card-play[data-tone="force"] { --play-rgb: 196, 150, 255; }
+.fq-card-play[data-tone="lightning"] { --play-rgb: 255, 228, 92; }
+.fq-card-play[data-tone="necrotic"] { --play-rgb: 168, 110, 230; }
+.fq-card-play[data-tone="poison"] { --play-rgb: 143, 220, 60; }
+.fq-card-play[data-tone="psychic"] { --play-rgb: 255, 120, 200; }
+.fq-card-play[data-tone="radiant"] { --play-rgb: 255, 233, 168; }
+.fq-card-play[data-tone="thunder"] { --play-rgb: 150, 170, 255; }
+.fq-card-play[data-tone="heal"] { --play-rgb: var(--fq-success-hi-rgb); }
+
+/* ── Le trajet : un pas vers le centre de l'écran, puis la carte reste sur place ── */
+@keyframes fq-card-play-travel {
+    0% {
+        transform: translate(0, 0);
+    }
+    46%, 100% {
+        transform: translate(var(--play-dx, 0px), var(--play-dy, -140px));
+    }
+}
+
+.fq-card-play-frame,
+.fq-card-play-body,
+.fq-card-play-veil {
+    position: absolute;
+    inset: 0;
+}
+
+/* ── La carte : elle part inclinée comme dans l'éventail, se redresse en
+   grandissant, s'illumine, puis se dissout vers le haut ── */
+.fq-card-play-frame {
+    transform: rotate(var(--play-tilt, 0deg));
+    will-change: transform, opacity, filter;
+    animation: fq-card-play-frame var(--fq-card-play-ms) ease-in-out both;
+}
+
+@keyframes fq-card-play-frame {
+    0% {
+        transform: rotate(var(--play-tilt, 0deg)) translateY(0) scale(1);
+        filter: drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85));
+        opacity: 1;
+    }
+    46% {
+        transform: rotate(0deg) translateY(0) scale(1.6);
+        filter: drop-shadow(0 0 14px rgba(var(--play-rgb), 0.6)) brightness(1.05);
+        opacity: 1;
+    }
+    62% {
+        transform: rotate(0deg) translateY(0) scale(1.68);
+        filter: drop-shadow(0 0 28px rgba(var(--play-rgb), 1)) brightness(1.45);
+        opacity: 1;
+    }
+    100% {
+        transform: rotate(0deg) translateY(-22px) scale(1.86);
+        filter: drop-shadow(0 0 30px rgba(var(--play-rgb), 0.9)) brightness(1.7) blur(5px);
+        opacity: 0;
+    }
+}
+
+/* Le visuel copié garde sa mise en page de carte, sans ses réactions de main :
+   ni soulèvement au survol, ni transition, ni ombre propre (le cadre porte la sienne). */
+.fq-card-play-body .fq-card-inner {
+    transform: none !important;
+    transition: none;
+    filter: none;
+}
+
+/* ── Le voile : une bande de lumière qui balaie la carte de bas en haut.
+   L'image fait trois fois la hauteur de la carte et glisse derrière elle : les
+   pourcentages du dégradé se lisent sur cette hauteur triple (1 % = 3 % de la carte). ── */
+.fq-card-play-veil {
+    border-radius: 5px;
+    opacity: 0;
+    background-image: linear-gradient(to top,
+        rgba(var(--play-rgb), 0) 45%, rgba(var(--play-rgb), 0.85) 48.8%,
+        rgba(var(--fq-cream-rgb), 0.95) 50%,
+        rgba(var(--play-rgb), 0.85) 51.2%, rgba(var(--play-rgb), 0) 55%);
+    background-repeat: no-repeat;
+    background-size: 100% 300%;
+    mix-blend-mode: screen;
+    animation: fq-card-play-veil var(--fq-card-play-ms) linear both;
+}
+
+@keyframes fq-card-play-veil {
+    0%, 40% {
+        opacity: 0;
+        background-position: 0 0%;
+    }
+    44%, 78% {
+        opacity: 1;
+    }
+    82%, 100% {
+        opacity: 0;
+        background-position: 0 100%;
+    }
+}
+
+/* ── L'éclat : un halo à la teinte de la carte. Hors du cadre, donc hors de son
+   filtre : la teinte y reste franche quand la carte, elle, blanchit. ── */
+.fq-card-play-flash {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 220px;
+    height: 220px;
+    margin: -110px 0 0 -110px;
+    border-radius: 50%;
+    background: radial-gradient(circle,
+        rgba(var(--fq-cream-rgb), 0.95) 0%, rgba(var(--play-rgb), 0.85) 26%, rgba(var(--play-rgb), 0) 68%);
+    mix-blend-mode: screen;
+    opacity: 0;
+    animation: fq-card-play-flash var(--fq-card-play-ms) ease-out both;
+}
+
+@keyframes fq-card-play-flash {
+    0%, 54% {
+        opacity: 0;
+        transform: scale(0.5);
+    }
+    68% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1.5);
+    }
+}
+
+/* ── Les étincelles : chacune reçoit en JS son point de départ (--ox, --oy), sa
+   course (--sx, --sy), sa taille (--s), son instant (--at) et sa durée (--span),
+   ces deux derniers en parts de la durée de l'envol. ── */
+.fq-card-play-spark {
+    position: absolute;
+    left: var(--ox, 50%);
+    top: var(--oy, 50%);
+    width: var(--s, 8px);
+    height: var(--s, 8px);
+    margin: calc(var(--s, 8px) / -2);
+    border-radius: 50%;
+    background: radial-gradient(circle,
+        rgba(var(--fq-cream-rgb), 1) 0%, rgba(var(--play-rgb), 1) 40%, rgba(var(--play-rgb), 0) 72%);
+    box-shadow: 0 0 10px 1px rgba(var(--play-rgb), 0.9);
+    opacity: 0;
+    animation: fq-card-play-spark calc(var(--fq-card-play-ms) * var(--span, 0.36)) cubic-bezier(0.2, 0.6, 0.3, 1)
+        calc(var(--fq-card-play-ms) * var(--at, 0.58)) both;
+}
+
+@keyframes fq-card-play-spark {
+    0% {
+        opacity: 0;
+        transform: translate(0, 0) scale(0.6);
+    }
+    18%, 62% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+        transform: translate(var(--sx, 0px), var(--sy, -80px)) scale(0.3);
+    }
+}
+
+/* Mouvement réduit : la carte s'efface sur place, sans trajet, éclat ni étincelles. */
+@media (prefers-reduced-motion: reduce) {
+    .fq-card-play,
+    .fq-card-play-veil,
+    .fq-card-play-flash,
+    .fq-card-play-spark {
+        animation: none;
+    }
+
+    .fq-card-play-frame {
+        animation: fq-card-play-fade 0.28s ease-out both;
+    }
+}
+
+@keyframes fq-card-play-fade {
+    to {
+        opacity: 0;
+    }
+}
