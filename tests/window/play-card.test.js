@@ -98,7 +98,8 @@ describe("PlayCard", () => {
             try {
                 await PlayCard.discardCard({}, {}, {hasBeenPlayed: false}, card, currentCards);
 
-                expect(socket.executeAsGM).toHaveBeenCalledWith("logCardsDiscarded", "hero7", ["FQCARDTITLE.a"], "manual");
+                expect(socket.executeAsGM).toHaveBeenCalledWith("logCardsDiscarded", "hero7", ["FQCARDTITLE.a"], "manual",
+                    null);
             } finally {
                 game.combat = previousCombat;
             }

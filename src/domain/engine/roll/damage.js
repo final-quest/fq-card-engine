@@ -8,6 +8,8 @@ import ConditionProbe from "./condition-probe.js";
 import DamageTraits from "./damage-traits.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import PlaySource from "../shared/play-source.js";
+import TokenRef from "../shared/token-ref.js";
+import CombatRef from "../shared/combat-ref.js";
 
 /**
  * Utilitaires de calcul et d'application des dégâts et des soins FQ : jets de dés
@@ -569,13 +571,23 @@ export default class Damage {
     /**
      * Crée un effet actif sur l'acteur du token cible. Exécutée côté MJ via socket.
      *
+     * La cible est résolue par sa RÉFÉRENCE (cf. {@link TokenRef}) et non dans la
+     * scène que le MJ affiche : un MJ qui regarde ailleurs pose l'effet quand
+     * même. Tolérante à l'absence de jeton, comme `removeEffectForTarget` : une
+     * cible retirée entre le jet et son application ne doit pas faire avorter le
+     * reste de la carte chez celui qui la joue.
+     *
      * @param {object} effect   - Les données de l'effet actif à créer.
-     * @param {string} targetId - L'id du token cible.
+     * @param {string} targetId - La référence du token cible : son uuid, ou son id nu.
      *
      * @returns {void}
      */
     static addEffectForTarget(effect, targetId) {
-        ActiveEffect.implementation.create(effect, {parent: game.canvas.tokens.get(targetId).actor});
+        const actor = TokenRef.actorOf(targetId);
+        if (!actor) {
+            return;
+        }
+        ActiveEffect.implementation.create(effect, {parent: actor});
     }
 
     /**
@@ -583,13 +595,13 @@ export default class Damage {
      * `addEffectForTarget` : exécutée côté MJ via socket car la cible peut appartenir
      * à un autre joueur. Tolérante à l'absence de token/acteur/effet.
      *
-     * @param {string} targetId - L'id du token cible.
+     * @param {string} targetId - La référence du token cible : son uuid, ou son id nu (cf. {@link TokenRef}).
      * @param {string} effectId - L'id de l'effet actif à retirer.
      *
      * @returns {Promise<void>}
      */
     static async removeEffectForTarget(targetId, effectId) {
-        const actor = game.canvas.tokens.get(targetId)?.actor;
+        const actor = TokenRef.actorOf(targetId);
         if (actor && effectId) {
             await actor.deleteEmbeddedDocuments("ActiveEffect", [effectId]);
         }
@@ -617,24 +629,30 @@ export default class Damage {
      * que l'appelant transmet au MJ par socket : ce module-ci ne peut pas importer
      * le socket, qui l'importe lui-même.
      *
-     * @param {?object}    actor  - L'acteur lanceur.
-     * @param {RollReport} report - Le rapport de la résolution.
+     * Les jetons y sont des RÉFÉRENCES (cf. {@link TokenRef}) et non des ids
+     * nus : c'est le MJ qui consomme les effets, et il doit trouver les jetons
+     * sans dépendre de la scène qu'il affiche. Le rapport ne retient que l'id de
+     * ses cibles : il est rapporté à la scène donnée, celle où le jet a eu lieu.
      *
-     * @returns {?Array} `[casterTokenId, attackedTokenIds, savingTokenIds]`, ou
+     * @param {?object}    actor   - L'acteur lanceur.
+     * @param {RollReport} report  - Le rapport de la résolution.
+     * @param {?object}    [scene] - La scène du jet ; la scène affichée par défaut.
+     *
+     * @returns {?Array} `[casterTokenRef, attackedTokenRefs, savingTokenRefs]`, ou
      *          null si aucun jet d'attaque ni de sauvegarde n'a été fait.
      */
-    static attackConsumption(actor, report) {
+    static attackConsumption(actor, report, scene = game.canvas?.scene) {
         const targetsOf = kind => [...new Set((report?.hits ?? [])
             .filter(hit => hit.kind === kind)
-            .map(hit => hit.targetTokenId))];
+            .map(hit => TokenRef.of(hit.targetTokenId, scene)))];
         const attacked = targetsOf("ac");
         const saving = targetsOf("save");
         if (attacked.length === 0 && saving.length === 0) {
             return null;
         }
         // Le lanceur ne consomme son « En élan » que s'il a vraiment attaqué.
-        const casterTokenId = attacked.length ? (Damage.casterTokenOf(actor)?.id ?? null) : null;
-        return [casterTokenId, attacked, saving];
+        const casterTokenRef = attacked.length ? TokenRef.of(Damage.casterTokenOf(actor)) : null;
+        return [casterTokenRef, attacked, saving];
     }
 
     /**
@@ -646,16 +664,19 @@ export default class Damage {
      * réussi ou non. Exécutée côté MJ via socket, les cibles pouvant appartenir à
      * d'autres joueurs. Tolérante à l'absence de jeton, d'acteur ou d'effet.
      *
-     * @param {?string}  casterTokenId    - L'id du jeton du lanceur.
-     * @param {string[]} attackedTokenIds - Les ids des jetons visés par le jet d'attaque.
-     * @param {string[]} [savingTokenIds] - Les ids des jetons qui ont jeté une sauvegarde.
+     * Chaque jeton est donné par sa référence (cf. {@link TokenRef}) : son uuid,
+     * ou son id nu.
+     *
+     * @param {?string}  casterTokenId    - La référence du jeton du lanceur.
+     * @param {string[]} attackedTokenIds - Les références des jetons visés par le jet d'attaque.
+     * @param {string[]} [savingTokenIds] - Les références des jetons qui ont jeté une sauvegarde.
      *
      * @returns {Promise<void>}
      */
     static async consumeAttackEffects(casterTokenId, attackedTokenIds = [], savingTokenIds = []) {
         const moduleName = FqCardEngineModule.moduleName;
         const consume = async (tokenId, expires) => {
-            const actor = game.canvas.tokens.get(tokenId)?.actor;
+            const actor = TokenRef.actorOf(tokenId);
             const ids = [...(actor?.effects ?? [])]
                 .filter(effect => expires(effect?.flags?.[moduleName] ?? {}))
                 .map(effect => effect.id);
@@ -687,7 +708,11 @@ export default class Damage {
      * ce qui laisse un module de mesure rendre à une carte les points de vie
      * qu'elle a réellement fait bouger.
      *
-     * @param {string}  targetId   - L'id du token cible.
+     * La cible est résolue par sa RÉFÉRENCE (cf. {@link TokenRef}), qui porte sa
+     * scène : le coup s'applique même quand le MJ affiche une autre scène que
+     * celle du combat, où un id nu ne désignait plus personne.
+     *
+     * @param {string}  targetId   - La référence du token cible : son uuid, ou son id nu.
      * @param {number}  value      - Le montant à appliquer (positif).
      * @param {string}  typeAction - Le type d'action (« damageFQ » ou « healFQ »).
      * @param {?object} [play]     - L'estampille du jeu de carte, null hors carte.
@@ -695,7 +720,7 @@ export default class Damage {
      * @returns {void}
      */
     static applyActorHpModification(targetId, value, typeAction, play = null) {
-        const targetActor = game.canvas.tokens.get(targetId)?.actor;
+        const targetActor = TokenRef.actorOf(targetId);
         if (!targetActor) return;
         if (typeAction === "damageFQ") {
             if (targetActor.system.attributes.hp.temp > value) {
@@ -740,7 +765,7 @@ export default class Damage {
     /**
      * Crée un acteur à partir de données, place son token sur une case adjacente
      * à l'invocateur (selon `location`) dans la scène active, et l'ajoute au
-     * combat en cours le cas échéant. Exécutée côté MJ via socket.
+     * combat de l'invocateur le cas échéant. Exécutée côté MJ via socket.
      *
      * @param {object} actorData     - Les données de l'acteur à créer.
      * @param {string} summonerId    - L'id de l'ACTEUR invocateur, dont le jeton sert de référence de position.
@@ -750,10 +775,15 @@ export default class Damage {
      * @param {number} [initiative]  - L'initiative à poser sur le combattant créé
      *                                 (calculée par l'appelant, cf. `Minion.summonedInitiative`) ;
      *                                 à défaut, le combattant naît sans initiative.
+     * @param {?string} [combatId]   - Le combat de l'invocateur, dit par celui qui invoque
+     *                                 (cf. {@link CombatRef}) : le sbire s'y inscrit même quand
+     *                                 le MJ affiche une autre scène. Omis, le combat affiché,
+     *                                 comme avant.
      *
      * @returns {Promise<void>}
      */
-    static async createActorFromData(actorData, summonerId, location, position, initiative = null) {
+    static async createActorFromData(actorData, summonerId, location, position, initiative = null,
+        combatId = undefined) {
         await Actor.create(actorData).then(async newActor => {
             // Ajouter le jeton à la scène active
             const scene = game.scenes.active;
@@ -768,13 +798,14 @@ export default class Damage {
             };
             await scene.createEmbeddedDocuments("Token", [tokenData]).then(async t => {
                 const token = t[0];
-                if (game.combat) {
+                const combat = CombatRef.resolve(combatId);
+                if (combat) {
                     // La créature invoquée s'inscrit JUSTE APRÈS son invocateur dans
                     // l'ordre du combat, avec l'initiative que l'appelant a déduite
                     // de la sienne : elle agit dans la foulée du sort qui l'a
                     // appelée. Sans initiative fournie, le combattant naît sans, et
                     // le jet automatique du module lui en donnera une.
-                    await game.combat.createEmbeddedDocuments("Combatant", [{
+                    await combat.createEmbeddedDocuments("Combatant", [{
                         tokenId: token?.id, sceneId: scene.id, actorId: token?.actorId, hidden: false,
                         initiative
                     }]);

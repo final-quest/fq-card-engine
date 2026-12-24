@@ -62,10 +62,23 @@ describe("render-token", () => {
             expect(tokenDoc.delete).toHaveBeenCalled();
         });
 
-        it("lève une erreur si le token est introuvable (comportement actuel, non corrigé)", () => {
+        it("ne fait rien pour un token introuvable : il a déjà été retiré", () => {
             game.canvas.tokens = {get: vi.fn(() => undefined)};
 
-            expect(() => TokenHud.deleteToken("missing")).toThrow();
+            expect(() => TokenHud.deleteToken("missing")).not.toThrow();
+        });
+
+        // Le MJ qui exécute la suppression n'affiche pas forcément la scène du
+        // sbire : la référence complète le désigne sans passer par son canevas.
+        it("supprime le token désigné par sa référence quand le MJ affiche une autre scène", () => {
+            const tokenDoc = {delete: vi.fn()};
+            game.canvas.tokens = {get: vi.fn(() => undefined)};
+            globalThis.fromUuidSync = vi.fn(uuid => (uuid === "Scene.salle.Token.token-2" ? tokenDoc : null));
+
+            TokenHud.deleteToken("Scene.salle.Token.token-2");
+
+            expect(tokenDoc.delete).toHaveBeenCalled();
+            expect(game.canvas.tokens.get).not.toHaveBeenCalled();
         });
     });
 
@@ -229,6 +242,20 @@ describe("render-token", () => {
                 "system.fq.minions.sacrificedMinion": TokenHud.SACRIFICE_SCORES["Skeleton lvl 2"]
             });
             expect(socket.executeAsGM).toHaveBeenCalledWith("deleteToken", "token-2");
+        });
+
+        it("le sacrifice désigne le sbire par sa référence complète, scène comprise", () => {
+            const hook = getHook("renderTokenHUD");
+            const {container, colLeft} = buildHudHtml();
+            game.user.isGM = true;
+            game.user.character.system.fq.minions = {sacrificedMinion: 0};
+            const minion = minionHudObject();
+            minion.document.uuid = "Scene.salle.Token.token-2";
+
+            hook({object: minion}, container, {});
+            colLeft.querySelector("[data-action='minion-sacrificed']").click();
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("deleteToken", "Scene.salle.Token.token-2");
         });
 
         it("un familier suit le score par défaut : il est absent de la table des scores", () => {

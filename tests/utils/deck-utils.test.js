@@ -629,6 +629,48 @@ describe("TradingCards", () => {
             game.combat = undefined;
             expect(() => PlayCard.logCardPlayed([], {targetType: "Default"})).not.toThrow();
         });
+
+        // `game.combat` est, chez le MJ, le combat de la scène qu'il AFFICHE. Un
+        // MJ parti préparer la salle suivante n'écrivait plus rien — ou écrivait
+        // dans le combat de cette autre scène.
+        describe("quand le MJ affiche une autre scène", () => {
+            let playersCombat;
+            let viewedByGm;
+
+            beforeEach(() => {
+                playersCombat = {id: "combat-des-joueurs", flags: {}, round: 3, turn: 1, update: vi.fn()};
+                viewedByGm = {id: "combat-d-ailleurs", flags: {}, round: 1, turn: 0, update: vi.fn()};
+                game.combats = {get: id => (id === playersCombat.id ? playersCombat : undefined)};
+                game.combat = viewedByGm;
+            });
+
+            it("journalise dans le combat de celui qui joue, à SON round et SON tour", () => {
+                PlayCard.logCardPlayed([], {damage: "1d6"}, "me", ["target1"], "FQCARDTITLE.Ambush", "tok-1", null,
+                    "combat-des-joueurs");
+
+                const [entry] = playersCombat.update.mock.calls[0][0]["flags.fq"].logs;
+                expect(entry).toMatchObject({actorId: "me", cardName: "FQCARDTITLE.Ambush", round: 3, turn: 1});
+                expect(viewedByGm.update).not.toHaveBeenCalled();
+            });
+
+            it("journalise même si le MJ n'affiche aucun combat", () => {
+                game.combat = null;
+
+                PlayCard.logCardPlayed([], {damage: "1d6"}, "me", ["target1"], "FQCARDTITLE.Ambush", "tok-1", null,
+                    "combat-des-joueurs");
+
+                expect(playersCombat.update).toHaveBeenCalled();
+            });
+
+            it("ne journalise nulle part une carte jouée hors combat, ni dans un combat supprimé", () => {
+                PlayCard.logCardPlayed([], {damage: "1d6"}, "me", ["target1"], "FQCARDTITLE.Ambush", "tok-1", null, null);
+                PlayCard.logCardPlayed([], {damage: "1d6"}, "me", ["target1"], "FQCARDTITLE.Ambush", "tok-1", null,
+                    "combat-supprime");
+
+                expect(playersCombat.update).not.toHaveBeenCalled();
+                expect(viewedByGm.update).not.toHaveBeenCalled();
+            });
+        });
     });
 
     // ─── createCardsForDeck ───────────────────────────────────────────────────

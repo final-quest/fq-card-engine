@@ -326,7 +326,7 @@ describe("integration/dnd5e", () => {
             // aucun coût FQ, et le journal n'en reçoit donc pas.
             expect(socket.executeAsGM)
                 .toHaveBeenCalledWith("logCardPlayed", expect.any(Array), expect.objectContaining({heal: "1d8"}),
-                    expect.any(String), expect.any(Array), null, "token-1", null);
+                    expect.any(String), expect.any(Array), null, "token-1", null, null);
         });
 
         it("journalise le coût FQ de l'activité à part de son contenu, une seule fois pour tous ses jets", async () => {
@@ -605,6 +605,38 @@ describe("integration/dnd5e", () => {
 
             expect(Fx.handleSpecialEffect).toHaveBeenCalledWith(
                 expect.anything(), expect.any(Array), expect.anything(), "fire", expect.anything());
+        });
+
+        // Le MJ écrit les points de vie et le journal, et il n'affiche pas
+        // forcément la scène du combat : la cible lui est désignée scène
+        // comprise, et le combat par son id.
+        it("désigne la cible et le combat au MJ sans dépendre de ce qu'il affiche", async () => {
+            const hook = getHook("dnd5e.rollDamageV2");
+            const tokens = [{id: "token-1", uuid: "Scene.salle.Token.token-1"}];
+            tokens.get = id => tokens.find(token => token.id === id);
+            game.canvas.scene = {id: "salle", dimensions: {size: 5}, tokens};
+            game.combat.id = "combat-des-joueurs";
+            vi.spyOn(Damage, "addCriticalToHeal").mockResolvedValue([
+                {targetTokenId: "token-1", value: 5, type: "healFQ"}
+            ]);
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+            // La scène affichée change PENDANT l'animation : la cible reste
+            // celle de la scène où le jet a eu lieu.
+            registerResultPresenter(async () => {
+                game.canvas.scene = {id: "salle-suivante", dimensions: {size: 5}, tokens: []};
+            });
+
+            const actor = {id: "actor-1", system: {fq: {bonus: {heal: ""}}}};
+            const subject = {item: {actor}, actor, type: "heal", range: {value: 0, reach: 0}};
+
+            await hook([{formula: "1d8", total: 8, options: {type: "fire"}}], {subject});
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification",
+                "Scene.salle.Token.token-1", 5, "healFQ");
+            const logCall = socket.executeAsGM.mock.calls.findLast(call => call[0] === "logCardPlayed");
+            expect(logCall.at(-1)).toBe("combat-des-joueurs");
+            registerResultPresenter(null);
         });
 
         it("vise les cibles figées avant l'animation, pas celles d'après", async () => {

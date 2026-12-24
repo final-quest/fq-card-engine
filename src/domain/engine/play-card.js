@@ -6,6 +6,7 @@ import CardFqSystem from "../system/cards/card-fq-system.mjs";
 import {createStatus, createWarning} from "../../core/utils/chat.utils.js";
 import TargetingPredicates from "./shared/targeting-predicates.js";
 import DiscardJournal from "./shared/discard-journal.js";
+import CombatRef from "./shared/combat-ref.js";
 
 /**
  * Orchestration du jeu d'une carte : gestion des cartes rejouables
@@ -393,28 +394,33 @@ export default class PlayCard {
      * @param {?string}  [actorTokenId]    - L'id du jeton de l'acteur qui joue, null s'il n'en a pas.
      * @param {?object}  [cost]            - Ce que l'activité a déplacé dans les réserves
      *                                       (cf. `ResourceHandler.poolAmounts`), null pour une carte.
+     * @param {?string}  [combatId]        - Le combat où la carte est jouée, dit par celui qui la
+     *                                       joue (cf. {@link CombatRef}) : le MJ écrit dans
+     *                                       celui-là, et non dans celui qu'il affiche. Omis, le
+     *                                       combat affiché, comme avant.
      *
      * @returns {void}
      */
     static logCardPlayed(initResultatArray, cardContent, actorId, targetsId, cardName = null, actorTokenId = null,
-        cost = null) {
-        if (game.combat) {
+        cost = null, combatId = undefined) {
+        const combat = CombatRef.resolve(combatId);
+        if (combat) {
             // Copie du tableau : muter en place celui des flags rendrait le diff
             // de `update()` vide, et l'entrée ne serait ni persistée ni diffusée.
-            const FQLogs = [...(game.combat.flags.fq?.logs ?? [])];
+            const FQLogs = [...(combat.flags.fq?.logs ?? [])];
             FQLogs.push({
                 "actorId": actorId,
                 "actorTokenId": actorTokenId ?? null,
                 "targetsId": targetsId ?? [],
                 "cardName": cardName ?? null,
-                "round": game.combat.round,
-                "turn": game.combat.turn,
+                "round": combat.round,
+                "turn": combat.turn,
                 resultArray: {...initResultatArray},
                 "cardContent": {...cardContent},
                 ...(cost ? {cost: {...cost}} : {})
             });
 
-            game.combat.update({
+            combat.update({
                 "flags.fq": {logs: FQLogs}
             });
         }

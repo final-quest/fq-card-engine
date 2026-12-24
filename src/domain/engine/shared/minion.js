@@ -6,6 +6,7 @@ import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {socket} from "../../../hook/integration/socketlib.hook.js";
 import PackUtils from "../../../core/utils/pack.utils.js";
 import PlaySource from "./play-source.js";
+import CombatRef from "./combat-ref.js";
 
 /**
  * Service de gestion des sbires (minions) : création de l'acteur et de son token
@@ -141,7 +142,7 @@ export default class Minion {
             Minion.stampSummoner(actorData, minion);
 
             await socket.executeAsGM("createActorFromData", actorData, Constants.myId, location, position,
-                Minion.summonedInitiative(Constants.myId));
+                Minion.summonedInitiative(Constants.myId), CombatRef.current());
         }
     }
 
@@ -315,7 +316,7 @@ export default class Minion {
         });
 
         await socket.executeAsGM("createActorFromData", actorData, Constants.myId, null,
-            {x: tokenDocument.x, y: tokenDocument.y}, Minion.summonedInitiative(Constants.myId));
+            {x: tokenDocument.x, y: tokenDocument.y}, Minion.summonedInitiative(Constants.myId), CombatRef.current());
     }
 
     /**

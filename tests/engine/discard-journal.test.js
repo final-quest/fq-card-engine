@@ -29,8 +29,20 @@ describe("DiscardJournal", () => {
             await DiscardJournal.report("hero1", [{name: "FQCARDTITLE.a"}, {name: "FQCARDTITLE.b"}],
                 DiscardJournal.CAUSE.COST);
 
+            // Le combat du bac à sable n'a pas d'id : la référence transmise est null.
             expect(socket.executeAsGM).toHaveBeenCalledWith("logCardsDiscarded", "hero1",
-                ["FQCARDTITLE.a", "FQCARDTITLE.b"], "cost");
+                ["FQCARDTITLE.a", "FQCARDTITLE.b"], "cost", null);
+        });
+
+        // Le MJ écrit le journal, et il n'affiche pas forcément le combat des
+        // joueurs : celui qui défausse lui dit dans lequel écrire.
+        it("dit au MJ dans quel combat la défausse a lieu", async () => {
+            globalThis.game.combat.id = "combat-des-joueurs";
+
+            await DiscardJournal.report("hero1", [{name: "FQCARDTITLE.a"}], DiscardJournal.CAUSE.COST);
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("logCardsDiscarded", "hero1",
+                ["FQCARDTITLE.a"], "cost", "combat-des-joueurs");
         });
 
         it("n'envoie rien hors combat", async () => {
@@ -105,6 +117,46 @@ describe("DiscardJournal", () => {
 
             globalThis.game.combat = null;
             expect(() => DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost")).not.toThrow();
+        });
+
+        describe("quand le MJ affiche une autre scène", () => {
+            let playersCombat;
+
+            beforeEach(() => {
+                playersCombat = {id: "combat-des-joueurs", round: 4, turn: 2, flags: {}, update: vi.fn()};
+                globalThis.game.combats = {get: id => (id === playersCombat.id ? playersCombat : undefined)};
+            });
+
+            afterEach(() => {
+                delete globalThis.game.combats;
+            });
+
+            it("écrit dans le combat de celui qui défausse, pas dans celui que le MJ affiche", () => {
+                DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost", "combat-des-joueurs");
+
+                expect(playersCombat.update).toHaveBeenCalledWith({
+                    "flags.fq": {
+                        discards: [{actorId: "hero1", cards: ["FQCARDTITLE.a"], cause: "cost", round: 4, turn: 2}]
+                    }
+                });
+                expect(game.combat.update).not.toHaveBeenCalled();
+            });
+
+            it("écrit même si le MJ n'affiche aucun combat", () => {
+                globalThis.game.combat = null;
+
+                DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost", "combat-des-joueurs");
+
+                expect(playersCombat.update).toHaveBeenCalled();
+            });
+
+            it("n'écrit nulle part pour un combat qui n'existe plus, ni pour un joueur hors combat", () => {
+                DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost", "combat-supprime");
+                DiscardJournal.write("hero1", ["FQCARDTITLE.a"], "cost", null);
+
+                expect(playersCombat.update).not.toHaveBeenCalled();
+                expect(game.combat.update).not.toHaveBeenCalled();
+            });
         });
     });
 });

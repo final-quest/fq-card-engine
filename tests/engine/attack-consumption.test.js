@@ -94,6 +94,23 @@ describe("Damage.attackConsumption", () => {
             .toEqual(["hero-token", ["t1"], []]);
     });
 
+    // Le MJ consomme les effets, et il n'affiche pas forcément la scène du
+    // combat : lanceur et cibles lui sont désignés scène comprise.
+    it("les jetons partent chez le MJ sous leur référence complète, rapportée à la scène du jet", () => {
+        const tokens = [
+            {id: "hero-token", actorId: "hero", uuid: "Scene.salle.Token.hero-token"},
+            {id: "t1", uuid: "Scene.salle.Token.t1"},
+            {id: "t2", uuid: "Scene.salle.Token.t2"}
+        ];
+        tokens.get = id => tokens.find(token => token.id === id);
+        const scene = {id: "salle", tokens};
+        globalThis.game.canvas = {scene};
+        const report = reportWith({targetTokenId: "t1", kind: "ac"}, {targetTokenId: "t2", kind: "save"});
+
+        expect(Damage.attackConsumption({id: "hero"}, report, scene))
+            .toEqual(["Scene.salle.Token.hero-token", ["Scene.salle.Token.t1"], ["Scene.salle.Token.t2"]]);
+    });
+
     it("un lanceur sans jeton : les cibles sont tout de même consommées", () => {
         globalThis.game.canvas = {scene: {tokens: []}};
 
@@ -112,6 +129,19 @@ describe("Damage.consumeAttackEffects (côté MJ)", () => {
     function canvasWith(actors) {
         globalThis.game.canvas = {tokens: {get: vi.fn(id => actors[id] ? {actor: actors[id]} : undefined)}};
     }
+
+    it("retrouve lanceur et cibles par leur référence quand le MJ affiche une autre scène", async () => {
+        const caster = bearer(effect("elan", "made"));
+        const target = bearer(effect("breche", "received"));
+        canvasWith({});
+        const byUuid = {"Scene.salle.Token.me": caster, "Scene.salle.Token.t1": target};
+        globalThis.fromUuidSync = vi.fn(uuid => (byUuid[uuid] ? {actor: byUuid[uuid]} : null));
+
+        await Damage.consumeAttackEffects("Scene.salle.Token.me", ["Scene.salle.Token.t1"]);
+
+        expect(caster.deleteEmbeddedDocuments).toHaveBeenCalledWith("ActiveEffect", ["elan"]);
+        expect(target.deleteEmbeddedDocuments).toHaveBeenCalledWith("ActiveEffect", ["breche"]);
+    });
 
     it("le lanceur perd son « En élan », pas une « Garde brisée » qu'il porterait", async () => {
         const caster = bearer(effect("elan", "made"), effect("breche", "received"), effect("autre"));

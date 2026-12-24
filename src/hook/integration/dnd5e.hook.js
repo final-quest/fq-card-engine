@@ -9,6 +9,8 @@ import Constants from "../../domain/constants.js";
 import Facing from "../../domain/engine/shared/facing.js";
 import Fx from "../../domain/engine/shared/fx.js";
 import TargetingPredicates from "../../domain/engine/shared/targeting-predicates.js";
+import TokenRef from "../../domain/engine/shared/token-ref.js";
+import CombatRef from "../../domain/engine/shared/combat-ref.js";
 import OpportunityAttack from "../../domain/engine/reaction/opportunity-attack.js";
 import TradingCards, {DECK_TYPE} from "../../domain/trading/trading-cards.js";
 import {removeModeToggle, stripEditingContextOptions} from "../../domain/interface/sheet/sheet-play-mode.js";
@@ -328,6 +330,12 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
             // sur la sélection vivante : après plusieurs secondes d'affichage,
             // celle-ci n'est plus forcément celle qui a été frappée.
             const frozenTargets = cardContent.forcedTargets ?? Constants.myTargets();
+            // La scène est figée avec elles : c'est en elle que l'id d'une cible
+            // désigne quelqu'un, et le MJ en reçoit la référence complète (cf.
+            // `TokenRef`) pour écrire les points de vie sans avoir à l'afficher.
+            // Le combat de même, pour le journal (cf. `CombatRef`).
+            const frozenScene = game.canvas?.scene ?? null;
+            const frozenCombat = CombatRef.current();
 
             // Lancé avant l'animation, jamais attendu : la vidéo de l'effet se
             // charge pendant que les dés roulent, et démarre donc sans retard une
@@ -343,7 +351,7 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
 
             // Le jet d'attaque a eu lieu : les effets « à la prochaine attaque »
             // du lanceur et des cibles visées tombent (voir Damage.consumeAttackEffects).
-            const consumption = Damage.attackConsumption(item.actor, report);
+            const consumption = Damage.attackConsumption(item.actor, report, frozenScene);
             if (consumption) {
                 await socket.executeAsGM("consumeAttackEffects", ...consumption);
             }
@@ -353,7 +361,8 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
             }
 
             for (const res of resultArray) {
-                await socket.executeAsGM("applyActorHpModification", res.targetTokenId, res.value, res.type);
+                await socket.executeAsGM("applyActorHpModification", TokenRef.of(res.targetTokenId, frozenScene),
+                    res.value, res.type);
             }
 
             // Orientation vers la cible : le token attaquant regarde ce qu'il
@@ -370,7 +379,7 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
             // que lisent les conditions de carte (cf. `PlayCard.logCardPlayed`).
             await socket.executeAsGM("logCardPlayed", resultArray, loggedContent, item.actor.id,
                 TargetingPredicates.resolveTargetActorIds(cardContent, item.actor), null, token?.id ?? null,
-                loggedCost);
+                loggedCost, frozenCombat);
             // Payé une fois pour l'activité, journalisé une fois : une activité à
             // plusieurs jets écrit une entrée par jet, et seule la première le porte.
             loggedCost = null;

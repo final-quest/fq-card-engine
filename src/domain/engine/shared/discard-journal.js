@@ -1,4 +1,5 @@
 import {socket} from "../../../hook/integration/socketlib.hook.js";
+import CombatRef from "./combat-ref.js";
 
 /**
  * Le journal des DÉFAUSSES d'un combat : les cartes qui quittent une main sans
@@ -47,44 +48,48 @@ export default class DiscardJournal {
             return;
         }
         try {
-            await socket.executeAsGM("logCardsDiscarded", actorId ?? null, names, cause);
+            await socket.executeAsGM("logCardsDiscarded", actorId ?? null, names, cause, CombatRef.current());
         } catch (error) {
             console.error("fq-card-engine | Défausse non consignée au journal du combat", error);
         }
     }
 
     /**
-     * Écrit une défausse dans les flags du combat actif. S'exécute chez le MJ
+     * Écrit une défausse dans les flags du combat où elle a lieu. S'exécute chez le MJ
      * (socket `logCardsDiscarded`), comme `PlayCard.logCardPlayed`.
      *
      * UNE entrée par défausse, quel que soit le nombre de cartes : un coût de
      * trois cartes écrit une entrée qui les nomme toutes les trois, pour que la
      * dernière entrée d'une écriture dise toujours tout ce qu'elle a ajouté.
      *
-     * @param {?string}  actorId   - L'id de l'acteur dont la main perd ces cartes.
-     * @param {string[]} cardNames - Les noms (clés i18n) des cartes défaussées.
-     * @param {string}   cause     - Pourquoi (cf. {@link DiscardJournal.CAUSE}).
+     * @param {?string}  actorId    - L'id de l'acteur dont la main perd ces cartes.
+     * @param {string[]} cardNames  - Les noms (clés i18n) des cartes défaussées.
+     * @param {string}   cause      - Pourquoi (cf. {@link DiscardJournal.CAUSE}).
+     * @param {?string}  [combatId] - Le combat où la défausse a lieu, dit par celui qui défausse
+     *                                (cf. {@link CombatRef}) : le MJ écrit dans celui-là, et non
+     *                                dans celui qu'il affiche. Omis, le combat affiché, comme avant.
      *
      * @returns {void}
      */
-    static write(actorId, cardNames, cause) {
+    static write(actorId, cardNames, cause, combatId = undefined) {
         const cards = DiscardJournal.#names(cardNames);
-        if (!game.combat || !cards.length) {
+        const combat = CombatRef.resolve(combatId);
+        if (!combat || !cards.length) {
             return;
         }
         // Copie du tableau : `flags.fq.discards` peut être la référence live du
         // document, et y pousser avant l'update ferait conclure à Foundry que
         // rien n'a changé.
-        const discards = [...(game.combat.flags?.fq?.discards ?? [])];
+        const discards = [...(combat.flags?.fq?.discards ?? [])];
         discards.push({
             actorId: actorId ?? null,
             cards,
             cause,
-            round: game.combat.round,
-            turn: game.combat.turn
+            round: combat.round,
+            turn: combat.turn
         });
 
-        game.combat.update({
+        combat.update({
             "flags.fq": {discards}
         });
     }

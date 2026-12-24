@@ -23,6 +23,21 @@ import PlaySource from "../../src/domain/engine/shared/play-source.js";
 // chaque écriture de points de vie : son id change à chaque jeu.
 const CARD_STAMP = expect.objectContaining({cardName: "Card", choiceName: null, actorId: "userCharacterId"});
 
+/**
+ * Une scène dont les jetons se retrouvent par id, comme la collection de
+ * Foundry, et dont chaque jeton porte son uuid — scène comprise.
+ *
+ * @param {string}   sceneId  - L'id de la scène.
+ * @param {string[]} tokenIds - Les ids des jetons qu'elle porte.
+ *
+ * @returns {object} La scène.
+ */
+function sceneWithTokens(sceneId, tokenIds) {
+    const tokens = tokenIds.map(id => ({id, uuid: `Scene.${sceneId}.Token.${id}`}));
+    tokens.get = id => tokens.find(token => token.id === id);
+    return {id: sceneId, dimensions: {size: 5}, tokens};
+}
+
 vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
     default: {},
     socket: {
@@ -138,8 +153,9 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         expect(Damage.buildHealDiceLauncher).toHaveBeenCalled();
         expect(ResultChatLog.publish).toHaveBeenCalled();
         // Le jeton du harnais ne porte pas d'id : le jeton journalisé est null.
+        // Ni coût (c'est une carte), ni combat : celui du harnais n'a pas d'id.
         expect(socket.executeAsGM).toHaveBeenCalledWith("logCardPlayed", expect.any(Array), cardContent,
-            expect.any(String), expect.any(Array), card.name, null);
+            expect.any(String), expect.any(Array), card.name, null, null, null);
     });
 
     it("applyCardEffect - branche cardContent null : publie InfoMsgNoAddedEffect", async () => {
@@ -754,6 +770,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                     "userCharacterId",
                     "left",
                     undefined,
+                    null,
                     // L'invocateur n'est pas inscrit au combat du bac à sable :
                     // aucune initiative n'est déductible pour son sbire.
                     null
@@ -775,6 +792,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                     "userCharacterId",
                     "up",
                     undefined,
+                    null,
                     null
                 );
             });
@@ -918,6 +936,60 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
 
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ", CARD_STAMP);
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token2", 3, "healFQ", CARD_STAMP);
+        });
+
+        // Le MJ écrit les points de vie, et il n'affiche pas forcément la scène
+        // du combat : un id nu n'y désignait plus personne, et le coup était
+        // perdu sans un mot. La cible lui est désignée scène comprise.
+        it("désigne chaque cible au MJ par sa référence complète, scène comprise", async () => {
+            game.canvas.scene = sceneWithTokens("salle", ["token1", "token2"]);
+            Damage.buildDamageDiceLauncher.mockResolvedValueOnce([
+                {targetTokenId: "token1", value: 5, type: "damageFQ"},
+                {targetTokenId: "token2", value: 3, type: "healFQ"}
+            ]);
+
+            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification",
+                "Scene.salle.Token.token1", 5, "damageFQ", CARD_STAMP);
+            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification",
+                "Scene.salle.Token.token2", 3, "healFQ", CARD_STAMP);
+        });
+
+        it("la scène est figée avant l'animation : changer de scène pendant qu'elle se déroule ne déplace pas le coup", async () => {
+            game.canvas.scene = sceneWithTokens("salle", ["token1"]);
+            // Une scène dupliquée garde les ids de jeton de son modèle : relu
+            // après l'animation, l'id désignerait le jumeau de la salle suivante.
+            registerResultPresenter(async () => {
+                game.canvas.scene = sceneWithTokens("salle-suivante", ["token1"]);
+            });
+            Damage.buildDamageDiceLauncher.mockImplementationOnce(async (actor, content, report) => {
+                report.addResult({
+                    targetTokenId: "token1", targetName: "Cible", value: 5,
+                    type: "damageFQ", critical: false, evasion: false
+                });
+                return [{targetTokenId: "token1", value: 5, type: "damageFQ"}];
+            });
+
+            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification",
+                "Scene.salle.Token.token1", 5, "damageFQ", CARD_STAMP);
+            expect(Damage.attackConsumption).toHaveBeenCalledWith(expect.anything(), expect.any(RollReport),
+                expect.objectContaining({id: "salle"}));
+            registerResultPresenter(null);
+        });
+
+        // Le MJ écrit aussi le journal du combat, et `game.combat` est chez lui
+        // le combat de la scène qu'il AFFICHE : celui qui joue lui dit lequel.
+        it("dit au MJ dans quel combat la carte est jouée", async () => {
+            game.combat.id = "combat-des-joueurs";
+            Damage.buildDamageDiceLauncher.mockResolvedValueOnce([{targetTokenId: "token1", value: 5, type: "damageFQ"}]);
+
+            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+
+            const logCall = socket.executeAsGM.mock.calls.findLast(call => call[0] === "logCardPlayed");
+            expect(logCall.at(-1)).toBe("combat-des-joueurs");
         });
 
         it("toutes les écritures de points de vie d'UN jeu portent la même estampille, lanceur compris", async () => {
@@ -1138,6 +1210,28 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
 
             expect(socket.executeAsGM).toHaveBeenCalledWith("addEffectForTarget", expect.any(Object), "token1");
             expect(ActiveEffect.implementation.create).not.toHaveBeenCalled();
+        });
+
+        // Une cible porte son uuid, scène comprise : c'est lui qui part chez le
+        // MJ, qui pose l'effet sans avoir à afficher la scène.
+        it("l'effet d'une cible est demandé au MJ par la référence complète de son jeton", async () => {
+            const applyEffectsFormulas = {
+                formula: "1d20",
+                title: "T",
+                effects: [{
+                    result: "0", self: false,
+                    messages: [],
+                    data: [{label: "Effet Cible", changes: []}]
+                }]
+            };
+            const [target] = [...game.user.targets];
+            target.document = {id: target.id, uuid: `Scene.salle.Token.${target.id}`};
+
+            const {pending} = await CardEffect.playApplyEffectsFormulas(applyEffectsFormulas, makeChoice({minReach: 1}));
+            await CardEffect.applyPendingEffects(pending);
+
+            expect(socket.executeAsGM).toHaveBeenCalledWith("addEffectForTarget", expect.any(Object),
+                `Scene.salle.Token.${target.id}`);
         });
 
         it("soin différé posé sur soi pendant son tour : il expire en fin de tour, après son tic", async () => {

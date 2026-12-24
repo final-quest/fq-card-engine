@@ -191,6 +191,42 @@ describe("Damage", () => {
             expect(game.canvas.tokens.get).toHaveBeenCalledWith("token123");
             expect(createMock).toHaveBeenCalledWith(effect, {parent: targetActor});
         });
+
+        // Le MJ affiche une autre scène : son canevas ne connaît pas la cible.
+        it("pose l'effet sur la cible désignée par sa référence quand le MJ affiche une autre scène", () => {
+            const createMock = vi.fn();
+            globalThis.ActiveEffect = {implementation: {create: createMock}};
+            const targetActor = {id: "targetActorId"};
+            game.canvas.tokens = {get: vi.fn(() => undefined)};
+            globalThis.fromUuidSync = vi.fn(uuid => (uuid === "Scene.salle.Token.token123" ? {actor: targetActor} : null));
+
+            Damage.addEffectForTarget({name: "SomeEffect"}, "Scene.salle.Token.token123");
+
+            expect(createMock).toHaveBeenCalledWith({name: "SomeEffect"}, {parent: targetActor});
+        });
+
+        it("ne pose rien et ne lève pas pour une cible qui n'existe plus", () => {
+            const createMock = vi.fn();
+            globalThis.ActiveEffect = {implementation: {create: createMock}};
+            game.canvas.tokens = {get: vi.fn(() => undefined)};
+
+            expect(() => Damage.addEffectForTarget({name: "SomeEffect"}, "token-parti")).not.toThrow();
+            expect(createMock).not.toHaveBeenCalled();
+        });
+    });
+
+    // ─── removeEffectForTarget ─────────────────────────────────────────────────
+
+    describe("Damage — removeEffectForTarget", () => {
+        it("retire l'effet de la cible désignée par sa référence quand le MJ affiche une autre scène", async () => {
+            const targetActor = {deleteEmbeddedDocuments: vi.fn().mockResolvedValue()};
+            game.canvas.tokens = {get: vi.fn(() => undefined)};
+            globalThis.fromUuidSync = vi.fn(uuid => (uuid === "Scene.salle.Token.token123" ? {actor: targetActor} : null));
+
+            await Damage.removeEffectForTarget("Scene.salle.Token.token123", "effet-1");
+
+            expect(targetActor.deleteEmbeddedDocuments).toHaveBeenCalledWith("ActiveEffect", ["effet-1"]);
+        });
     });
 
     // ─── applyActorHpModification ───────────────────────────────────────────────
@@ -206,6 +242,39 @@ describe("Damage", () => {
             };
             game.canvas.tokens = {get: vi.fn(() => ({actor: targetActor}))};
         }
+
+        // Le bug corrigé : le MJ cherchait la cible dans la scène qu'il AFFICHE.
+        // Parti sur une autre scène, il ne trouvait personne et le coup n'était
+        // écrit nulle part.
+        it("applique le coup à la cible désignée par sa référence quand le MJ affiche une autre scène", () => {
+            setupTargetActor({temp: 0, value: 20, max: 20, tempmax: 0}, {size: 0, filter: () => []});
+            const actorOnPlayersScene = targetActor;
+            game.canvas.tokens = {get: vi.fn(() => undefined)};
+            globalThis.fromUuidSync = vi.fn(uuid => (uuid === "Scene.salle.Token.token1" ? {actor: actorOnPlayersScene} : null));
+
+            Damage.applyActorHpModification("Scene.salle.Token.token1", 6, "damageFQ");
+
+            expect(actorOnPlayersScene.update).toHaveBeenCalledWith({"system.attributes.hp.value": 14});
+            expect(game.canvas.tokens.get).not.toHaveBeenCalled();
+        });
+
+        // Une scène dupliquée garde les ids de jeton de son modèle : l'id nu
+        // désignerait le jumeau que le MJ a sous les yeux.
+        it("ne frappe pas le jumeau de même id que porte la scène affichée par le MJ", () => {
+            setupTargetActor({temp: 0, value: 20, max: 20, tempmax: 0}, {size: 0, filter: () => []});
+            const twinOnGmScene = targetActor;
+            const actorOnPlayersScene = {
+                system: {attributes: {hp: {temp: 0, value: 20, max: 20, tempmax: 0}}},
+                update: vi.fn().mockResolvedValue(null),
+                effects: {size: 0, filter: () => []}
+            };
+            globalThis.fromUuidSync = vi.fn(uuid => (uuid === "Scene.salle.Token.token1" ? {actor: actorOnPlayersScene} : null));
+
+            Damage.applyActorHpModification("Scene.salle.Token.token1", 6, "damageFQ");
+
+            expect(actorOnPlayersScene.update).toHaveBeenCalled();
+            expect(twinOnGmScene.update).not.toHaveBeenCalled();
+        });
 
         it("porte l'estampille de la carte sur CHAQUE écriture de points de vie", () => {
             setupTargetActor({temp: 4, value: 20, max: 20, tempmax: 0}, {size: 0, filter: () => []});
@@ -365,6 +434,25 @@ describe("Damage", () => {
             expect(createTokenMock).toHaveBeenCalledWith("Token", [expect.objectContaining({
                 actorId: "newActorId3", x: 60, y: 25
             })]);
+        });
+
+        // `game.combat` est, chez le MJ, le combat de la scène qu'il affiche :
+        // l'invocateur dit dans lequel inscrire son sbire.
+        it("inscrit le sbire au combat de l'invocateur, pas à celui que le MJ affiche", async () => {
+            Actor.create = vi.fn().mockResolvedValue({_id: "newActorId4", prototypeToken: {}});
+            game.scenes = {active: {id: "sceneId", createEmbeddedDocuments: vi.fn().mockResolvedValue([{id: "tokenId4", actorId: "newActorId4"}]),
+                tokens: [{actorId: "userCharacterId", x: 10, y: 10}]}};
+            const playersCombat = {id: "combat-des-joueurs", createEmbeddedDocuments: vi.fn().mockResolvedValue()};
+            const viewedByGm = {id: "combat-d-ailleurs", createEmbeddedDocuments: vi.fn().mockResolvedValue()};
+            game.combats = {get: id => (id === playersCombat.id ? playersCombat : undefined)};
+            game.combat = viewedByGm;
+
+            await Damage.createActorFromData({name: "Minion"}, "userCharacterId", "right", undefined, 7, "combat-des-joueurs");
+
+            expect(playersCombat.createEmbeddedDocuments).toHaveBeenCalledWith("Combatant", [
+                expect.objectContaining({tokenId: "tokenId4", actorId: "newActorId4", initiative: 7})
+            ]);
+            expect(viewedByGm.createEmbeddedDocuments).not.toHaveBeenCalled();
         });
 
         it("should not register a combatant when there is no active combat", async () => {

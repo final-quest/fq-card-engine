@@ -1,6 +1,7 @@
 import {actorOf} from "../trading/card-stacks.js";
 import WeaponDamage from "../engine/roll/weapon-damage.js";
 import TargetingPredicates from "../engine/shared/targeting-predicates.js";
+import TokenRef from "../engine/shared/token-ref.js";
 import {socket} from "../../hook/integration/socketlib.hook.js";
 
 /**
@@ -86,7 +87,7 @@ export default class TokenHud {
                         {"sacrifice": sacrificed})}</span>`
                 });
                 summoner.update({"system.fq.minions.sacrificedMinion": sacrificed});
-                socket.executeAsGM("deleteToken", token.id);
+                socket.executeAsGM("deleteToken", TokenRef.of(token));
             }
         }));
     }
@@ -131,16 +132,19 @@ export default class TokenHud {
     }
 
     /**
-     * Supprime un token de la scène active à partir de son id. Exécutée côté MJ via
-     * socket (voir `hook/integration/socketlib.hook.js`).
+     * Supprime un token à partir de sa référence. Exécutée côté MJ via socket
+     * (voir `hook/integration/socketlib.hook.js`).
      *
-     * @param {string} tokenId - L'id du token à supprimer.
+     * Le jeton est résolu par sa référence (cf. {@link TokenRef}) et non dans la
+     * scène que le MJ affiche : le sbire sacrifié disparaît même quand le MJ
+     * regarde ailleurs. Un jeton déjà retiré ne fait rien.
+     *
+     * @param {string} tokenId - La référence du token à supprimer : son uuid, ou son id nu.
      *
      * @returns {void}
      */
     static deleteToken(tokenId) {
-        const token = game.canvas.tokens.get(tokenId);
-        token.document.delete();
+        TokenRef.resolve(tokenId)?.delete();
     }
 
     /**

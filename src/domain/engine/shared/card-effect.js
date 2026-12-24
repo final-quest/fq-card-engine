@@ -28,6 +28,8 @@ import TargetingPredicates from "./targeting-predicates.js";
 import StatusEffects from "../../system/effects/status-effects.js";
 import ObjectUtils from "../../../core/utils/object.utils.js";
 import PlaySource from "./play-source.js";
+import TokenRef from "./token-ref.js";
+import CombatRef from "./combat-ref.js";
 
 /**
  * Résolution et application des effets d'une carte : variables et bonus (X/Y,
@@ -204,6 +206,14 @@ export default class CardEffect {
             // moment-là, ce serait viser ce qu'elle est devenue entre-temps. Les
             // dégâts, eux, portent déjà leurs `targetTokenId` figés au jet.
             const frozenTargets = cardContent.forcedTargets ?? Constants.myTargets(cardContent.targetType);
+            // La SCÈNE est figée avec elles : les résultats ne retiennent que
+            // l'id de leur cible, et c'est dans cette scène-ci qu'il désigne
+            // quelqu'un. Le MJ, qui écrit les points de vie, en reçoit la
+            // référence complète (cf. `TokenRef`) et n'a pas à afficher la scène.
+            // Le COMBAT de même : c'est dans celui-ci que la carte se journalise,
+            // pas dans celui que le MJ affiche (cf. `CombatRef`).
+            const frozenScene = game.canvas?.scene ?? null;
+            const frozenCombat = CombatRef.current();
 
             const match = cardContent.damage?.match(/\[([a-z]+)\]/i);
             const effectType = match ? match[1] : null;
@@ -220,7 +230,7 @@ export default class CardEffect {
             // Les effets « à la prochaine attaque » tombent AVANT que la carte ne
             // pose les siens : une carte qui brise la garde de sa cible ne doit pas
             // voir sa propre attaque consommer la brèche qu'elle vient d'ouvrir.
-            const consumption = Damage.attackConsumption(Constants.actorCurrent, report);
+            const consumption = Damage.attackConsumption(Constants.actorCurrent, report, frozenScene);
             if (consumption) {
                 await socket.executeAsGM("consumeAttackEffects", ...consumption);
             }
@@ -242,12 +252,14 @@ export default class CardEffect {
                 effectType, frozenTargets);
 
             for (const res of resultArray) {
-                await socket.executeAsGM("applyActorHpModification", res.targetTokenId, res.value, res.type, play);
+                await socket.executeAsGM("applyActorHpModification", TokenRef.of(res.targetTokenId, frozenScene),
+                    res.value, res.type, play);
             }
 
             ResultChatLog.publish(Constants.actorCurrent, report);
             await socket.executeAsGM("logCardPlayed", resultArray, cardContent, Constants.actorCurrent?.id,
-                TargetingPredicates.resolveTargetActorIds(cardContent), card?.name, Constants.myToken?.id ?? null);
+                TargetingPredicates.resolveTargetActorIds(cardContent), card?.name, Constants.myToken?.id ?? null,
+                null, frozenCombat);
         } else {
             createInfo(game.i18n.localize("FQCARDENGINE.InfoMsgNoAddedEffect"), {actor: Constants.actorCurrent});
         }
@@ -686,7 +698,7 @@ export default class CardEffect {
                 const effects = target.actor?.effects?.contents ?? [];
                 const effectId = effects.length ? await CardEffect.resolveEffectIdToRemove(effects, name) : undefined;
                 if (effectId) {
-                    await socket.executeAsGM("removeEffectForTarget", target.id, effectId);
+                    await socket.executeAsGM("removeEffectForTarget", TokenRef.of(target), effectId);
                 }
             }
         } else {
@@ -1054,7 +1066,7 @@ export default class CardEffect {
                 if (toTargets) {
                     for (const target of targets) {
                         await socket.executeAsGM("addEffectForTarget",
-                            EffectExpiry.forCarrier(effectData, target.actor), target.id);
+                            EffectExpiry.forCarrier(effectData, target.actor), TokenRef.of(target));
                     }
                 } else {
                     await ActiveEffect.implementation.create(

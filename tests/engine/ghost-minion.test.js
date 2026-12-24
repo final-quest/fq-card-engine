@@ -95,9 +95,10 @@ describe("Minion — invocation d'un fantôme", () => {
         await Minion.createGhostActorData({type: GHOST, data: {}});
 
         // L'invocateur n'est pas inscrit au combat du bac à sable : aucune
-        // initiative n'est déductible, le combattant naîtra sans.
+        // initiative n'est déductible, le combattant naîtra sans. Ce combat-là
+        // n'a pas d'id : la référence transmise au MJ est null.
         expect(socket.executeAsGM).toHaveBeenCalledWith("createActorFromData",
-            expect.any(Object), "casterId", null, {x: 300, y: 400}, null);
+            expect.any(Object), "casterId", null, {x: 300, y: 400}, null, null);
 
         const [, actorData] = socket.executeAsGM.mock.calls.at(-1);
         expect(actorData.name).toContain("FQCARDENGINE.GhostName");
@@ -170,7 +171,7 @@ describe("Minion — invocation d'un fantôme", () => {
 
         expect(game.packs.get).not.toHaveBeenCalled();
         expect(socket.executeAsGM).toHaveBeenCalledWith("createActorFromData",
-            expect.any(Object), "casterId", null, {x: 300, y: 400}, null);
+            expect.any(Object), "casterId", null, {x: 300, y: 400}, null, null);
     });
 });
 
@@ -200,7 +201,17 @@ describe("Minion — l'initiative d'une créature invoquée", () => {
         await Minion.createGhostActorData({type: GHOST, data: {}});
 
         expect(socket.executeAsGM).toHaveBeenCalledWith("createActorFromData",
-            expect.any(Object), "casterId", null, {x: 300, y: 400}, 9 - Minion.SUMMON_INITIATIVE_STEP);
+            expect.any(Object), "casterId", null, {x: 300, y: 400}, 9 - Minion.SUMMON_INITIATIVE_STEP, null);
+    });
+
+    // Le MJ inscrit le sbire au combat, et le MJ n'affiche pas forcément ce
+    // combat-là : l'invocateur lui dit lequel.
+    it("le combat de l'invocateur est transmis au MJ, qui n'a pas à l'afficher", async () => {
+        game.combat = {id: "combat-des-joueurs", combatants: [{actorId: "casterId", initiative: 9}]};
+
+        await Minion.createGhostActorData({type: GHOST, data: {}});
+
+        expect(socket.executeAsGM.mock.calls.at(-1).at(-1)).toBe("combat-des-joueurs");
     });
 });
 
