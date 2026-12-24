@@ -92,6 +92,28 @@ describe("CardCondition.evaluate", () => {
 
             expect(CardCondition.evaluate(choice).ok).toBe(true);
         });
+
+        // Une condition s'évaluait par un `eval()` au cœur de cette méthode :
+        // elle en voyait les variables de travail, que rien ne promettait.
+        it("les scripts ne voient pas les variables du moteur", () => {
+            const choice = makeChoice({
+                customEvals: [{
+                    script: "typeof failures === \"undefined\" && typeof customEvals === \"undefined\""
+                        + " && typeof customEval === \"undefined\""
+                }]
+            });
+
+            expect(CardCondition.evaluate(choice).ok).toBe(true);
+        });
+
+        it("un script qui lit un nom hors contrat échoue, l'erreur dans thrown", () => {
+            const choice = makeChoice({customEvals: [{script: "failures.length === 0"}]});
+
+            const verdict = CardCondition.evaluate(choice);
+
+            expect(verdict.ok).toBe(false);
+            expect(verdict.failures[0].thrown).toBeInstanceOf(ReferenceError);
+        });
     });
 
     describe("silence", () => {

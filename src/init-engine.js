@@ -36,6 +36,11 @@ CONFIG.FqCardEngine = {
 // Façade globale : agrège l'état du module et les modules `window/` par spread.
 // L'interface publique `window.FqCardEngineModule.*` (macros, templates,
 // hand-board) et le binding `this` des méthodes sont préservés à l'identique.
+//
+// C'est aussi l'API des SCRIPTS DE CARTE, qui ne voient rien d'autre du moteur
+// (cf. `CardScript`) : `cst` (l'acteur joué, ses cibles), `cond` (les
+// prédicats), `walls` et `rolls`. Y renommer un membre casse des cartes déjà
+// distribuées.
 window.FqCardEngineModule = {
     cst: Constants,
     cond: CardCondition,

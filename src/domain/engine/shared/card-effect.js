@@ -20,6 +20,7 @@ import {socket} from "../../../hook/integration/socketlib.hook.js";
 import CardSelection from "../../interface/window/card-selection.js";
 import DiscardCost from "./discard-cost.js";
 import CardCondition from "./card-condition.js";
+import CardScript from "./card-script.js";
 import CardGenerated from "./card-generated.js";
 
 import TradingCards, {DECK_TYPE} from "../../trading/trading-cards.js";
@@ -108,8 +109,10 @@ export default class CardEffect {
                 // Exécuté AVANT les jets : le script peut ajuster le contenu de la carte
                 // (ex : Bouclier Divin calcule son soin depuis les derniers dégâts subis).
                 // Un script défaillant ne doit pas avorter le jeu : les coûts sont payés.
+                // Il ne voit que le contrat des scripts de carte (cf. `CardScript`),
+                // et plus les variables de cette méthode.
                 try {
-                    eval(cardContent.executeEval);
+                    CardScript.run(cardContent.executeEval, {cardContent, card, to});
                 } catch (e) {
                     console.error(e);
                 }
@@ -1545,8 +1548,10 @@ export default class CardEffect {
             // Le script peut référencer un contexte absent (ex. game.combat null
             // hors combat) : on protège l'évaluation et on retombe à 0 plutôt
             // que de laisser une exception interrompre la lecture de la carte.
+            // Il ne voit que les globaux (cf. `CardScript`) : une valeur X/Y se
+            // calcule aussi hors d'un jeu, pour le ciblage.
             try {
-                const result = eval(value.substring(7));
+                const result = CardScript.run(value.substring(7));
                 return Number.isFinite(result) ? result : 0;
             } catch (e) {
                 console.warn("FQ Card Engine | Échec de l'évaluation du script de valeur X/Y, valeur ramenée à 0 :", value, e);

@@ -3,6 +3,7 @@ import Geometry from "./geometry.js";
 import TargetingPredicates from "./targeting-predicates.js";
 import TradingCards, {HAND_TYPE} from "../../trading/trading-cards.js";
 import WeaponDamage, {WEAPON_TOKENS} from "../roll/weapon-damage.js";
+import CardScript from "./card-script.js";
 
 /**
  * Hooks Foundry qui peuvent rendre un choix réactif jouable, donc au terme
@@ -37,11 +38,12 @@ export default class CardCondition {
      * Évalue tous les scripts `customEvals` d'un contenu de carte, sans publier
      * aucun avertissement.
      *
-     * Les scripts sont des expressions JS libres évaluées par `eval()` dans la
-     * portée de cette méthode : ils voient `cardContent`, `card` et `to` ainsi
-     * que les globaux (`game`, `FqCardEngineModule`…). Un script vide est
-     * ignoré. Un script qui lève une exception compte comme un échec — une
-     * condition illisible ne doit jamais rendre la carte jouable.
+     * Les scripts sont des expressions JS libres : ils voient `cardContent`,
+     * `card` et `to` ainsi que les globaux (`game`, `FqCardEngineModule`…), et
+     * rien de cette méthode ni de ce fichier (cf. {@link CardScript}, qui les
+     * exécute). Un script vide est ignoré. Un script qui lève une exception
+     * compte comme un échec — une condition illisible ne doit jamais rendre la
+     * carte jouable.
      *
      * @param {object} cardContent - Le contenu (choix) de la carte, déjà préparé.
      * @param {Card}   [card]      - La carte concernée (visible des scripts).
@@ -52,7 +54,6 @@ export default class CardCondition {
      *          script concerné, ses messages d'erreur bruts (clé i18n + arg,
      *          non traduits) et, le cas échéant, l'exception levée.
      */
-    // eslint-disable-next-line no-unused-vars -- `card` et `to` doivent rester en portée pour l'eval() des scripts.
     static evaluate(cardContent, card, to) {
         const failures = [];
         const customEvals = Array.isArray(cardContent?.customEvals) ? cardContent.customEvals : [];
@@ -62,7 +63,7 @@ export default class CardCondition {
                 return;
             }
             try {
-                if (!eval(customEval.script)) {
+                if (!CardScript.run(customEval.script, {cardContent, card, to})) {
                     failures.push({script: customEval.script, errorMessages: customEval.errorMessages ?? [], thrown: null});
                 }
             } catch (e) {

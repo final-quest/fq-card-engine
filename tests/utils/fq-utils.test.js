@@ -900,6 +900,23 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             globalThis.FqCardEngineModule = savedModule;
         });
 
+        // Le script d'effet s'évaluait au cœur de la résolution de la carte : il
+        // en voyait le rapport de jet, l'estampille, les résultats en cours.
+        it("executeEval : voit cardContent, card et to, et rien des variables du moteur", async () => {
+            const cardContent = makeChoice({
+                name: "FQCARDTITLE.Probe",
+                executeEval: "globalThis.__evalProbe = [cardContent.name, card.id, to.id,"
+                    + " typeof resultArray, typeof report, typeof play, typeof fd].join();"
+            });
+
+            await CardEffect.applyCardEffect(cardContent, makeCard({id: "c1"}), {}, {id: "pile1"});
+
+            expect(globalThis.__evalProbe)
+                .toBe("FQCARDTITLE.Probe,c1,pile1,undefined,undefined,undefined,undefined");
+
+            delete globalThis.__evalProbe;
+        });
+
         it("executeEval qui lève : logue console.error et le jeu de la carte continue", async () => {
             const spy = vi.spyOn(console, "error").mockImplementation(() => {
             });
@@ -1633,6 +1650,14 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         it("SCRIPT: : évalue le script après le préfixe", async () => {
             const result = await CardEffect.getXYValue("SCRIPT:2+2", []);
             expect(result).toBe(4);
+        });
+
+        // Une valeur X/Y se calcule aussi hors d'un jeu (ciblage) : son script
+        // ne reçoit que les globaux, ni les variables de cette méthode.
+        it("SCRIPT: : ne voit ni les variables du moteur, ni la carte", async () => {
+            const result = await CardEffect.getXYValue(
+                "SCRIPT:[typeof myTargets, typeof value, typeof cardContent].every(t => t === \"undefined\") ? 7 : -1", []);
+            expect(result).toBe(7);
         });
 
         it("SCRIPT: qui lève une exception (ex. game.combat null) : renvoie 0 sans planter", async () => {
