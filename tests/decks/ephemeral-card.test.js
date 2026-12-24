@@ -12,7 +12,7 @@ vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({socket: {execute
 globalThis.socketlib = {registerModule: vi.fn(() => ({register: vi.fn()}))};
 
 const {playChoice} = await import("./play-harness.js");
-const {default: CardEffect} = await import("../../src/domain/engine/shared/card-effect.js");
+const {default: CardResolution} = await import("../../src/domain/engine/shared/card-resolution.js");
 const {default: PlayCard} = await import("../../src/domain/engine/play-card.js");
 
 /**
@@ -70,7 +70,7 @@ describe("Carte éphémère — détruite au jeu, jamais défaussée", () => {
 
     test("la carte est détruite AVANT l'application de ses effets, qui s'appliquent malgré tout", async () => {
         const destroySpy = vi.spyOn(PlayCard, "destroyPlayedCard");
-        const effectSpy = vi.spyOn(CardEffect, "applyCardEffect");
+        const effectSpy = vi.spyOn(CardResolution, "resolve");
 
         const result = await playChoice(makeCard(), 0);
 
@@ -101,15 +101,15 @@ describe("Carte éphémère — détruite au jeu, jamais défaussée", () => {
     });
 
     test("un effet qui échoue ne laisse pas en main une carte annoncée détruite", async () => {
-        const applyCardEffect = vi.spyOn(CardEffect, "applyCardEffect")
+        const resolution = vi.spyOn(CardResolution, "resolve")
             .mockRejectedValue(new Error("effet en échec"));
 
         const result = await playChoice(makeCard(), 0);
 
-        expect(applyCardEffect).toHaveBeenCalled();
+        expect(resolution).toHaveBeenCalled();
         expect(result.handDestroyCalls).toEqual([["Card", [EPHEMERAL_CARD_ID]]]);
         expect(result.deckDestroyCalls).toEqual([["Card", [EPHEMERAL_CARD_ID], {fqAllowBelowMin: true}]]);
-        applyCardEffect.mockRestore();
+        resolution.mockRestore();
     });
 
     test("une carte NON éphémère garde le comportement historique : défaussée, jamais détruite", async () => {

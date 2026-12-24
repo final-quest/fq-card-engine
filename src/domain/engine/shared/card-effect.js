@@ -1,17 +1,11 @@
 import ResourceHandler from "./resource-handler.js";
-import Damage from "../roll/damage.js";
 import RollReport from "../roll/roll-report.js";
-import SideRoll from "../roll/side-roll.js";
 import EffectExpiry from "./effect-expiry.js";
-import ResultChatLog from "../roll/result-chat-log.js";
-import {presentResult} from "../roll/result-presenter.js";
 import RollService from "../roll/roll-service.js";
 import WeaponDamage from "../roll/weapon-damage.js";
 import HitProfile from "../roll/hit-profile.js";
-import Minion from "./minion.js";
 import Geometry from "./geometry.js";
 import Constants, {OriginFQEffectLabel, isGeneratedCard} from "../../constants.js";
-import Facing from "./facing.js";
 import Fx from "./fx.js";
 import {createInfo, createWarning} from "../../../core/utils/chat.utils.js";
 import {ERROR_COLOR} from "../../../core/constants.js";
@@ -24,258 +18,22 @@ import CardScript from "./card-script.js";
 import CardGenerated from "./card-generated.js";
 
 import TradingCards, {DECK_TYPE} from "../../trading/trading-cards.js";
-import CombatTurn from "../combat-turn.js";
 import TargetingPredicates from "./targeting-predicates.js";
 import StatusEffects from "../../system/effects/status-effects.js";
 import ObjectUtils from "../../../core/utils/object.utils.js";
 import PlaySource from "./play-source.js";
 import TokenRef from "./token-ref.js";
-import CombatRef from "./combat-ref.js";
-import ActorContext from "../../actor-context.js";
 
 /**
- * Résolution et application des effets d'une carte : variables et bonus (X/Y,
- * caractéristiques), jets de dégâts/soins, pioche, sbires, effets actifs,
- * scripts, validations de jeu et calcul des valeurs dynamiques du contenu.
+ * Les aides des effets d'une carte : piles de cartes (reprise, destruction,
+ * duplication), effets actifs, messages, validations de jeu et calcul des
+ * valeurs dynamiques du contenu (X/Y, caractéristiques).
+ *
+ * L'enchaînement de ces aides quand une carte est jouée vit à part, dans
+ * `CardResolution` (`card-resolution.js`).
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class CardEffect {
-
-    /**
-     * Applique l'ensemble des effets d'une carte jouée : consommation des
-     * ressources, jets de dégâts/soins, pioche, création de sbires selon les
-     * emplacements choisis, exécution d'un script (`executeEval`), application des
-     * formules d'effets, effets audiovisuels, application des PV aux cibles (via
-     * socket MJ), affichage du résultat et journalisation.
-     *
-     * @param {object} cardContent - Le contenu (choix) de la carte jouée.
-     * @param {Card}   card        - La carte jouée.
-     * @param {object} fd          - Les données du formulaire (emplacements de sbires, etc.).
-     * @param {Cards}  [to]        - La pile de défausse cible (récupération de carte).
-     *
-     * @returns {Promise<void>}
-     */
-    static async applyCardEffect(cardContent, card, fd, to) {
-        // L'estampille de CE jeu : elle accompagne chaque écriture de points de
-        // vie de la carte, et reste sur les effets et les sbires qu'elle crée,
-        // pour qu'un module de mesure sache à quelle carte les rendre
-        // (cf. `PlaySource`). Refermée quoi qu'il arrive : une carte qui échoue
-        // ne doit pas prêter son nom à la suivante.
-        const play = cardContent ? PlaySource.open(Constants.actorCurrent, card, cardContent) : null;
-        try {
-            await CardEffect.#resolveCardEffect(cardContent, card, fd, to, play);
-        } finally {
-            PlaySource.close(play);
-        }
-    }
-
-    /**
-     * Le corps de {@link CardEffect.applyCardEffect}, une fois le jeu estampillé.
-     *
-     * @param {object}  cardContent - Le contenu (choix) de la carte jouée.
-     * @param {Card}    card        - La carte jouée.
-     * @param {object}  fd          - Les données du formulaire du dialogue.
-     * @param {Cards}   to          - La pile de défausse cible.
-     * @param {?object} play        - L'estampille du jeu (cf. `PlaySource.open`).
-     *
-     * @returns {Promise<void>}
-     */
-    static async #resolveCardEffect(cardContent, card, fd, to, play) {
-        let resultArray = [];
-        // Rapport local de ce jet de carte : créé à la volée et passé aux méthodes de
-        // jet, il recueille le détail de chaque dé, les verdicts et les valeurs
-        // appliquées. Il est ensuite montré au joueur, puis publié au chat.
-        const report = new RollReport();
-        report.setHeader({
-            actorName: Constants.actorCurrent?.name ?? null,
-            cardName: card?.name ? game.i18n.localize(card.name) : null,
-            deckName: card?.origin?.name ?? null,
-            cardImg: CardEffect.cardFaceImage(card)
-        });
-
-        if (cardContent) {
-            report.setHeader({
-                choiceName: cardContent.name ? game.i18n.localize(cardContent.name) : null,
-                xValue: fd?.XXX ?? null,
-                yValue: fd?.YYY ?? null,
-                targets: TargetingPredicates.resolveTargetLabels(cardContent)
-            });
-            ResourceHandler.consumeResources(cardContent, Constants.actorCurrent);
-            // Injection des dégâts de l'arme équipée (@wpnR/@wpnM)
-            WeaponDamage.substituteInDamage(cardContent, Constants.actorCurrent);
-            if (cardContent.executeEval) {
-                cardContent.executeEval = cardContent.executeEval.replaceAll("&gt;", ">").replaceAll("&lt;", "<")
-                    .replaceAll("&amp;", "&");
-                // Exécuté AVANT les jets : le script peut ajuster le contenu de la carte
-                // (ex : Bouclier Divin calcule son soin depuis les derniers dégâts subis).
-                // Un script défaillant ne doit pas avorter le jeu : les coûts sont payés.
-                // Il ne voit que le contrat des scripts de carte (cf. `CardScript`),
-                // et plus les variables de cette méthode.
-                try {
-                    CardScript.run(cardContent.executeEval, {cardContent, card, to});
-                } catch (e) {
-                    console.error(e);
-                }
-            }
-            // Les jets annexes que le script a demandés (il ne peut pas jeter un dé
-            // lui-même) : jetés ici, avant tout ce que leur issue peut décider —
-            // dégâts, sélection de cartes, messages.
-            await SideRoll.settle(cardContent, report);
-            if (cardContent.damage) {
-                resultArray.push(...await Damage.buildDamageDiceLauncher(Constants.actorCurrent, cardContent, report));
-            }
-            if (cardContent.heal) {
-                resultArray.push(...await Damage.buildHealDiceLauncher(Constants.actorCurrent, cardContent, report));
-            }
-            if (cardContent.draw) {
-                // Même chemin que la pioche de début de tour, remélange de la défausse compris.
-                await CombatTurn.drawWithRecall(game.user, Constants.actorCurrent, card.parent,
-                    CardEffect.drawDeckOf(card), cardContent.draw);
-            }
-            if (cardContent.retrieveFromDiscard?.trim()) {
-                await CardEffect.retrieveCardFromDiscard(cardContent.retrieveFromDiscard, to, card);
-            }
-            if (cardContent.retrieveFromDeck?.trim()) {
-                await CardEffect.retrieveCardFromDeck(cardContent.retrieveFromDeck, card);
-            }
-            if (cardContent.destroyFromDiscard?.trim()) {
-                await CardEffect.destroyCardFromDiscard(cardContent.destroyFromDiscard, to, card);
-            }
-            if (cardContent.duplicateFromHand?.trim()) {
-                await CardEffect.duplicateCardFromHand(cardContent, card);
-            }
-            // L'encart 🃏 part SANS être attendu : le voile de sélection est une
-            // attente de joueur, et la carte n'a rien à en apprendre — sa valeur de
-            // retour n'est lue par personne. Attendu, il retenait tout ce qui suit,
-            // affichage du résultat et dégâts compris : une frappe runique ne
-            // montrait rien pendant qu'on choisissait ses runes. Lancé ici, il
-            // ouvre son voile pendant que la carte finit de se résoudre.
-            //
-            // Le lancement lit tout ce dont il a besoin dans `cardContent` avant de
-            // rendre la main (jusqu'à son premier `await`), et rien plus bas
-            // n'écrit ses champs : ce qui est proposé ne dépend donc pas du moment.
-            // Le `catch` n'est pas décoratif — une promesse abandonnée qui rejette
-            // remonterait en rejet non capturé, hors de toute pile lisible.
-            //
-            // Elle garde SON acteur jusqu'au bout : le joueur choisit bien après
-            // la fin de cette résolution, et ce qui suit son choix — où ranger les
-            // cartes, pour qui les jouer — lisait alors l'acteur de la barre de
-            // main active, qui n'est pas forcément le sien pour celui qui en
-            // tient plusieurs. Même acteur que le jeu en cours : elle n'attend
-            // personne et démarre sur-le-champ.
-            if (CardSelection.hasCardSelection(cardContent)) {
-                ActorContext.runAs(Constants.actorCurrent,
-                    () => CardSelection.playCardSelection(cardContent, card.parent)).catch(e => console.error(e));
-            }
-            if (cardContent.minions && Array.isArray(cardContent.minions)) {
-                // Les fantômes n'ont pas d'emplacement à recevoir : chacun naît sur la
-                // case de la cible visée. Ils sont donc invoqués à part, AVANT le
-                // partage des emplacements — qui ne concerne que les autres sbires.
-                for (const ghost of Minion.ghostMinions(cardContent.minions)) {
-                    await Minion.createActor(ghost, null);
-                }
-                const placedMinions = Minion.placedMinions(cardContent.minions);
-                if (cardContent.minionsOnZone) {
-                    // La zone posée tient lieu d'emplacement : un sbire par case couverte.
-                    await Minion.createActorsOnZone(placedMinions, cardContent.zonePlacement);
-                } else {
-                    const selectedLocations = [];
-                    if (fd.minionLeft) selectedLocations.push("left");
-                    if (fd.minionUp) selectedLocations.push("up");
-                    if (fd.minionRight) selectedLocations.push("right");
-                    if (fd.minionDown) selectedLocations.push("down");
-                    for (let i = 0; i < selectedLocations.length; i++) {
-                        const minion = placedMinions[i];
-                        if (minion) {
-                            await Minion.createActor(minion, selectedLocations[i]);
-                        }
-                    }
-                }
-            }
-            let cardMessages = CardEffect.translateMessages(cardContent.messages);
-            const pendingEffects = [];
-            // Les effets d'un choix à sauvegarde attendent la sauvegarde de chaque
-            // cible. Une carte à dégâts l'a déjà jetée et consignée ; une carte sans
-            // dégâts la jette ici.
-            if (CardEffect.#isSaveChoice(cardContent) && (cardContent.applyEffectsFormulas ?? []).length > 0
-                && report.hits.length === 0) {
-                await Damage.rollSaves(Constants.actorCurrent, cardContent, report);
-            }
-            if (cardContent.applyEffectsFormulas) {
-                for (let i = 0; i < cardContent.applyEffectsFormulas.length; i++) {
-                    const applyEffectsFormulas = cardContent.applyEffectsFormulas[i];
-                    const {messages, pending} =
-                        await CardEffect.playApplyEffectsFormulas(applyEffectsFormulas, cardContent, report);
-                    cardMessages = cardMessages.concat(messages);
-                    pendingEffects.push(pending);
-                }
-            }
-            report.addMessages(cardMessages);
-
-            // Cibles FIGÉES avant l'animation, et pour la même raison que celles
-            // des formules d'effets : l'orientation et les FX se jouent après
-            // plusieurs secondes d'affichage, et relire la sélection à ce
-            // moment-là, ce serait viser ce qu'elle est devenue entre-temps. Les
-            // dégâts, eux, portent déjà leurs `targetTokenId` figés au jet.
-            const frozenTargets = cardContent.forcedTargets ?? Constants.myTargets(cardContent.targetType);
-            // La SCÈNE est figée avec elles : les résultats ne retiennent que
-            // l'id de leur cible, et c'est dans cette scène-ci qu'il désigne
-            // quelqu'un. Le MJ, qui écrit les points de vie, en reçoit la
-            // référence complète (cf. `TokenRef`) et n'a pas à afficher la scène.
-            // Le COMBAT de même : c'est dans celui-ci que la carte se journalise,
-            // pas dans celui que le MJ affiche (cf. `CombatRef`).
-            const frozenScene = game.canvas?.scene ?? null;
-            const frozenCombat = CombatRef.current();
-
-            const match = cardContent.damage?.match(/\[([a-z]+)\]/i);
-            const effectType = match ? match[1] : null;
-            // Lancé avant l'animation, jamais attendu : la vidéo de l'effet se
-            // charge pendant que les dés roulent, et démarre donc sans retard une
-            // fois le résultat affiché.
-            Fx.preloadEffectAssets(cardContent, effectType);
-
-            // Le rapport est complet : on le montre, et RIEN ne change dans la
-            // partie tant que le joueur ne l’a pas vu. Les effets, les points de
-            // vie et les FX attendent la fin de l’animation.
-            await presentResult(report);
-
-            // Les effets « à la prochaine attaque » tombent AVANT que la carte ne
-            // pose les siens : une carte qui brise la garde de sa cible ne doit pas
-            // voir sa propre attaque consommer la brèche qu'elle vient d'ouvrir.
-            const consumption = Damage.attackConsumption(Constants.actorCurrent, report, frozenScene);
-            if (consumption) {
-                await socket.executeAsGM("consumeAttackEffects", ...consumption);
-            }
-
-            for (const pending of pendingEffects) {
-                await CardEffect.applyPendingEffects(pending);
-            }
-
-            // Les points de vie du choix s'appliquent APRÈS ses effets : un
-            // bouclier vient d'y relever le plafond du lanceur (`hp.tempmax`), et
-            // c'est ce plafond relevé qui laisse le gain s'inscrire au-dessus du
-            // maximum nu — la réserve que le bouclier aura ensuite à absorber.
-            ResourceHandler.applyHpModification(cardContent, Constants.actorCurrent, play);
-
-            // Orientation vers la cible, avant les FX : le lanceur regarde ce qu'il vise.
-            Facing.faceTarget(Constants.myToken, frozenTargets?.[0]);
-
-            await Fx.handleSpecialEffect(cardContent, resultArray, Constants.myToken,
-                effectType, frozenTargets);
-
-            for (const res of resultArray) {
-                await socket.executeAsGM("applyActorHpModification", TokenRef.of(res.targetTokenId, frozenScene),
-                    res.value, res.type, play);
-            }
-
-            ResultChatLog.publish(Constants.actorCurrent, report);
-            await socket.executeAsGM("logCardPlayed", resultArray, cardContent, Constants.actorCurrent?.id,
-                TargetingPredicates.resolveTargetActorIds(cardContent), card?.name, Constants.myToken?.id ?? null,
-                null, frozenCombat);
-        } else {
-            createInfo(game.i18n.localize("FQCARDENGINE.InfoMsgNoAddedEffect"), {actor: Constants.actorCurrent});
-        }
-    }
 
     /**
      * Le deck dont une carte fait piocher : son deck d'origine, ou le deck FQ du
@@ -956,7 +714,7 @@ export default class CardEffect {
         // que `TargetingPredicates#targetsByActivity` documente déjà côté dnd5e.
         const toTargets = currentEffectData ? CardEffect.effectAppliesToTargets(currentEffectData, cardContent) : false;
         let targets = toTargets ? Constants.myTargets(cardContent.targetType) : [];
-        if (toTargets && CardEffect.#isSaveChoice(cardContent)) {
+        if (toTargets && CardEffect.isSaveChoice(cardContent)) {
             targets = CardEffect.#failedSaveTargets(targets, report);
             // Toutes les cibles ont sauvegardé : l'effet ne se déclenche pas, et
             // ses messages n'annoncent pas ce qui n'a pas eu lieu.
@@ -1024,7 +782,7 @@ export default class CardEffect {
      *
      * @returns {boolean} True pour un choix de type « save ».
      */
-    static #isSaveChoice(cardContent) {
+    static isSaveChoice(cardContent) {
         return cardContent?.hitType === CardFqSystem.HIT_TYPE_SAVE;
     }
 

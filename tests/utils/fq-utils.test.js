@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import CardEffect from "../../src/domain/engine/shared/card-effect.js";
+import CardResolution from "../../src/domain/engine/shared/card-resolution.js";
 import RollService from "../../src/domain/engine/roll/roll-service.js";
 import Minion from "../../src/domain/engine/shared/minion.js";
 import ObjectUtils from "../../src/core/utils/object.utils.js";
@@ -19,6 +20,8 @@ import TradingCards from "../../src/domain/trading/trading-cards.js";
 import CardSelection from "../../src/domain/interface/window/card-selection.js";
 import {makeCard, makeChoice} from "../factories.js";
 import PlaySource from "../../src/domain/engine/shared/play-source.js";
+import WeaponDamage from "../../src/domain/engine/roll/weapon-damage.js";
+import Facing from "../../src/domain/engine/shared/facing.js";
 
 // L'estampille du jeu de la carte de test (`makeCard`), telle qu'elle accompagne
 // chaque écriture de points de vie : son id change à chaque jeu.
@@ -133,9 +136,9 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         expect(cardContent.key2.nestedKey).toBe("3 modifier");
     });
 
-    it("should handle sound effect in applyCardEffect", async () => {
+    it("should handle sound effect in CardResolution.resolve", async () => {
         const cardContent = {damage: "1d6", heal: "3+1d4", sound: "sound.mp3"};
-        await CardEffect.applyCardEffect(cardContent, {}, {});
+        await CardResolution.resolve(cardContent, {}, {});
         expect(Fx.handleSpecialEffect).toHaveBeenCalledWith(cardContent, expect.any(Array), {
             "actorId": "userCharacterId",
             "x": 5,
@@ -143,11 +146,11 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         }, null, expect.any(Array));
     });
 
-    it("applyCardEffect - cas nominal : applique les effets quand cardContent est présent", async () => {
+    it("CardResolution.resolve - cas nominal : applique les effets quand cardContent est présent", async () => {
         const cardContent = makeChoice({damage: "1d6", heal: "3"});
         const card = makeCard();
 
-        await CardEffect.applyCardEffect(cardContent, card, {});
+        await CardResolution.resolve(cardContent, card, {});
 
         expect(ResourceHandler.consumeResources).toHaveBeenCalled();
         expect(Damage.buildDamageDiceLauncher).toHaveBeenCalled();
@@ -159,8 +162,8 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             expect.any(String), expect.any(Array), card.name, null, null, null);
     });
 
-    it("applyCardEffect - branche cardContent null : publie InfoMsgNoAddedEffect", async () => {
-        await CardEffect.applyCardEffect(null, makeCard(), {});
+    it("CardResolution.resolve - branche cardContent null : publie InfoMsgNoAddedEffect", async () => {
+        await CardResolution.resolve(null, makeCard(), {});
 
         expect(ChatMessage.create).toHaveBeenCalledWith(expect.objectContaining({
             content: expect.stringContaining("FQCARDENGINE.InfoMsgNoAddedEffect")
@@ -800,17 +803,17 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         });
     });
 
-    // ─── Tâche 2 : branches profondes applyCardEffect / playApplyEffectsFormulas
+    // ─── Tâche 2 : branches profondes CardResolution.resolve / playApplyEffectsFormulas
     // / prepareDataFromCard / checkIfCanUseCard ─────────────────────────────────
 
-    describe("applyCardEffect — branches draw/minions/executeEval/applyEffectsFormulas/HP", () => {
+    describe("CardResolution.resolve — branches draw/minions/executeEval/applyEffectsFormulas/HP", () => {
         it("draw : délègue à CombatTurn.drawWithRecall (même pioche qu'en début de tour)", async () => {
             const spy = vi.spyOn(CombatTurn, "drawWithRecall").mockResolvedValue(2);
             const hand = {draw: vi.fn()};
             const card = makeCard({parent: hand, source: "sourceRef"});
             const cardContent = makeChoice({draw: 2});
 
-            await CardEffect.applyCardEffect(cardContent, card, {});
+            await CardResolution.resolve(cardContent, card, {});
 
             expect(spy).toHaveBeenCalledWith(game.user, Constants.actorCurrent, hand, "sourceRef", 2);
         });
@@ -821,7 +824,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             const cardContent = makeChoice({minions: [minion]});
             const fd = {minionDown: true};
 
-            await CardEffect.applyCardEffect(cardContent, makeCard(), fd);
+            await CardResolution.resolve(cardContent, makeCard(), fd);
 
             expect(spy).toHaveBeenCalledTimes(1);
             expect(spy).toHaveBeenCalledWith(minion, "down");
@@ -837,7 +840,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             const cardContent = makeChoice({minions: [minion, {name: "ignoré"}], minionsOnZone: true, zonePlacement});
 
             // Des directions cochées ne doivent RIEN changer : la zone fait foi.
-            await CardEffect.applyCardEffect(cardContent, makeCard(), {minionDown: true, minionLeft: true});
+            await CardResolution.resolve(cardContent, makeCard(), {minionDown: true, minionLeft: true});
 
             expect(onZone).toHaveBeenCalledTimes(1);
             expect(onZone).toHaveBeenCalledWith([minion, {name: "ignoré"}], zonePlacement);
@@ -856,7 +859,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             // 2 directions sélectionnées (ordre parcouru : left, up, right, down).
             const fd = {minionLeft: true, minionUp: false, minionRight: true, minionDown: false};
 
-            await CardEffect.applyCardEffect(cardContent, makeCard(), fd);
+            await CardResolution.resolve(cardContent, makeCard(), fd);
 
             expect(spy).toHaveBeenCalledTimes(2);
             expect(spy).toHaveBeenNthCalledWith(1, m1, "left");
@@ -869,7 +872,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             globalThis.__evalProbe = 0;
             const cardContent = makeChoice({executeEval: "globalThis.__evalProbe = (1 &gt; 0 &amp;&amp; 2 &lt; 3) ? 42 : 0;"});
 
-            await CardEffect.applyCardEffect(cardContent, makeCard(), {});
+            await CardResolution.resolve(cardContent, makeCard(), {});
 
             expect(cardContent.executeEval).toBe("globalThis.__evalProbe = (1 > 0 && 2 < 3) ? 42 : 0;");
             expect(globalThis.__evalProbe).toBe(42);
@@ -888,7 +891,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                     + " cardContent.chooseCardsCount = \"1\"; return \"Copie\"; });"
             });
 
-            await CardEffect.applyCardEffect(cardContent, makeCard(), {});
+            await CardResolution.resolve(cardContent, makeCard(), {});
 
             expect(selection).toHaveBeenCalledTimes(1);
             expect(cardContent).not.toHaveProperty("sideRolls");
@@ -909,7 +912,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                     + " typeof resultArray, typeof report, typeof play, typeof fd].join();"
             });
 
-            await CardEffect.applyCardEffect(cardContent, makeCard({id: "c1"}), {}, {id: "pile1"});
+            await CardResolution.resolve(cardContent, makeCard({id: "c1"}), {}, {id: "pile1"});
 
             expect(globalThis.__evalProbe)
                 .toBe("FQCARDTITLE.Probe,c1,pile1,undefined,undefined,undefined,undefined");
@@ -922,7 +925,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             });
             const cardContent = makeChoice({executeEval: "nExistePas("});
 
-            await expect(CardEffect.applyCardEffect(cardContent, makeCard(), {})).resolves.not.toThrow();
+            await expect(CardResolution.resolve(cardContent, makeCard(), {})).resolves.not.toThrow();
 
             expect(spy).toHaveBeenCalled();
             spy.mockRestore();
@@ -933,7 +936,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 .mockResolvedValue({messages: ["Message effet déclenché"], pending: null});
             const cardContent = makeChoice({applyEffectsFormulas: [{formula: "1d20", title: "T", effects: []}]});
 
-            await CardEffect.applyCardEffect(cardContent, makeCard(), {});
+            await CardResolution.resolve(cardContent, makeCard(), {});
 
             expect(spy).toHaveBeenCalledWith(cardContent.applyEffectsFormulas[0], cardContent,
                 expect.any(RollReport));
@@ -950,7 +953,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             ]);
             const cardContent = makeChoice({damage: "1d6"});
 
-            await CardEffect.applyCardEffect(cardContent, makeCard(), {});
+            await CardResolution.resolve(cardContent, makeCard(), {});
 
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ", CARD_STAMP);
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token2", 3, "healFQ", CARD_STAMP);
@@ -966,7 +969,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 {targetTokenId: "token2", value: 3, type: "healFQ"}
             ]);
 
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
 
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification",
                 "Scene.salle.Token.token1", 5, "damageFQ", CARD_STAMP);
@@ -989,7 +992,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 return [{targetTokenId: "token1", value: 5, type: "damageFQ"}];
             });
 
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
 
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification",
                 "Scene.salle.Token.token1", 5, "damageFQ", CARD_STAMP);
@@ -1004,7 +1007,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             game.combat.id = "combat-des-joueurs";
             Damage.buildDamageDiceLauncher.mockResolvedValueOnce([{targetTokenId: "token1", value: 5, type: "damageFQ"}]);
 
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
 
             const logCall = socket.executeAsGM.mock.calls.findLast(call => call[0] === "logCardPlayed");
             expect(logCall.at(-1)).toBe("combat-des-joueurs");
@@ -1017,7 +1020,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             ]);
             const cardContent = makeChoice({damage: "1d6", name: "FQCARDCHOICE.red"});
 
-            await CardEffect.applyCardEffect(cardContent, makeCard(), {});
+            await CardResolution.resolve(cardContent, makeCard(), {});
 
             const stamps = socket.executeAsGM.mock.calls
                 .filter(([name]) => name === "applyActorHpModification")
@@ -1034,8 +1037,8 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             const hit = [{targetTokenId: "token1", value: 5, type: "damageFQ"}];
             Damage.buildDamageDiceLauncher.mockResolvedValueOnce(hit).mockResolvedValueOnce(hit);
 
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
 
             const [first, second] = socket.executeAsGM.mock.calls
                 .filter(([name]) => name === "applyActorHpModification")
@@ -1044,12 +1047,94 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         });
 
         it("la carte ne prête plus son nom une fois résolue, même si elle échoue", async () => {
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
             expect(PlaySource.currentSource()).toBeNull();
 
             Damage.buildDamageDiceLauncher.mockRejectedValueOnce(new Error("boom"));
-            await expect(CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {})).rejects.toThrow("boom");
+            await expect(CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {})).rejects.toThrow("boom");
             expect(PlaySource.currentSource()).toBeNull();
+        });
+
+        // La résolution d'une carte est une suite d'étapes dont l'ORDRE fait la
+        // règle : le coût avant le script, le script avant les dés, le résultat
+        // montré avant que quoi que ce soit ne change, les effets avant les
+        // points de vie. Ce test fige la suite entière, d'un bout à l'autre.
+        it("déroule ses étapes dans l'ordre, du coût au journal", async () => {
+            const order = [];
+            const step = name => () => {
+                order.push(name);
+            };
+            const spies = [
+                vi.spyOn(WeaponDamage, "substituteInDamage").mockImplementation(step("arme")),
+                vi.spyOn(SideRoll, "settle").mockImplementation(async () => step("jets annexes")()),
+                vi.spyOn(CombatTurn, "drawWithRecall").mockImplementation(async () => step("pioche")()),
+                vi.spyOn(CardEffect, "retrieveCardFromDiscard").mockImplementation(async () => step("reprise en défausse")()),
+                vi.spyOn(CardEffect, "retrieveCardFromDeck").mockImplementation(async () => step("reprise au deck")()),
+                vi.spyOn(CardEffect, "destroyCardFromDiscard").mockImplementation(async () => step("destruction")()),
+                vi.spyOn(CardEffect, "duplicateCardFromHand").mockImplementation(async () => step("duplication")()),
+                vi.spyOn(CardSelection, "playCardSelection").mockImplementation(async () => step("encart")()),
+                vi.spyOn(Minion, "createActor").mockImplementation(async () => step("sbire")()),
+                vi.spyOn(CardEffect, "playApplyEffectsFormulas").mockImplementation(async () => {
+                    order.push("formules d'effets");
+                    return {messages: [], pending: {id: "en attente"}};
+                }),
+                vi.spyOn(CardEffect, "applyPendingEffects").mockImplementation(async () => step("effets posés")()),
+                vi.spyOn(Facing, "faceTarget").mockImplementation(step("orientation"))
+            ];
+            ResourceHandler.consumeResources.mockImplementationOnce(step("coût"));
+            ResourceHandler.applyHpModification.mockImplementationOnce(step("pv du lanceur"));
+            Damage.buildDamageDiceLauncher.mockImplementationOnce(async (actor, content, report) => {
+                order.push("dégâts");
+                report.addResult({
+                    targetTokenId: "token1", targetName: "Cible", value: 5,
+                    type: "damageFQ", critical: false, evasion: false
+                });
+                return [{targetTokenId: "token1", value: 5, type: "damageFQ"}];
+            });
+            Damage.buildHealDiceLauncher.mockImplementationOnce(async () => {
+                order.push("soins");
+                return [];
+            });
+            Damage.attackConsumption.mockReturnValueOnce(["Scene.salle.Token.token1", ["effet"]]);
+            Fx.preloadEffectAssets.mockImplementationOnce(step("préchargement FX"));
+            Fx.handleSpecialEffect.mockImplementationOnce(async () => step("fx")());
+            ResultChatLog.publish.mockImplementationOnce(step("chat"));
+            socket.executeAsGM.mockImplementation(async name => {
+                order.push({
+                    consumeAttackEffects: "effets consommés",
+                    applyActorHpModification: "pv des cibles",
+                    logCardPlayed: "journal"
+                }[name] ?? name);
+            });
+            registerResultPresenter(async () => step("résultat")());
+            globalThis.__playOrder = order;
+            const cardContent = makeChoice({
+                executeEval: "globalThis.__playOrder.push(\"script\");",
+                damage: "1d6", heal: "2", draw: 1,
+                retrieveFromDiscard: "une", retrieveFromDeck: "une", destroyFromDiscard: "une", duplicateFromHand: "une",
+                chooseCardsList: "fq-card-engine.decks-pattern-fq8.Deck.Carte", chooseCardsCount: "1",
+                minions: [{name: "goblin"}],
+                applyEffectsFormulas: [{data: []}]
+            });
+
+            await CardResolution.resolve(cardContent, makeCard(), {minionDown: true}, {id: "défausse"});
+
+            expect(order).toEqual([
+                "coût", "arme", "script", "jets annexes",
+                "dégâts", "soins",
+                "pioche", "reprise en défausse", "reprise au deck", "destruction", "duplication", "encart",
+                "sbire",
+                "formules d'effets",
+                "préchargement FX", "résultat",
+                "effets consommés", "effets posés", "pv du lanceur",
+                "orientation", "fx", "pv des cibles",
+                "chat", "journal"
+            ]);
+
+            delete globalThis.__playOrder;
+            socket.executeAsGM.mockReset();
+            registerResultPresenter(null);
+            spies.forEach(spy => spy.mockRestore());
         });
 
         it("les PV n'arrivent qu'une fois l'affichage du résultat terminé", async () => {
@@ -1075,7 +1160,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 return [{targetTokenId: "token1", value: 5, type: "damageFQ"}];
             });
 
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
 
             expect(presentedWhenApplied).toBe(true);
             registerResultPresenter(null);
@@ -1115,7 +1200,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 chooseCardsCount: "1"
             });
 
-            await CardEffect.applyCardEffect(cardContent, makeCard(), {});
+            await CardResolution.resolve(cardContent, makeCard(), {});
 
             // La sélection est partie en premier et court toujours : la carte est
             // allée au bout sans elle.
@@ -1143,7 +1228,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 chooseCardsList: "fq-card-engine.decks-pattern-fq8.Deck.Carte", chooseCardsCount: "1"
             });
 
-            await ActorContext.runAs(otherHero, () => CardEffect.applyCardEffect(cardContent, makeCard(), {}));
+            await ActorContext.runAs(otherHero, () => CardResolution.resolve(cardContent, makeCard(), {}));
             // La carte est finie, le voile attend toujours le joueur.
             releaseSelection();
             await new Promise(resolve => setImmediate(resolve));
@@ -1164,7 +1249,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 return [{targetTokenId: "token1", value: 5, type: "damageFQ"}];
             });
 
-            await CardEffect.applyCardEffect(
+            await CardResolution.resolve(
                 makeChoice({damage: "1d6", chooseCardsList: "pack.deck.carte", chooseCardsCount: "1"}),
                 makeCard(), {});
 
@@ -1175,7 +1260,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         it("sans encart 🃏 : aucune proposition n'est déclenchée", async () => {
             const selection = vi.spyOn(CardSelection, "playCardSelection").mockResolvedValue(null);
 
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
 
             expect(selection).not.toHaveBeenCalled();
         });
@@ -1196,7 +1281,7 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 return [{targetTokenId: "token1", value: 5, type: "damageFQ"}];
             });
 
-            await CardEffect.applyCardEffect(makeChoice({damage: "1d6"}), makeCard(), {});
+            await CardResolution.resolve(makeChoice({damage: "1d6"}), makeCard(), {});
 
             expect(socket.executeAsGM).toHaveBeenCalledWith("applyActorHpModification", "token1", 5, "damageFQ", CARD_STAMP);
             registerResultPresenter(null);

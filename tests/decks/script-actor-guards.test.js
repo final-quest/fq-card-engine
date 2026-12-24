@@ -15,7 +15,7 @@ import path from "path";
  * - `game.user.character` est le personnage ATTITRÉ de l'utilisateur. Il ne
  *   désigne aucune des mains qu'il tient, et vaut `null` pour un MJ qui n'en a
  *   pas : le script lève alors une exception que le moteur avale
- *   (`CardEffect.applyCardEffect`), si bien que la carte paie son coût et ne
+ *   (`CardResolution.resolve`), si bien que la carte paie son coût et ne
  *   fait plus rien, sans un mot.
  * - `system.fq.owner` d'un jeu de cartes porte un id d'ACTEUR (cf.
  *   `domain/trading/card-stacks.js`). Le comparer à un id d'UTILISATEUR, ou

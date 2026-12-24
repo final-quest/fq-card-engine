@@ -11,11 +11,16 @@ vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
 import DiscardCost from "../../src/domain/engine/shared/discard-cost.js";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import CardEffect from "../../src/domain/engine/shared/card-effect.js";
+import CardResolution from "../../src/domain/engine/shared/card-resolution.js";
+// La résolution de la carte est remplacée : ces tests s'arrêtent au moment où
+// le jeu lui passe la main.
+vi.mock("../../src/domain/engine/shared/card-resolution.js", () => ({
+    default: {resolve: vi.fn()}
+}));
 vi.mock("../../src/domain/engine/shared/card-effect.js", () => ({
     default: {
         replaceCardContentAbilitiesBonus: vi.fn(),
         prepareDataFromCard: vi.fn(),
-        applyCardEffect: vi.fn(),
         replaceCardContentXAndYValue: vi.fn().mockResolvedValue(true),
         checkIfCanUseCard: vi.fn().mockResolvedValue(true),
         rewriteCardContent: vi.fn(),
@@ -146,7 +151,7 @@ describe("PlayCard", () => {
             await PlayCard.callBackplayCard({}, {}, cardContent, true, {}, currentCards, card);
 
             expect(DiscardCost.pay).toHaveBeenCalledWith(cardContent, card, {});
-            expect(CardEffect.applyCardEffect).toHaveBeenCalled();
+            expect(CardResolution.resolve).toHaveBeenCalled();
         });
 
         test("renonce au jeu quand le joueur ne paie pas : rien n'est joué ni transféré", async () => {
@@ -156,7 +161,7 @@ describe("PlayCard", () => {
             await PlayCard.callBackplayCard({}, {}, {drop: -1}, true, {}, currentCards, playableCard());
 
             expect(currentCards.pass).not.toHaveBeenCalled();
-            expect(CardEffect.applyCardEffect).not.toHaveBeenCalled();
+            expect(CardResolution.resolve).not.toHaveBeenCalled();
             expect(ChatMessage.create).not.toHaveBeenCalled();
         });
     });
@@ -189,7 +194,7 @@ describe("PlayCard", () => {
 
             await PlayCard.callBackplayCard({}, {}, cardContent, true, {}, currentCards, card);
 
-            expect(CardEffect.applyCardEffect).toHaveBeenCalledWith(cardContent, card, {}, {});
+            expect(CardResolution.resolve).toHaveBeenCalledWith(cardContent, card, {}, {});
             expect(currentCards.pass).toHaveBeenCalledWith({}, ["mockCardId"], expect.any(Object));
         });
 
@@ -204,7 +209,7 @@ describe("PlayCard", () => {
 
             await PlayCard.callBackplayCard({}, {}, cardContent, true, {}, currentCards, card);
 
-            expect(CardEffect.applyCardEffect).toHaveBeenCalledWith(cardContent, card, {}, {});
+            expect(CardResolution.resolve).toHaveBeenCalledWith(cardContent, card, {}, {});
             expect(currentCards.pass).toHaveBeenCalledWith({}, ["mockCardId"], expect.any(Object));
         });
 
@@ -221,7 +226,7 @@ describe("PlayCard", () => {
 
             await PlayCard.callBackplayCard({}, {}, cardContent, true, {}, currentCards, card);
 
-            expect(CardEffect.applyCardEffect).not.toHaveBeenCalled();
+            expect(CardResolution.resolve).not.toHaveBeenCalled();
             expect(currentCards.pass).not.toHaveBeenCalled();
 
             // Restaure le comportement par défaut pour ne pas polluer les tests suivants.

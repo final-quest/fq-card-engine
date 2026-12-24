@@ -15,7 +15,7 @@ const {socket} = await import("../../src/hook/integration/socketlib.hook.js");
 /**
  * `CombatTurn.drawWithRecall` : source UNIQUE de la pioche, partagée par le début
  * de tour (`combatTurnChange`) et par les cartes qui font piocher
- * (`CardEffect.applyCardEffect`). Tant que le deck suffit, c'est une pioche
+ * (`CardResolution.resolve`). Tant que le deck suffit, c'est une pioche
  * normale ; sinon la défausse est ramenée dans le deck (alerte de remélange à
  * tous les clients) et le tirage se complète avec les cartes recyclées.
  */

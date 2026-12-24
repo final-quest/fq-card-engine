@@ -1,5 +1,6 @@
 import Constants, {SUCCESS_COLOR, disarmUpdateData, preparationOf} from "../constants.js";
 import CardEffect from "./shared/card-effect.js";
+import CardResolution from "./shared/card-resolution.js";
 import DiscardCost from "./shared/discard-cost.js";
 import RollService from "./roll/roll-service.js";
 import CardFqSystem from "../system/cards/card-fq-system.mjs";
@@ -166,7 +167,7 @@ export default class PlayCard {
             await PlayCard.destroyPlayedCard(card, currentCards);
         }
 
-        await CardEffect.applyCardEffect(cardContent, card, fd, to);
+        await CardResolution.resolve(cardContent, card, fd, to);
 
         return result;
     }

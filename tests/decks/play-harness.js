@@ -11,7 +11,7 @@ import CardSelection from "../../src/domain/interface/window/card-selection.js";
  * Socle du driver de test exhaustif (07-02) : monte un `game` Foundry cohérent
  * depuis `tests/decks/world-fixture.json`, enrobe une carte JSON brute en
  * espions, et appelle le VRAI `FqCardEngineModule.playValidatedCard` pour
- * laisser tourner tout le pipeline réel (`callBackplayCard` -> `applyCardEffect`),
+ * laisser tourner tout le pipeline réel (`callBackplayCard` -> `CardResolution.resolve`),
  * avec les briques Foundry mockées en espions (socket MJ, `ChatMessage`,
  * `ActiveEffect`, `card.parent.draw`) et un `Roll` déterministe pilotable
  * (`tests/decks/deterministic-roll-service.js`).
@@ -364,7 +364,7 @@ export function connectHarnessUser() {
 /**
  * Enrobe une carte JSON brute (telle que trouvée dans
  * `packs/_source/decks-pattern-fq8/*.json`) en objet « carte » espionnable,
- * consommable par le pipeline réel (`callBackplayCard`/`applyCardEffect`).
+ * consommable par le pipeline réel (`callBackplayCard`/`CardResolution.resolve`).
  *
  * @param {object} rawCard - L'entrée carte brute du deck JSON (`deck.cards[i]`).
  * @param {object} [options] - Options d'enrobage.
