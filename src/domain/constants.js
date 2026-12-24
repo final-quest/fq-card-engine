@@ -226,16 +226,38 @@ export default class Constants {
      * @returns {object[]} Les tokens ciblés (tableau vide si aucun).
      */
     static get currentTargets() {
-        return [...(Constants.#targetsOverride ?? game.user?.targets ?? [])];
+        return [...(Constants.#targetsOverrides.at(-1)?.tokens ?? game.user?.targets ?? [])];
     }
 
     /**
      * Cibles imposées par le moteur à la place de la sélection de l'utilisateur,
-     * le temps d'un travail ({@link Constants.withTargets}) ; null hors de tout
-     * travail de ce genre.
-     * @type {?object[]}
+     * le temps d'un travail ({@link Constants.withTargets}), de la plus ancienne
+     * à la plus récente — la dernière fait foi ; vide hors de tout travail de ce
+     * genre.
+     *
+     * Une liste et non une case, pour la même raison que les jeux en cours
+     * d'`ActorContext` : chaque travail retire SES cibles en finissant, où
+     * qu'elles soient. Avec une case, il « restaurait » celles qu'il avait
+     * trouvées en arrivant, et deux travaux qui ne finissaient pas dans l'ordre
+     * inverse de leur arrivée laissaient des cibles imposées à tous les jeux
+     * suivants.
+     * @type {{tokens: object[]}[]}
      */
-    static #targetsOverride = null;
+    static #targetsOverrides = [];
+
+    /**
+     * Retire des cibles imposées, où qu'elles soient dans la liste.
+     *
+     * @param {object} override - L'entrée posée par le travail qui finit.
+     *
+     * @returns {void}
+     */
+    static #dropTargets(override) {
+        const index = Constants.#targetsOverrides.indexOf(override);
+        if (index >= 0) {
+            Constants.#targetsOverrides.splice(index, 1);
+        }
+    }
 
     /**
      * Mène un travail comme si l'utilisateur avait ciblé ces tokens, sans
@@ -254,12 +276,12 @@ export default class Constants {
      * @returns {Promise<*>} Ce que rend `fn`.
      */
     static async withTargets(tokens, fn) {
-        const previous = Constants.#targetsOverride;
-        Constants.#targetsOverride = [...tokens];
+        const override = {tokens: [...tokens]};
+        Constants.#targetsOverrides.push(override);
         try {
             return await fn();
         } finally {
-            Constants.#targetsOverride = previous;
+            Constants.#dropTargets(override);
         }
     }
 
@@ -273,12 +295,12 @@ export default class Constants {
      * @returns {*} Ce que rend `fn`.
      */
     static withTargetsSync(tokens, fn) {
-        const previous = Constants.#targetsOverride;
-        Constants.#targetsOverride = [...tokens];
+        const override = {tokens: [...tokens]};
+        Constants.#targetsOverrides.push(override);
         try {
             return fn();
         } finally {
-            Constants.#targetsOverride = previous;
+            Constants.#dropTargets(override);
         }
     }
 

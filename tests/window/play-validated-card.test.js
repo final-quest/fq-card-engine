@@ -45,6 +45,8 @@ await import("../../src/init-engine.js");
 const PlayCard = (await import("../../src/domain/engine/play-card.js")).default;
 const CardEffect = (await import("../../src/domain/engine/shared/card-effect.js")).default;
 const Minion = (await import("../../src/domain/engine/shared/minion.js")).default;
+const Constants = (await import("../../src/domain/constants.js")).default;
+const ActorContext = (await import("../../src/domain/actor-context.js")).default;
 
 /**
  * Construit un contexte `ctx` minimal pour `playValidatedCard`, sans variables
@@ -74,6 +76,84 @@ describe("playValidatedCard", () => {
             create: vi.fn().mockResolvedValue({id: "1234", content: "Mocked message"}),
             getSpeaker: vi.fn().mockReturnValue({alias: "Test Character"})
         };
+    });
+
+    describe("quand un autre acteur est en train de jouer", () => {
+        const hero = {id: "heros", name: "Héros"};
+        const ally = {id: "allie", name: "Alliée"};
+        let finishAllyPlay;
+        let allyPlay;
+
+        /** La main du héros : c'est elle qui désigne l'acteur qui joue. */
+        const heroHand = () => ({system: {fq: {owner: hero.id}}, pass: vi.fn()});
+
+        beforeEach(() => {
+            // Une main désigne son porteur par son id, résolu par uuid.
+            globalThis.fromUuidSync = uuid => ({[`Actor.${hero.id}`]: hero, [`Actor.${ally.id}`]: ally})[uuid];
+            // La résolution de l'alliée attend ses dés.
+            allyPlay = ActorContext.runAs(ally, () => new Promise(resolve => {
+                finishAllyPlay = resolve;
+            }));
+        });
+
+        test("le jeu attend son tour, puis s'exécute pour SON acteur", async () => {
+            let actingWhenPlayed;
+            PlayCard.callBackplayCard.mockImplementationOnce(async () => {
+                actingWhenPlayed = ActorContext.current;
+            });
+            const ctx = makeCtx({currentCards: heroHand()});
+
+            const played = window.FqCardEngineModule.playValidatedCard({id: "discard-pile"}, {}, ctx.firstChoice, ctx);
+            await Promise.resolve();
+            expect(PlayCard.callBackplayCard).not.toHaveBeenCalled();
+
+            finishAllyPlay();
+            await allyPlay;
+            await played;
+
+            expect(actingWhenPlayed).toBe(hero);
+        });
+
+        // Ouvrir un autre dialogue de jeu vide la sélection du joueur : sans
+        // cibles figées, la carte en attente se jouerait sans cible.
+        test("il joue les cibles validées au clic, pas ce que la sélection est devenue pendant l'attente", async () => {
+            const validated = {id: "cible-validee"};
+            game.user.targets = new Set([validated]);
+            let targetsWhenPlayed;
+            PlayCard.callBackplayCard.mockImplementationOnce(async () => {
+                targetsWhenPlayed = Constants.currentTargets;
+            });
+            const ctx = makeCtx({currentCards: heroHand()});
+
+            const played = window.FqCardEngineModule.playValidatedCard({id: "discard-pile"}, {}, ctx.firstChoice, ctx);
+            game.user.targets = new Set();
+            finishAllyPlay();
+            await allyPlay;
+            await played;
+
+            expect(targetsWhenPlayed).toEqual([validated]);
+            // Le jeu fini, la sélection du joueur fait foi à nouveau.
+            expect(Constants.currentTargets).toEqual([]);
+        });
+    });
+
+    test("personne ne joue : le jeu démarre sur-le-champ et lit la sélection du joueur, sans la figer", async () => {
+        const first = {id: "cible-1"};
+        const second = {id: "cible-2"};
+        game.user.targets = new Set([first]);
+        let targetsLater;
+        PlayCard.callBackplayCard.mockImplementationOnce(async () => {
+            await Promise.resolve();
+            targetsLater = Constants.currentTargets;
+        });
+        const ctx = makeCtx();
+
+        const played = window.FqCardEngineModule.playValidatedCard({id: "discard-pile"}, {}, ctx.firstChoice, ctx);
+        expect(PlayCard.callBackplayCard).toHaveBeenCalled();
+        game.user.targets = new Set([second]);
+        await played;
+
+        expect(targetsLater).toEqual([second]);
     });
 
     test("est une fonction exposée sur window.FqCardEngineModule", () => {

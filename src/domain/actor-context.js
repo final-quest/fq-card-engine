@@ -15,16 +15,56 @@ import {actorOf, actorsWithHand, findStack, HAND_TYPE} from "./trading/card-stac
  * ({@link ActorContext.runAs}) : un seul endroit décide de qui agit, et le
  * reste du moteur le lit.
  *
+ * Cette lecture n'a de sens que si UN SEUL acteur agit à la fois. Or un jeu
+ * dure — le temps des dés, d'un choix de cartes, d'une pose de zone — et un
+ * autre peut se présenter entre-temps sur le même client : la carte
+ * automatique du tour qui commence, un réactif préparé qui se déclenche, la
+ * seconde main de celui qui en tient plusieurs. Les jeux d'acteurs DIFFÉRENTS
+ * passent donc l'un après l'autre : le second attend que le premier ait fini
+ * ({@link ActorContext.mustWait}). Sans cela, la fin du premier — dégâts à
+ * écrire, message, journal du combat — lisait l'acteur du second.
+ *
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class ActorContext {
 
     /**
-     * L'acteur installé par le jeu en cours, ou null hors de tout jeu.
+     * Le plus long qu'un jeu attend son tour (ms). Passé ce délai il entre
+     * quand même : un jeu qui ne rend jamais la main — un choix abandonné, une
+     * promesse perdue — ne doit pas interdire de jouer aux autres acteurs
+     * jusqu'au rechargement de la page. Les deux jeux se chevauchent alors,
+     * comme avant cette file, et la console le dit.
      *
-     * @type {?object}
+     * Une résolution ordinaire rend la main en quelques secondes, le temps de
+     * ses dés : le délai ne joue que derrière un jeu qui attend le joueur.
+     *
+     * @type {number}
      */
-    static #acting = null;
+    static MAX_WAIT_MS = 20000;
+
+    /**
+     * Les jeux en cours sur CE client, du plus ancien au plus récent : l'acteur
+     * qui agit est celui du dernier. Une liste et non une case — chaque jeu en
+     * retire SON entrée en finissant, où qu'elle soit. Avec une case, un jeu
+     * « restaurait » en finissant l'acteur qu'il avait trouvé en arrivant :
+     * deux jeux qui ne finissaient pas dans l'ordre inverse de leur arrivée
+     * laissaient derrière eux un acteur qui n'agissait plus, pour toute la
+     * session.
+     *
+     * `sync` marque un travail synchrone ({@link ActorContext.runAsSync}), que
+     * personne n'attend jamais ; `overtaken` un jeu qu'un autre a fini par
+     * dépasser ({@link ActorContext.MAX_WAIT_MS}) et qui ne retient plus rien.
+     *
+     * @type {{actor: object, sync?: boolean, overtaken?: boolean}[]}
+     */
+    static #scopes = [];
+
+    /**
+     * Les jeux qui attendent leur tour, dans l'ordre où ils se sont présentés.
+     *
+     * @type {{scope: object, admit: Function, timer: *}[]}
+     */
+    static #waiting = [];
 
     /**
      * L'acteur désigné par la barre de main active, ou null tant qu'aucune
@@ -44,8 +84,9 @@ export default class ActorContext {
      * @returns {object|undefined} L'acteur courant, ou undefined.
      */
     static get current() {
-        if (ActorContext.#acting) {
-            return ActorContext.#acting;
+        const acting = ActorContext.#scopes.at(-1)?.actor;
+        if (acting) {
+            return acting;
         }
         const focused = actorOf(ActorContext.#focusedId);
         if (focused?.isOwner) {
@@ -172,14 +213,37 @@ export default class ActorContext {
     }
 
     /**
-     * Installe un acteur le temps d'un jeu et rend ce que la fonction rend. Le
-     * contexte précédent est TOUJOURS restauré, échec compris : un jeu
-     * interrompu par une garde ne doit pas laisser derrière lui un acteur qui
-     * n'agit plus.
+     * Indique si un jeu pour cet acteur devrait ATTENDRE : un autre acteur est
+     * en train de jouer sur ce client. Deux jeux du MÊME acteur ne s'attendent
+     * jamais — c'est ce qui laisse une carte en jouer une autre (le rejeu d'une
+     * carte automatique, une carte proposée puis jouée) sans s'attendre
+     * elle-même, et ils lisent de toute façon le même acteur.
+     *
+     * @param {?object} actor - L'acteur qui voudrait agir.
+     *
+     * @returns {boolean} True si un jeu pour cet acteur attendrait son tour.
+     */
+    static mustWait(actor) {
+        return !!actor && ActorContext.#scopes.some(scope =>
+            !scope.sync && !scope.overtaken && !ActorContext.#sameActor(scope.actor, actor));
+    }
+
+    /**
+     * Installe un acteur le temps d'un jeu et rend ce que la fonction rend. Son
+     * entrée est TOUJOURS retirée à la fin, échec compris : un jeu interrompu
+     * par une garde ne doit pas laisser derrière lui un acteur qui n'agit plus.
      *
      * Attend la valeur rendue quand c'est une promesse : le pipeline de jeu est
      * asynchrone de bout en bout, et le contexte doit tenir jusqu'à la fin des
      * effets, pas seulement jusqu'au premier `await`.
+     *
+     * Si un AUTRE acteur est en train de jouer, le travail attend qu'il ait
+     * fini (cf. {@link ActorContext.mustWait}) — au plus
+     * {@link ActorContext.MAX_WAIT_MS}. Sinon il démarre sur-le-champ, dans le
+     * même tour d'exécution que l'appel, comme il l'a toujours fait.
+     *
+     * Sans acteur, rien n'est installé : le travail se mène dans le contexte
+     * courant.
      *
      * @param {object}   actor - L'acteur qui agit.
      * @param {Function} fn    - Le travail à mener pour cet acteur.
@@ -187,12 +251,19 @@ export default class ActorContext {
      * @returns {*} Ce que rend `fn` (la promesse résolue si `fn` est asynchrone).
      */
     static async runAs(actor, fn) {
-        const previous = ActorContext.#acting;
-        ActorContext.#acting = actor ?? previous;
+        if (!actor) {
+            return await fn();
+        }
+        const scope = {actor};
+        if (ActorContext.mustWait(actor)) {
+            await ActorContext.#waitTurn(scope);
+        } else {
+            ActorContext.#scopes.push(scope);
+        }
         try {
             return await fn();
         } finally {
-            ActorContext.#acting = previous;
+            ActorContext.#leave(scope);
         }
     }
 
@@ -202,18 +273,134 @@ export default class ActorContext {
      * formulaire, qui lèvent une `FormError` que le dialogue attrape au retour
      * immédiat du bouton.
      *
+     * N'attend jamais : rien ne peut s'intercaler dans un travail synchrone, et
+     * l'acteur d'un jeu en cours retrouve sa place dès qu'il est fini.
+     *
      * @param {object}   actor - L'acteur qui agit.
      * @param {Function} fn    - Le travail à mener pour cet acteur.
      *
      * @returns {*} Ce que rend `fn`.
      */
     static runAsSync(actor, fn) {
-        const previous = ActorContext.#acting;
-        ActorContext.#acting = actor ?? previous;
+        if (!actor) {
+            return fn();
+        }
+        const scope = {actor, sync: true};
+        ActorContext.#scopes.push(scope);
         try {
             return fn();
         } finally {
-            ActorContext.#acting = previous;
+            ActorContext.#remove(scope);
         }
+    }
+
+    /**
+     * Indique si deux acteurs n'en font qu'un : le même objet, ou le même id —
+     * une main désigne son porteur par son id, et c'est elle qui fait foi.
+     *
+     * @param {?object} a - Un acteur.
+     * @param {?object} b - Un autre.
+     *
+     * @returns {boolean} True s'il s'agit du même acteur.
+     */
+    static #sameActor(a, b) {
+        return a === b || (a?.id != null && a.id === b?.id);
+    }
+
+    /**
+     * Met un jeu en attente de son tour. Son entrée est installée par celui qui
+     * lui cède la place ({@link ActorContext.#admit}), dans le même tour
+     * d'exécution : personne ne peut se glisser entre la sortie de l'un et
+     * l'entrée de l'autre.
+     *
+     * @param {object} scope - L'entrée du jeu qui attend.
+     *
+     * @returns {Promise<void>} Résolue quand c'est à lui.
+     */
+    static #waitTurn(scope) {
+        return new Promise(admit => {
+            const waiter = {scope, admit, timer: null};
+            waiter.timer = setTimeout(() => ActorContext.#overtake(waiter), ActorContext.MAX_WAIT_MS);
+            ActorContext.#waiting.push(waiter);
+        });
+    }
+
+    /**
+     * Fait entrer un jeu qui attendait.
+     *
+     * @param {object} waiter - Le jeu en attente.
+     *
+     * @returns {void}
+     */
+    static #admit(waiter) {
+        clearTimeout(waiter.timer);
+        ActorContext.#scopes.push(waiter.scope);
+        waiter.admit();
+    }
+
+    /**
+     * Fait entrer, dans l'ordre d'arrivée, ceux qui n'ont plus à attendre : le
+     * premier de la file, puis ceux du même acteur qui le suivent.
+     *
+     * @returns {void}
+     */
+    static #admitWaiting() {
+        while (ActorContext.#waiting.length && !ActorContext.mustWait(ActorContext.#waiting[0].scope.actor)) {
+            ActorContext.#admit(ActorContext.#waiting.shift());
+        }
+    }
+
+    /**
+     * Retire l'entrée d'un jeu, où qu'elle soit dans la liste.
+     *
+     * @param {object} scope - L'entrée à retirer.
+     *
+     * @returns {void}
+     */
+    static #remove(scope) {
+        const index = ActorContext.#scopes.indexOf(scope);
+        if (index >= 0) {
+            ActorContext.#scopes.splice(index, 1);
+        }
+    }
+
+    /**
+     * Clôt un jeu : retire son entrée et cède la place à ceux qui attendaient.
+     *
+     * @param {object} scope - L'entrée du jeu qui finit.
+     *
+     * @returns {void}
+     */
+    static #leave(scope) {
+        ActorContext.#remove(scope);
+        ActorContext.#admitWaiting();
+    }
+
+    /**
+     * Fait entrer un jeu qui a trop attendu. Les jeux qui le retenaient restent
+     * en cours — s'ils reprennent, ils retrouveront leur acteur une fois
+     * celui-ci fini — mais ne retiennent plus personne : un jeu perdu ne coûte
+     * ce délai qu'une fois.
+     *
+     * @param {object} waiter - Le jeu en attente.
+     *
+     * @returns {void}
+     */
+    static #overtake(waiter) {
+        const index = ActorContext.#waiting.indexOf(waiter);
+        if (index < 0) {
+            return;
+        }
+        const blocking = ActorContext.#scopes.filter(scope =>
+            !scope.sync && !scope.overtaken && !ActorContext.#sameActor(scope.actor, waiter.scope.actor));
+        blocking.forEach(scope => {
+            scope.overtaken = true;
+        });
+        console.warn(`fq-card-engine | Le jeu de ${waiter.scope.actor?.name ?? "?"} n'attend plus : `
+            + `celui de ${blocking.map(scope => scope.actor?.name ?? "?").join(", ")} n'a pas rendu la main `
+            + `en ${ActorContext.MAX_WAIT_MS / 1000} s.`);
+        ActorContext.#waiting.splice(index, 1);
+        ActorContext.#admit(waiter);
+        ActorContext.#admitWaiting();
     }
 }

@@ -30,6 +30,7 @@ import ObjectUtils from "../../../core/utils/object.utils.js";
 import PlaySource from "./play-source.js";
 import TokenRef from "./token-ref.js";
 import CombatRef from "./combat-ref.js";
+import ActorContext from "../../actor-context.js";
 
 /**
  * Résolution et application des effets d'une carte : variables et bonus (X/Y,
@@ -152,8 +153,16 @@ export default class CardEffect {
             // n'écrit ses champs : ce qui est proposé ne dépend donc pas du moment.
             // Le `catch` n'est pas décoratif — une promesse abandonnée qui rejette
             // remonterait en rejet non capturé, hors de toute pile lisible.
+            //
+            // Elle garde SON acteur jusqu'au bout : le joueur choisit bien après
+            // la fin de cette résolution, et ce qui suit son choix — où ranger les
+            // cartes, pour qui les jouer — lisait alors l'acteur de la barre de
+            // main active, qui n'est pas forcément le sien pour celui qui en
+            // tient plusieurs. Même acteur que le jeu en cours : elle n'attend
+            // personne et démarre sur-le-champ.
             if (CardSelection.hasCardSelection(cardContent)) {
-                CardSelection.playCardSelection(cardContent, card.parent).catch(e => console.error(e));
+                ActorContext.runAs(Constants.actorCurrent,
+                    () => CardSelection.playCardSelection(cardContent, card.parent)).catch(e => console.error(e));
             }
             if (cardContent.minions && Array.isArray(cardContent.minions)) {
                 // Les fantômes n'ont pas d'emplacement à recevoir : chacun naît sur la

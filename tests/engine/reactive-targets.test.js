@@ -239,5 +239,33 @@ describe("ReactiveTargets", () => {
             expect(Constants.withTargetsSync([], () => Constants.currentTargets)).toEqual([]);
             expect(Constants.currentTargets).toEqual([mine]);
         });
+
+        // Avec une case unique, chaque travail « restaurait » en finissant les
+        // cibles trouvées en arrivant : le premier fini, le second restaurait
+        // celles du premier, imposées dès lors à tous les jeux suivants.
+        it("deux travaux entrecroisés ne laissent aucune cible imposée derrière eux", async () => {
+            const mine = token("mine", {disposition: HOSTILE, x: 1});
+            const first = token("first", {disposition: HOSTILE, x: 2});
+            const second = token("second", {disposition: HOSTILE, x: 3});
+            game.user.targets = new Set([mine]);
+            let finishFirst;
+            let finishSecond;
+
+            const a = Constants.withTargets([first], () => new Promise(resolve => {
+                finishFirst = resolve;
+            }));
+            const b = Constants.withTargets([second], () => new Promise(resolve => {
+                finishSecond = resolve;
+            }));
+            expect(Constants.currentTargets).toEqual([second]);
+
+            finishFirst();
+            await a;
+            expect(Constants.currentTargets).toEqual([second]);
+
+            finishSecond();
+            await b;
+            expect(Constants.currentTargets).toEqual([mine]);
+        });
     });
 });

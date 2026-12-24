@@ -809,8 +809,17 @@ export default {
         ActorContext.runAsSync(actor, () => this.guardValidatedCard(fd, cardContent, ctx));
         // Le jeu, lui, est asynchrone de bout en bout : le contexte tient
         // jusqu'à la fin des effets, pas seulement jusqu'au premier `await`.
-        return ActorContext.runAs(actor, () => PlayCard.callBackplayCard(to, fd, cardContent,
-            ctx.hasVariables, ctx.initCardContents, currentCards, ctx.card));
+        const play = () => PlayCard.callBackplayCard(to, fd, cardContent,
+            ctx.hasVariables, ctx.initCardContents, currentCards, ctx.card);
+        // Un autre acteur est en train de jouer : ce jeu attendra son tour (cf.
+        // `ActorContext.runAs`). Il jouera alors ce que le joueur valide ICI :
+        // les cibles sont figées au clic, la sélection pouvant changer pendant
+        // l'attente — ouvrir un autre dialogue de jeu suffit à la vider.
+        if (ActorContext.mustWait(actor)) {
+            const targets = Constants.currentTargets;
+            return ActorContext.runAs(actor, () => Constants.withTargets(targets, play));
+        }
+        return ActorContext.runAs(actor, play);
     },
 
     /**

@@ -14,6 +14,7 @@ import Geometry from "../../src/domain/engine/shared/geometry.js";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import CombatTurn from "../../src/domain/engine/combat-turn.js";
 import Constants from "../../src/domain/constants.js";
+import ActorContext from "../../src/domain/actor-context.js";
 import TradingCards from "../../src/domain/trading/trading-cards.js";
 import CardSelection from "../../src/domain/interface/window/card-selection.js";
 import {makeCard, makeChoice} from "../factories.js";
@@ -1105,6 +1106,34 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             expect(selection.mock.calls[0][0]).toBe(cardContent);
             releaseSelection(null);
             registerResultPresenter(null);
+        });
+
+        // Le joueur choisit bien après la fin de la carte. Ce qui suit son choix
+        // — où ranger les cartes, pour qui les jouer — lisait alors l'acteur de
+        // la barre de main active, qui n'est pas forcément celui de la carte
+        // pour celui qui tient plusieurs mains.
+        it("encart 🃏 : il garde l'acteur de SA carte, même une fois la carte finie", async () => {
+            const otherHero = {...game.user.character, id: "autre-heros", _id: "autre-heros", name: "Autre héros"};
+            let releaseSelection;
+            let actorAfterChoice;
+            vi.spyOn(CardSelection, "playCardSelection").mockImplementation(async () => {
+                await new Promise(resolve => {
+                    releaseSelection = resolve;
+                });
+                actorAfterChoice = Constants.actorCurrent;
+            });
+            const cardContent = makeChoice({
+                chooseCardsList: "fq-card-engine.decks-pattern-fq8.Deck.Carte", chooseCardsCount: "1"
+            });
+
+            await ActorContext.runAs(otherHero, () => CardEffect.applyCardEffect(cardContent, makeCard(), {}));
+            // La carte est finie, le voile attend toujours le joueur.
+            releaseSelection();
+            await new Promise(resolve => setImmediate(resolve));
+
+            expect(actorAfterChoice).toBe(otherHero);
+            // Le choix fait, plus personne n'agit.
+            expect(Constants.actorCurrent).toBe(game.user.character);
         });
 
         it("encart 🃏 qui échoue : la carte se résout quand même, le rejet est seulement journalisé", async () => {
