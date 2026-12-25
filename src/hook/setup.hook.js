@@ -46,6 +46,7 @@ Hooks.on("setup", function () {
         "modules/fq-card-engine/src/templates/board/card.hbs",
         "modules/fq-card-engine/src/templates/board/hand-container.hbs",
         "modules/fq-card-engine/src/templates/board/hand.hbs",
+        "modules/fq-card-engine/src/templates/board/character-frames.hbs",
         "modules/fq-card-engine/src/templates/chat-message.hbs",
         "modules/fq-card-engine/src/templates/dialog-play.hbs",
         "modules/fq-card-engine/src/templates/advancement/stat-tiles.hbs",

@@ -41,6 +41,7 @@
     "src/hook/trading-cards.hook.js",
     "src/hook/render-token.hook.js",
     "src/hook/hover-token.hook.js",
+    "src/hook/character-frames.hook.js",
     "src/hook/item.hook.js"
   ],
   "styles": [
@@ -48,6 +49,7 @@
     "styles/card-engine/root.css",
     "styles/card-engine/toolbar.css",
     "styles/card-engine/hand.css",
+    "styles/card-engine/character-frames.css",
     "styles/card-engine/card.css",
     "styles/card-engine/chat.css",
     "styles/card-engine/utilities.css",

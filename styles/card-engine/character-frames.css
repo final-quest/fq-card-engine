@@ -1,0 +1,513 @@
+/* ============================================================
+   FQ CARD ENGINE — Cadres de personnage
+   Un panneau détaché des barres de main (character-frames.js) : un grand
+   cadre par personnage joué, un cadre compact par allié. Taille fixe à
+   l'écran, donc lisible quel que soit le zoom de la scène.
+   ============================================================ */
+
+.fq-frames {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 9px;
+    /* Le portrait déborde du cadre à gauche : le panneau lui garde la place. */
+    padding: 0 0 0 22px;
+    /* Le panneau ne prend aucun clic entre ses cadres : la scène reste
+       atteignable dans les vides. */
+    pointer-events: none;
+    color: rgba(var(--fq-cream-rgb), 0.96);
+
+    --fq-frame-action: var(--fq8-color-action-2);
+    --fq-frame-mana: var(--fq8-color-mana-2);
+    --fq-frame-zeal: var(--fq8-color-zeal-2);
+}
+
+/* Personne à afficher : le panneau s'efface, poignée comprise. */
+.fq-frames.fq-frames--empty {
+    display: none;
+}
+
+.fq-frames-list {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 9px;
+}
+
+/* ── Poignée ── Discrète au repos, elle s'éclaire au survol du panneau. */
+.fq-frames-grip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 64px;
+    height: 12px;
+    margin-bottom: -3px;
+    border-radius: 6px;
+    background: rgba(var(--fq-black-rgb), 0.55);
+    cursor: grab;
+    opacity: 0.35;
+    pointer-events: all;
+    transition: opacity 0.15s ease;
+}
+
+.fq-frames:hover .fq-frames-grip,
+.fq-frames--dragging .fq-frames-grip {
+    opacity: 1;
+}
+
+.fq-frames--dragging .fq-frames-grip {
+    cursor: grabbing;
+}
+
+.fq-frames-grip .fq-move-pip {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--fq-gold);
+}
+
+/* ── Cadre ── */
+.fq-frame {
+    --fq-frame-color: var(--fq-gold-dark);
+    position: relative;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    pointer-events: all;
+    background: linear-gradient(180deg, rgba(24, 21, 30, 0.95), rgba(9, 9, 13, 0.95));
+    border: 2px solid var(--fq-frame-color);
+    border-radius: 12px;
+    box-shadow: 0 4px 14px rgba(var(--fq-black-rgb), 0.65);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.fq-frame-face {
+    flex-shrink: 0;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 3px solid var(--fq-frame-color);
+    background: radial-gradient(circle at 50% 35%, #3a4660, #12151f);
+    box-shadow: 0 2px 8px rgba(var(--fq-black-rgb), 0.7);
+    object-fit: cover;
+}
+
+.fq-frame-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.fq-frame-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.fq-frame-name {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-family: 'Palatino Linotype', Georgia, serif;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--fq-gold-light);
+}
+
+/* « À toi de jouer » */
+.fq-frame-tag {
+    flex-shrink: 0;
+    margin-left: auto;
+    padding: 0 8px;
+    border-radius: 9px;
+    font: 700 10px/1.7 system-ui, sans-serif;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: #1b1400;
+    background: #f2c94c;
+    box-shadow: 0 0 10px rgba(242, 201, 76, 0.8);
+}
+
+/* ── Points de vie ── */
+.fq-frame-hp {
+    position: relative;
+    box-sizing: border-box;
+    border-radius: 5px;
+    border: 1.5px solid rgb(var(--fq-black-rgb));
+    background: var(--fq8-color-hp-1);
+    overflow: hidden;
+}
+
+.fq-frame-hp-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: linear-gradient(180deg, #7cf05c, var(--fq8-color-hp-3));
+    transition: width 0.45s ease, background 0.3s ease;
+}
+
+.fq-frame-hp--mid .fq-frame-hp-fill {
+    background: linear-gradient(180deg, #f5c84a, #9a6a05);
+}
+
+.fq-frame-hp--low .fq-frame-hp-fill {
+    background: linear-gradient(180deg, #ff7a6b, #a12828);
+}
+
+.fq-frame-hp b {
+    position: relative;
+    display: block;
+    text-align: center;
+    font-family: Georgia, serif;
+    font-weight: 700;
+    color: #fff;
+    text-shadow: 0 1px 2px rgb(var(--fq-black-rgb)), 0 0 4px rgb(var(--fq-black-rgb));
+}
+
+/* Points de vie temporaires */
+.fq-frame-hp em {
+    font-style: normal;
+    color: #9fd8ff;
+}
+
+/* ── Couleur de chaque réserve ── */
+.fq-frame-res--action {
+    --fq-frame-res: var(--fq8-color-action-2);
+    --fq-frame-res-dark: var(--fq8-color-action-1);
+    --fq-frame-res-mid: var(--fq8-color-action-3);
+}
+
+.fq-frame-res--mana {
+    --fq-frame-res: var(--fq8-color-mana-2);
+    --fq-frame-res-dark: var(--fq8-color-mana-1);
+    --fq-frame-res-mid: var(--fq8-color-mana-3);
+}
+
+.fq-frame-res--zeal {
+    --fq-frame-res: var(--fq8-color-zeal-2);
+    --fq-frame-res-dark: var(--fq8-color-zeal-1);
+    --fq-frame-res-mid: var(--fq8-color-zeal-3);
+}
+
+/* ── Grand cadre : un personnage joué ── */
+.fq-frame--mine {
+    width: 372px;
+    padding: 9px 14px 10px 0;
+}
+
+.fq-frame--mine .fq-frame-face {
+    width: 92px;
+    height: 92px;
+    margin: -6px 12px -6px -20px;
+}
+
+.fq-frame--mine .fq-frame-body {
+    gap: 6px;
+}
+
+.fq-frame--mine .fq-frame-name {
+    font-size: 15px;
+    line-height: 1.2;
+}
+
+.fq-frame--mine .fq-frame-hp {
+    height: 20px;
+}
+
+.fq-frame--mine .fq-frame-hp b {
+    font-size: 14px;
+    line-height: 17px;
+}
+
+.fq-frame-resources {
+    display: flex;
+}
+
+.fq-frame-res {
+    flex: 1;
+    min-width: 0;
+    padding: 0 9px;
+    border-left: 1px solid rgba(var(--fq-white-rgb), 0.12);
+}
+
+.fq-frame-res:first-child {
+    padding-left: 0;
+    border-left: none;
+}
+
+.fq-frame-res-count {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+}
+
+.fq-frame-res-icon {
+    font-size: 15px;
+    color: var(--fq-frame-res);
+    text-shadow: 0 0 6px var(--fq-frame-res);
+}
+
+.fq-frame-res-count b {
+    font: 700 26px/1 Georgia, serif;
+    color: #fff;
+    text-shadow: 0 0 8px var(--fq-frame-res);
+}
+
+.fq-frame-res-count small {
+    font: 700 12px/1 Georgia, serif;
+    color: var(--fq-frame-res);
+    opacity: 0.85;
+}
+
+/* Un pion par point : allumé tant que le point est là. */
+.fq-frame-pips {
+    display: flex;
+    gap: 2px;
+    margin-top: 4px;
+}
+
+.fq-frame-pip {
+    flex: 1;
+    max-width: 9px;
+    height: 5px;
+    border-radius: 2px;
+    background: var(--fq-frame-res-dark);
+    box-shadow: inset 0 0 0 1px var(--fq-frame-res-mid);
+}
+
+.fq-frame-pip--on {
+    background: var(--fq-frame-res);
+    box-shadow: 0 0 4px var(--fq-frame-res);
+}
+
+/* Réserve trop grande pour se compter pion par pion : une jauge continue. */
+.fq-frame-gauge {
+    height: 5px;
+    margin-top: 4px;
+    border-radius: 2px;
+    background: var(--fq-frame-res-dark);
+    box-shadow: inset 0 0 0 1px var(--fq-frame-res-mid);
+    overflow: hidden;
+}
+
+.fq-frame-gauge i {
+    display: block;
+    height: 100%;
+    background: var(--fq-frame-res);
+}
+
+/* Réserve à sec : son chiffre passe au rouge. */
+.fq-frame-res--empty .fq-frame-res-count b {
+    color: #ff6b6b;
+    text-shadow: none;
+}
+
+/* Réserve qui vient de bouger : son chiffre s'enfle un instant — clair pour
+   un gain, rouge pour une dépense. */
+.fq-frame-res--up .fq-frame-res-count b,
+.fq-frame-mini-res.fq-frame-res--up {
+    animation: fq-frame-gain 0.7s ease-out;
+}
+
+.fq-frame-res--down .fq-frame-res-count b,
+.fq-frame-mini-res.fq-frame-res--down {
+    animation: fq-frame-spend 0.7s ease-out;
+}
+
+@keyframes fq-frame-gain {
+    0% {
+        transform: scale(1.45);
+        filter: brightness(2);
+    }
+    100% {
+        transform: scale(1);
+        filter: none;
+    }
+}
+
+@keyframes fq-frame-spend {
+    0% {
+        transform: scale(1.45);
+        color: #ff8f6b;
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+/* ── Cadre compact : un allié ── */
+.fq-frame--ally {
+    width: 262px;
+    margin-left: 20px;
+    padding: 5px 10px 6px 0;
+}
+
+.fq-frame--ally .fq-frame-face {
+    width: 50px;
+    height: 50px;
+    margin: -4px 9px -4px -14px;
+    border-width: 2px;
+}
+
+.fq-frame--ally .fq-frame-body {
+    gap: 4px;
+}
+
+.fq-frame--ally .fq-frame-name {
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+.fq-frame--ally .fq-frame-hp {
+    height: 13px;
+}
+
+.fq-frame--ally .fq-frame-hp b {
+    font-size: 10px;
+    line-height: 10px;
+}
+
+.fq-frame-mini {
+    flex-shrink: 0;
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+    font: 700 14px/1 Georgia, serif;
+    color: #fff;
+}
+
+.fq-frame-mini-res {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+}
+
+.fq-frame-mini-res i {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--fq-frame-res);
+}
+
+.fq-frame-mini-res.fq-frame-res--empty {
+    color: #ff6b6b;
+}
+
+/* ── À qui le tour ── */
+.fq-frame--turn {
+    border-color: #f2c94c;
+    box-shadow: 0 0 0 1px rgba(242, 201, 76, 0.6),
+                0 0 18px rgba(242, 201, 76, 0.55),
+                0 4px 14px rgba(var(--fq-black-rgb), 0.65);
+}
+
+/* ── À terre ── */
+.fq-frame--down {
+    border-color: rgba(var(--fq-danger-b-rgb), 0.9);
+    background: linear-gradient(180deg, rgba(48, 10, 10, 0.95), rgba(14, 6, 6, 0.95));
+}
+
+.fq-frame--down .fq-frame-face {
+    filter: grayscale(1) brightness(0.7);
+    border-color: rgba(var(--fq-danger-b-rgb), 0.9);
+}
+
+.fq-frame-fall {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 20px;
+}
+
+.fq-frame-fall-title {
+    font-family: 'Palatino Linotype', Georgia, serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: #ffd9d9;
+    text-shadow: 0 0 8px rgba(var(--fq-danger-b-rgb), 1);
+}
+
+.fq-frame--mine .fq-frame-fall-title {
+    font-size: 14px;
+}
+
+.fq-frame-saves {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fq-frame-saves-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.fq-frame-saves-group::before {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.fq-frame-saves-group--success::before {
+    content: "✓";
+    color: rgba(var(--fq-success-hi-rgb), 1);
+}
+
+.fq-frame-saves-group--failure::before {
+    content: "✕";
+    color: rgba(var(--fq-danger-b-rgb), 1);
+}
+
+.fq-frame-save {
+    width: 9px;
+    height: 9px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1px solid rgba(var(--fq-cream-rgb), 0.55);
+    background: rgba(var(--fq-black-rgb), 0.55);
+}
+
+.fq-frame-saves-group--success .fq-frame-save--on {
+    background: rgba(var(--fq-success-hi-rgb), 1);
+    border-color: rgba(var(--fq-success-hi-rgb), 1);
+    box-shadow: 0 0 5px rgba(var(--fq-success-hi-rgb), 0.9);
+}
+
+.fq-frame-saves-group--failure .fq-frame-save--on {
+    background: rgba(var(--fq-danger-b-rgb), 1);
+    border-color: rgba(var(--fq-danger-b-rgb), 1);
+    box-shadow: 0 0 5px rgba(var(--fq-danger-b-rgb), 0.9);
+}
+
+/* Mort : le cadre s'éteint. */
+.fq-frame--dead {
+    border-color: rgba(var(--fq-cream-rgb), 0.3);
+    background: linear-gradient(180deg, rgba(20, 20, 22, 0.95), rgba(8, 8, 9, 0.95));
+}
+
+.fq-frame--dead .fq-frame-fall-title {
+    color: rgba(var(--fq-cream-rgb), 0.7);
+    text-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fq-frame-hp-fill {
+        transition: none;
+    }
+
+    .fq-frame-res--up .fq-frame-res-count b,
+    .fq-frame-res--down .fq-frame-res-count b,
+    .fq-frame-mini-res.fq-frame-res--up,
+    .fq-frame-mini-res.fq-frame-res--down {
+        animation: none;
+    }
+}

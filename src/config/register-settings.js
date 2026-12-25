@@ -1,6 +1,7 @@
 import {OPPORTUNITY_ATTACK_SETTING} from "../domain/engine/reaction/opportunity-attack.js";
 import {DISCARD_FOR_ACTION_SETTING} from "../domain/engine/discard-for-action.js";
 import {LINE_OF_SIGHT_SETTING} from "../domain/engine/shared/line-of-sight.js";
+import CharacterFrames from "../domain/interface/window/character-frames.js";
 
 /**
  * Multiplicateurs de vitesse proposés pour la fenêtre de résultat. Une liste de
@@ -227,6 +228,33 @@ export function registerSettings() {
         config: true,
         type: Boolean,
         default: true,
+    });
+    // Par joueur : chacun choisit ce que son écran lui montre. Le panneau se
+    // pose ou se retire dès le changement, sans rechargement.
+    game.settings.register(FqCardEngineModule.moduleName, CharacterFrames.SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.CharacterFramesSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.CharacterFramesSettingHint"),
+        scope: "client",
+        config: true,
+        type: Boolean,
+        default: true,
+        onChange: () => {
+            CharacterFrames.refresh();
+        },
+    });
+    // Position du panneau des cadres, écrite quand le joueur le lâche après
+    // l'avoir déplacé par sa poignée.
+    game.settings.register(FqCardEngineModule.moduleName, CharacterFrames.POSITION_SETTINGS.x, {
+        scope: "client",
+        config: false,
+        type: Number,
+        default: 120,
+    });
+    game.settings.register(FqCardEngineModule.moduleName, CharacterFrames.POSITION_SETTINGS.y, {
+        scope: "client",
+        config: false,
+        type: Number,
+        default: 64,
     });
     // Par joueur : ces sons ne sont entendus que de celui qui agit (voir `UiSound`).
     game.settings.register(FqCardEngineModule.moduleName, "UiSounds", {

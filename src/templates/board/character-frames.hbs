@@ -1,0 +1,66 @@
+{{!-- Cadres de personnage (character-frames.js) : un grand cadre par personnage
+      joué — portrait, points de vie, réserves FQ en gros chiffres —, un cadre
+      compact par allié. Le cadre de celui dont c'est le tour est cerné d'or ;
+      celui d'un personnage à terre remplace sa barre de vie par ses jets de
+      sauvegarde contre la mort. --}}
+{{#each frames}}
+<div class="fq-frame {{#if mine}}fq-frame--mine{{else}}fq-frame--ally{{/if}}{{#if turn}} fq-frame--turn{{/if}}{{#if down}} fq-frame--down{{/if}}{{#if dead}} fq-frame--dead{{/if}}"
+     data-actor-id="{{id}}"{{#if color}} style="--fq-frame-color: {{color}}"{{/if}}>
+    <img class="fq-frame-face" src="{{img}}" alt=""/>
+    <div class="fq-frame-body">
+        <div class="fq-frame-head">
+            <span class="fq-frame-name">{{name}}</span>
+            {{#if tag}}<span class="fq-frame-tag">{{tag}}</span>{{/if}}
+            {{#unless mine}}
+                <span class="fq-frame-mini">
+                    {{#each resources}}
+                        <span class="fq-frame-mini-res fq-frame-res--{{key}}{{#if empty}} fq-frame-res--empty{{/if}}{{#if changed}} fq-frame-res--{{changed}}{{/if}}"
+                              title="{{tooltip}}"><i>{{icon}}</i>{{value}}</span>
+                    {{/each}}
+                </span>
+            {{/unless}}
+        </div>
+        {{#if down}}
+            <div class="fq-frame-fall">
+                <span class="fq-frame-fall-title">{{fallTitle}}</span>
+                {{#if saves}}
+                    <span class="fq-frame-saves" role="img" aria-label="{{saves.label}}">
+                        <span class="fq-frame-saves-group fq-frame-saves-group--success">
+                            {{#each saves.success}}<i class="fq-frame-save{{#if on}} fq-frame-save--on{{/if}}"></i>{{/each}}
+                        </span>
+                        <span class="fq-frame-saves-group fq-frame-saves-group--failure">
+                            {{#each saves.failure}}<i class="fq-frame-save{{#if on}} fq-frame-save--on{{/if}}"></i>{{/each}}
+                        </span>
+                    </span>
+                {{/if}}
+            </div>
+        {{else}}
+            <div class="fq-frame-hp fq-frame-hp--{{hp.level}}">
+                <i class="fq-frame-hp-fill" style="width: {{hp.from}}%" data-frame-pct="{{hp.pct}}"></i>
+                <b>{{#if mine}}♥ {{/if}}{{hp.value}}{{#if hp.temp}} <em>+{{hp.temp}}</em>{{/if}} / {{hp.max}}</b>
+            </div>
+        {{/if}}
+        {{#if mine}}
+            <div class="fq-frame-resources">
+                {{#each resources}}
+                    <div class="fq-frame-res fq-frame-res--{{key}}{{#if empty}} fq-frame-res--empty{{/if}}{{#if changed}} fq-frame-res--{{changed}}{{/if}}"
+                         title="{{tooltip}}">
+                        <div class="fq-frame-res-count">
+                            <span class="fq-frame-res-icon">{{icon}}</span>
+                            <b>{{value}}</b>
+                            <small>/{{max}}</small>
+                        </div>
+                        {{#if pips}}
+                            <div class="fq-frame-pips">
+                                {{#each pips}}<i class="fq-frame-pip{{#if on}} fq-frame-pip--on{{/if}}"></i>{{/each}}
+                            </div>
+                        {{else}}
+                            <div class="fq-frame-gauge"><i style="width: {{pct}}%"></i></div>
+                        {{/if}}
+                    </div>
+                {{/each}}
+            </div>
+        {{/if}}
+    </div>
+</div>
+{{/each}}

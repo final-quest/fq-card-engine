@@ -851,7 +851,8 @@ describe("renderGauges / renderDownBanner — la barre annonce son acteur à ter
         const bar = {
             html: [root],
             currentActor: actor,
-            renderDownBanner: HandBoard.prototype.renderDownBanner
+            renderDownBanner: HandBoard.prototype.renderDownBanner,
+            announceActor: HandBoard.prototype.announceActor
         };
         return {bar, root, banner: root.querySelector("[data-hand='down']")};
     };
@@ -930,6 +931,74 @@ describe("renderGauges / renderDownBanner — la barre annonce son acteur à ter
         expect(root.querySelector(".fq-hand-gauges").style.display).toBe("none");
         expect(root.classList.contains("fq-has-gauges")).toBe(false);
         expect(banner.style.display).toBe("flex");
+    });
+});
+
+describe("announceActor — la barre dit quand elle change d'acteur", () => {
+    const announce = bar => HandBoard.prototype.announceActor.call(bar);
+
+    beforeEach(() => {
+        Hooks.callAll.mockClear();
+    });
+
+    it("la barre prend un acteur : le hook est appelé avec la barre", () => {
+        const bar = {currentActor: {id: "fox"}};
+
+        announce(bar);
+
+        expect(Hooks.callAll).toHaveBeenCalledWith(HandBoard.ACTOR_CHANGED_HOOK, bar);
+        expect(HandBoard.ACTOR_CHANGED_HOOK).toBe("fq-card-engine.handBarActorChanged");
+    });
+
+    it("même acteur d'un rendu à l'autre : une seule annonce", () => {
+        const bar = {currentActor: {id: "fox"}};
+
+        announce(bar);
+        announce(bar);
+        announce(bar);
+
+        expect(Hooks.callAll).toHaveBeenCalledTimes(1);
+    });
+
+    it("la barre change d'acteur, puis le perd : une annonce à chaque fois", () => {
+        const bar = {currentActor: {id: "fox"}};
+        announce(bar);
+
+        bar.currentActor = {id: "cat"};
+        announce(bar);
+        bar.currentActor = undefined;
+        announce(bar);
+
+        expect(Hooks.callAll).toHaveBeenCalledTimes(3);
+    });
+
+    it("chaque rendu des jauges passe par l'annonce", () => {
+        const bar = {html: undefined, currentActor: {id: "fox"}, renderDownBanner: vi.fn(), announceActor: vi.fn()};
+
+        HandBoard.prototype.renderGauges.call(bar);
+
+        expect(bar.announceActor).toHaveBeenCalledTimes(1);
+    });
+
+    it("barre retirée alors qu'elle tenait un acteur : elle l'annonce", () => {
+        const bar = {currentActor: {id: "fox"}, _hookIds: {}, _drawRevealBuffer: []};
+        announce(bar);
+        Hooks.callAll.mockClear();
+
+        HandBoard.prototype.remove.call(bar);
+
+        expect(bar._removed).toBe(true);
+        expect(Hooks.callAll).toHaveBeenCalledWith(HandBoard.ACTOR_CHANGED_HOOK, bar);
+    });
+
+    it("barre retirée sans avoir tenu d'acteur : rien à annoncer", () => {
+        const bar = {currentActor: undefined, _hookIds: {}, _drawRevealBuffer: []};
+        announce(bar);
+        Hooks.callAll.mockClear();
+
+        HandBoard.prototype.remove.call(bar);
+
+        expect(Hooks.callAll).not.toHaveBeenCalled();
     });
 });
 

@@ -63,6 +63,12 @@ function effectActor(effect) {
  * l'utilisateur.
  */
 export default class HandBoard {
+
+    /**
+     * Hook appelé quand une barre de main change d'acteur (`announceActor`), ou
+     * quand elle est retirée alors qu'elle en tenait un. Reçoit la barre.
+     */
+    static ACTOR_CHANGED_HOOK = "fq-card-engine.handBarActorChanged";
     /**
      * Construit les données de gabarit d'une barre pour `hand.hbs` : `id` et
      * `manualActions` (droits étendus sur les cartes — reprise inchangée de
@@ -526,6 +532,24 @@ export default class HandBoard {
         const shown = renderGauges(root?.querySelector(".fq-hand-gauges"), this.currentActor);
         root?.classList.toggle("fq-has-gauges", shown);
         this.renderDownBanner();
+        this.announceActor();
+    }
+
+    /**
+     * Annonce au reste du module que la barre vient de changer d'acteur — elle
+     * en a pris un, changé, ou perdu. Les cadres de personnage s'y abonnent pour
+     * savoir quels personnages l'utilisateur joue, sans que la barre les
+     * connaisse. Muette tant que l'acteur reste le même.
+     *
+     * @returns {void}
+     */
+    announceActor() {
+        const actorId = this.currentActor?.id ?? null;
+        if (actorId === this._announcedActorId) {
+            return;
+        }
+        this._announcedActorId = actorId;
+        Hooks.callAll(HandBoard.ACTOR_CHANGED_HOOK, this);
     }
 
     /**
@@ -1118,6 +1142,12 @@ export default class HandBoard {
         this._removed = true;
         if (this.html) {
             this.html.remove();
+        }
+        // La barre ne joue plus personne : ceux qui suivent les personnages
+        // joués (cadres de personnage) doivent l'apprendre.
+        if (this._announcedActorId) {
+            this._announcedActorId = null;
+            Hooks.callAll(HandBoard.ACTOR_CHANGED_HOOK, this);
         }
     }
 
