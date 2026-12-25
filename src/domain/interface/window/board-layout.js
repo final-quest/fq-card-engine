@@ -1,3 +1,5 @@
+import HandLayout from "./hand-layout.js";
+
 /**
  * Mise en page de la barre de mains : échelle, effet d'éventail, ancrage/position,
  * défilement horizontal et déplacement à la souris. Extrait de la façade
@@ -65,11 +67,16 @@ export default {
         container.style.setProperty("--fq-view-w", `${cap.toFixed(0)}px`);
 
         // Largeur naturelle de la pile : celle de sa barre la plus large, la
-        // pile étant bornée et ses barres pouvant la déborder.
+        // pile étant bornée et ses barres pouvant la déborder. La main
+        // principale, elle, est bornée à la fenêtre (cf. `hand-layout.css`) :
+        // c'est son panel, qui la déborde, qui donne sa largeur réelle. Les
+        // miniatures sont rangées ailleurs et ne comptent pas.
         const style = getComputedStyle(stack);
         const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
         const natural = Array.from(stack.children)
-            .reduce((w, el) => Math.max(w, el.offsetWidth), 0) + pad;
+            .filter(el => !el.classList.contains("fq-hand--mini"))
+            .reduce((w, el) => Math.max(w, el.offsetWidth,
+                el.querySelector(".fq-hand-panel")?.offsetWidth ?? 0), 0) + pad;
         container.classList.toggle("fq-crop-w", natural > cap + 1);
     },
     /**
@@ -77,6 +84,10 @@ export default {
      * rotation et un décalage vertical calculés selon sa position, ainsi qu'un
      * rang d'empilement strictement croissant de gauche à droite (chaque carte
      * recouvre sa voisine de gauche).
+     *
+     * Une main rangée en miniature (cf. `HandLayout`) reçoit un éventail bien
+     * plus plat, et un recouvrement resserré quand elle est fournie, pour ne
+     * jamais s'allonger au-delà de sa place.
      *
      * @returns {void}
      */
@@ -88,12 +99,20 @@ export default {
         document.querySelectorAll(".fq-card-zone, .fq-card-engine-card-container").forEach(function (zone) {
             const cards = Array.from(zone.querySelectorAll(".fq-card, .fq-card-engine-card"));
             const n = cards.length;
+            const mini = zone.closest(".fq-hand")?.classList.contains("fq-hand--mini") === true;
+            if (mini) {
+                zone.style.setProperty("--fq-mini-gap", `${HandLayout.miniGap(n)}px`);
+            } else {
+                zone.style.removeProperty("--fq-mini-gap");
+            }
             if (n === 0) return;
 
+            const tiltMax = mini ? HandLayout.MINI_FAN.tilt : TILT_MAX;
+            const liftMax = mini ? HandLayout.MINI_FAN.lift : LIFT_MAX;
             cards.forEach(function (card, i) {
                 const pct = n > 1 ? (i / (n - 1)) - 0.5 : 0;
-                const tilt = pct * TILT_MAX * 2;
-                const lift = -Math.abs(pct) * LIFT_MAX;
+                const tilt = pct * tiltMax * 2;
+                const lift = -Math.abs(pct) * liftMax;
                 card.style.setProperty("--fan-transform", `rotate(${tilt.toFixed(2)}deg) translateY(${lift.toFixed(1)}px)`);
                 card.style.transform = card.style.getPropertyValue("--fan-transform");
                 // Empilement passé par variable CSS et non par style inline :

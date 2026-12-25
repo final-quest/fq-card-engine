@@ -3,6 +3,7 @@ import HandBoard from "../../src/domain/interface/window/hand-board.js";
 import ActorContext from "../../src/domain/actor-context.js";
 import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
 import DrawReveal from "../../src/domain/interface/window/draw-reveal.js";
+import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 import CardAffordability from "../../src/domain/engine/shared/card-affordability.js";
 import CardCondition from "../../src/domain/engine/shared/card-condition.js";
 import Constants from "../../src/domain/constants.js";
@@ -1437,5 +1438,171 @@ describe("drawRevealSource — ce que la barre fournit à la révélation de ses
         it("aucun remélange : aucune bannière", () => {
             expect(HandBoard.takeShuffleBanner()).toBeNull();
         });
+    });
+});
+
+describe("renderPlate — la plaque de nom de la disposition « main principale »", () => {
+    let previousFormat;
+
+    /**
+     * Construit la racine d'une barre pourvue de sa plaque, comme `hand.hbs`.
+     *
+     * @returns {HTMLElement} La racine.
+     */
+    function makeRoot() {
+        const root = document.createElement("div");
+        root.innerHTML = "<div data-hand='plate'><img data-plate='avatar' src=''/>"
+            + "<span data-plate='name'></span><span data-plate='count'></span></div>";
+        return root;
+    }
+
+    /** Ce que la plaque montre : portrait, nom, nombre de cartes. */
+    function read(root) {
+        const avatar = root.querySelector("[data-plate='avatar']");
+        const count = root.querySelector("[data-plate='count']");
+        return {
+            img: avatar.style.display === "none" ? null : avatar.getAttribute("src"),
+            name: root.querySelector("[data-plate='name']").textContent,
+            count: count.style.display === "none" ? null : count.textContent,
+            empty: root.querySelector("[data-hand='plate']").classList.contains("fq-hand-plate--empty")
+        };
+    }
+
+    beforeEach(() => {
+        previousFormat = game.i18n.format;
+        game.i18n.format = vi.fn((key, data) => `${key}:${data.count}`);
+        game.i18n.lang = "fr";
+    });
+
+    afterEach(() => {
+        game.i18n.format = previousFormat;
+        delete game.i18n.lang;
+    });
+
+    it("portrait et nom de l'acteur de la barre, nombre de cartes de sa main", () => {
+        const root = makeRoot();
+        const bar = {
+            html: [root], playerBarCount: 0,
+            currentActor: {id: "cat", name: "Pakhur", img: "pakhur.png"},
+            currentCards: {name: "Main", cards: {size: 11}}
+        };
+
+        HandBoard.prototype.renderPlate.call(bar);
+
+        expect(read(root)).toEqual({
+            img: "pakhur.png", name: "Pakhur", count: "FQCARDENGINE.HandCardCountOther:11", empty: false
+        });
+    });
+
+    it("plusieurs barres pour un même personnage : son rang suit le nom", () => {
+        const root = makeRoot();
+
+        HandBoard.prototype.renderPlate.call({
+            html: [root], playerBarCount: 1, currentActor: {id: "cat", name: "Pakhur", img: "pakhur.png"}
+        });
+
+        expect(read(root).name).toBe("Pakhur 2");
+    });
+
+    it("barre sans acteur : « main libre », sans portrait ni compte", () => {
+        const root = makeRoot();
+
+        HandBoard.prototype.renderPlate.call({html: [root], playerBarCount: 0});
+
+        expect(read(root)).toEqual({img: null, name: "FQCARDENGINE.HandPlateEmpty", count: null, empty: true});
+    });
+
+    it("acteur dont la main n'existe pas encore : le nom, sans compte de cartes", () => {
+        const root = makeRoot();
+
+        HandBoard.prototype.renderPlate.call({
+            html: [root], playerBarCount: 0, currentActor: {id: "cat", name: "Pakhur", img: "pakhur.png"}
+        });
+
+        expect(read(root)).toEqual({img: "pakhur.png", name: "Pakhur", count: null, empty: false});
+    });
+
+    it("sans plaque dans le gabarit — barre pas encore rendue — ne fait rien", () => {
+        expect(() => HandBoard.prototype.renderPlate.call({html: [document.createElement("div")]})).not.toThrow();
+        expect(() => HandBoard.prototype.renderPlate.call({})).not.toThrow();
+    });
+
+    describe("cardCountLabel — le pluriel suit la langue du joueur", () => {
+        it("français : zéro et un s'accordent au singulier", () => {
+            game.i18n.lang = "fr";
+
+            expect(HandBoard.cardCountLabel(0)).toBe("FQCARDENGINE.HandCardCountOne:0");
+            expect(HandBoard.cardCountLabel(1)).toBe("FQCARDENGINE.HandCardCountOne:1");
+            expect(HandBoard.cardCountLabel(2)).toBe("FQCARDENGINE.HandCardCountOther:2");
+        });
+
+        it("anglais : seul un s'accorde au singulier", () => {
+            game.i18n.lang = "en";
+
+            expect(HandBoard.cardCountLabel(0)).toBe("FQCARDENGINE.HandCardCountOther:0");
+            expect(HandBoard.cardCountLabel(1)).toBe("FQCARDENGINE.HandCardCountOne:1");
+        });
+    });
+});
+
+describe("interceptMiniPointer — une miniature ne se joue pas, elle passe devant", () => {
+    /**
+     * Construit une barre, rangée en miniature ou non.
+     *
+     * @param {boolean} mini - True pour une miniature.
+     *
+     * @returns {object} La barre.
+     */
+    function makeBar(mini) {
+        const root = document.createElement("div");
+        root.className = mini ? "fq-hand fq-hand--mini" : "fq-hand fq-hand--main";
+        return {id: 3, html: [root], currentActor: {id: "owl"}, bringToFront: vi.fn()};
+    }
+
+    /** Un événement de pointeur espionné. */
+    function makeEvent(type) {
+        return {type, preventDefault: vi.fn(), stopPropagation: vi.fn()};
+    }
+
+    it("clic sur une miniature : pris avant les cartes, la barre passe devant", () => {
+        const bar = makeBar(true);
+        const event = makeEvent("click");
+
+        expect(HandBoard.prototype.interceptMiniPointer.call(bar, event)).toBe(true);
+
+        expect(event.stopPropagation).toHaveBeenCalledTimes(1);
+        expect(event.preventDefault).toHaveBeenCalledTimes(1);
+        expect(bar.bringToFront).toHaveBeenCalledTimes(1);
+    });
+
+    it("clic droit sur une miniature : pris lui aussi — aucune carte retournée — sans changer de main", () => {
+        const bar = makeBar(true);
+        const event = makeEvent("contextmenu");
+
+        expect(HandBoard.prototype.interceptMiniPointer.call(bar, event)).toBe(true);
+
+        expect(event.stopPropagation).toHaveBeenCalledTimes(1);
+        expect(bar.bringToFront).not.toHaveBeenCalled();
+    });
+
+    it("main principale, ou barre empilée : le clic suit son cours", () => {
+        const bar = makeBar(false);
+        const event = makeEvent("click");
+
+        expect(HandBoard.prototype.interceptMiniPointer.call(bar, event)).toBe(false);
+
+        expect(event.stopPropagation).not.toHaveBeenCalled();
+        expect(bar.bringToFront).not.toHaveBeenCalled();
+    });
+
+    it("bringToFront : la barre devient la main principale, son acteur celui des affichages hors jeu", () => {
+        const pick = vi.spyOn(HandLayout, "pick").mockImplementation(() => {});
+        const bar = makeBar(true);
+
+        HandBoard.prototype.bringToFront.call(bar);
+
+        expect(pick).toHaveBeenCalledWith(bar);
+        expect(ActorContext.focusedId).toBe("owl");
+        pick.mockRestore();
     });
 });

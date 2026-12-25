@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import CharacterFrames from "../../src/domain/interface/window/character-frames.js";
 import HandBoard from "../../src/domain/interface/window/hand-board.js";
+import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
 
 /**
@@ -209,6 +210,41 @@ describe("roster — qui le panneau affiche", () => {
 
         expect(CharacterFrames.roster().every(entry => entry.mine === false)).toBe(true);
         expect(CharacterFrames.roster()).toHaveLength(2);
+    });
+});
+
+describe("roster — disposition « main principale » : le grand cadre suit la main posée devant", () => {
+    /** Trois personnages joués, la main du deuxième posée devant. */
+    function givenThreePlayed() {
+        const fox = makeActor("fox"), cat = makeActor("cat"), owl = makeActor("owl");
+        givenActors([fox, cat, owl, makeActor("ally")]);
+        givenParty(["fox", "cat", "owl", "ally"]);
+        givenBars({currentActor: fox}, {currentActor: cat}, {currentActor: owl});
+        vi.spyOn(HandLayout, "focused").mockReturnValue(true);
+    }
+
+    it("seul le personnage de la main principale garde le grand cadre, en tête", () => {
+        givenThreePlayed();
+        vi.spyOn(HandLayout, "mainActorId").mockReturnValue("cat");
+
+        expect(CharacterFrames.roster().map(({actor, mine}) => [actor.id, mine]))
+            .toEqual([["cat", true], ["fox", false], ["owl", false], ["ally", false]]);
+    });
+
+    it("la main posée devant n'a pas d'acteur : tous les cadres en compact", () => {
+        givenThreePlayed();
+        vi.spyOn(HandLayout, "mainActorId").mockReturnValue(null);
+
+        expect(CharacterFrames.roster().map(({actor, mine}) => [actor.id, mine]))
+            .toEqual([["fox", false], ["cat", false], ["owl", false], ["ally", false]]);
+    });
+
+    it("barres empilées : chaque personnage joué garde son grand cadre", () => {
+        givenThreePlayed();
+        HandLayout.focused.mockReturnValue(false);
+
+        expect(CharacterFrames.roster().filter(entry => entry.mine).map(({actor}) => actor.id))
+            .toEqual(["fox", "cat", "owl"]);
     });
 });
 

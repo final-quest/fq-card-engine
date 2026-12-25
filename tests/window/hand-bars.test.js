@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import HandBars from "../../src/domain/interface/window/hand-bars.js";
 import HandBoard from "../../src/domain/interface/window/hand-board.js";
+import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 import ActorContext from "../../src/domain/actor-context.js";
 
 /**
@@ -687,5 +688,89 @@ describe("applyHandVisibility — les barres affichées suivent le tour", () => 
         HandBars.applyHandVisibility();
 
         expect(shown(container)).toEqual(["0", "1", "2"]);
+    });
+});
+
+describe("sortHandBars — disposition « main principale » : la dernière barre de la pile passe devant", () => {
+
+    /** Une barre de main minimale, avec son élément de DOM. */
+    function makeBar(id, actorId) {
+        const element = document.createElement("div");
+        element.className = "fq-hand";
+        element.dataset.bar = String(id);
+        return {id, currentActor: {id: actorId}, html: [element], refitCardDescriptions: vi.fn()};
+    }
+
+    /** Monte les barres et règle la disposition du joueur. */
+    function mount(bars, layout) {
+        const container = document.createElement("div");
+        container.id = "fq-card-engine-hands-container";
+        document.body.appendChild(container);
+        bars.forEach(bar => container.appendChild(bar.html[0]));
+        FqCardEngineModule.handBarList = bars;
+        FqCardEngineModule.handBarRank = HandBars.handBarRank;
+        FqCardEngineModule.handBarPriority = HandBars.handBarPriority;
+        FqCardEngineModule.visibleHandCount = HandBars.visibleHandCount;
+        FqCardEngineModule.applyHandVisibility = HandBars.applyHandVisibility;
+        game.settings.get = vi.fn((module, key) => key === HandLayout.SETTING ? layout : undefined);
+    }
+
+    /** Le rôle de chaque barre. */
+    function roles(bars) {
+        return bars.map(bar => bar.html[0].classList.contains("fq-hand--main") ? "main"
+            : bar.html[0].classList.contains("fq-hand--mini") ? "mini" : "—");
+    }
+
+    beforeEach(() => {
+        document.body.innerHTML = "";
+        document.body.className = "";
+        game.combat = null;
+        HandLayout.reset();
+    });
+
+    afterEach(() => {
+        game.combat = null;
+    });
+
+    it("en combat : la main du personnage dont c'est le tour est devant, les autres en miniature", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")];
+        mount(bars, HandLayout.FOCUS);
+        game.combat = {started: true, turn: 0, turns: ["a", "b", "c"].map(id => ({actor: {id}})), combatant: {actor: {id: "a"}}};
+
+        HandBars.sortHandBars();
+
+        expect(roles(bars)).toEqual(["main", "mini", "mini"]);
+        expect(bars[0].html[0].classList.contains("fq-hand--turn")).toBe(true);
+    });
+
+    it("au tour suivant, la main suivante prend la place", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")];
+        mount(bars, HandLayout.FOCUS);
+        game.combat = {started: true, turn: 0, turns: ["a", "b", "c"].map(id => ({actor: {id}})), combatant: {actor: {id: "a"}}};
+        HandBars.sortHandBars();
+
+        game.combat.turn = 1;
+        game.combat.combatant = {actor: {id: "b"}};
+        HandBars.sortHandBars();
+
+        expect(roles(bars)).toEqual(["mini", "main", "mini"]);
+    });
+
+    it("une seule barre : le tri n'a rien à ranger, mais elle passe tout de même devant", () => {
+        const bars = [makeBar(0, "a")];
+        mount(bars, HandLayout.FOCUS);
+
+        HandBars.sortHandBars();
+
+        expect(roles(bars)).toEqual(["main"]);
+    });
+
+    it("barres empilées : le tri ne désigne personne", () => {
+        const bars = [makeBar(0, "a"), makeBar(1, "b")];
+        mount(bars, HandLayout.STACK);
+
+        HandBars.sortHandBars();
+
+        expect(roles(bars)).toEqual(["—", "—"]);
     });
 });

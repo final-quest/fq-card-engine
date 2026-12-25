@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import CharacterFrames from "../../src/domain/interface/window/character-frames.js";
 import HandBoard from "../../src/domain/interface/window/hand-board.js";
+import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 import "../../src/hook/character-frames.hook.js";
 
 /**
@@ -78,7 +79,7 @@ describe("character-frames.hook — le panneau suit le jeu", () => {
     });
 
     it.each([
-        HandBoard.ACTOR_CHANGED_HOOK, "fq-card-engine.deckRebuilt",
+        HandBoard.ACTOR_CHANGED_HOOK, HandLayout.MAIN_CHANGED_HOOK, "fq-card-engine.deckRebuilt",
         "combatStart", "updateCombat", "deleteCombat", "deleteActor"
     ])("%s : nouveau rendu", hook => {
         expect(HANDLERS.has(hook)).toBe(true);

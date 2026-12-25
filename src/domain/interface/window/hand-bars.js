@@ -1,6 +1,50 @@
 import HandBoard from "./hand-board.js";
+import HandLayout from "./hand-layout.js";
 import ActorContext from "../../actor-context.js";
 import {actorOf} from "../../trading/card-stacks.js";
+
+/**
+ * Range les barres affichées dans l'ordre que le combat leur donne (cf.
+ * `handBarRank`), en animant celles qui changent de place (technique FLIP).
+ * Ne touche à rien quand l'ordre affiché est déjà le bon.
+ *
+ * @param {HTMLElement} container - Le conteneur des barres de main.
+ *
+ * @returns {void}
+ */
+function reorderHandBars(container) {
+    const bars = FqCardEngineModule.handBarList
+        .filter(bar => bar?.html?.[0]?.parentElement === container
+            && !bar.html[0].classList.contains("fq-hand--off"));
+    if (bars.length < 2) return;
+
+    const ranked = [...bars].sort(function (a, b) {
+        const ka = FqCardEngineModule.handBarRank(a);
+        const kb = FqCardEngineModule.handBarRank(b);
+        return (ka.tier - kb.tier) || (ka.order - kb.order) || (a.id - b.id);
+    });
+    const target = ranked.map(bar => bar.html[0]);
+    const shown = Array.from(container.children).filter(el => target.includes(el));
+    if (shown.length === target.length && shown.every((el, i) => el === target[i])) return;
+
+    const before = target.map(el => [el, el.getBoundingClientRect().top]);
+    target.forEach(el => container.appendChild(el));
+
+    for (const [el, top] of before) {
+        const delta = top - el.getBoundingClientRect().top;
+        if (!delta) continue;
+        el.classList.remove("fq-hand--shifting");
+        el.style.transform = `translateY(${delta}px)`;
+        // Reflow forcé : sans lui le navigateur fondrait les deux écritures de
+        // `transform` en une seule et la barre sauterait à sa place.
+        void el.offsetHeight;
+        el.classList.add("fq-hand--shifting");
+        el.style.transform = "";
+        el.addEventListener("transitionend", function () {
+            el.classList.remove("fq-hand--shifting");
+        }, {once: true});
+    }
+}
 
 /**
  * Gestion des barres de main : ajustement du nombre de barres, synchronisation
@@ -384,6 +428,9 @@ export default {
      *
      * Décide d'abord QUI s'affiche (cf. {@link applyHandVisibility}) : les deux
      * questions n'en font qu'une, puisque c'est le tour de combat qui tranche.
+     * Désigne enfin la main principale et les miniatures (cf. `HandLayout.apply`),
+     * qui se lisent sur l'ordre obtenu : la dernière barre de la pile passe
+     * devant.
      *
      * @returns {void}
      */
@@ -392,38 +439,8 @@ export default {
         if (!container) return;
 
         FqCardEngineModule.applyHandVisibility();
-
-        const bars = FqCardEngineModule.handBarList
-            .filter(bar => bar?.html?.[0]?.parentElement === container
-                && !bar.html[0].classList.contains("fq-hand--off"));
-        if (bars.length < 2) return;
-
-        const ranked = [...bars].sort(function (a, b) {
-            const ka = FqCardEngineModule.handBarRank(a);
-            const kb = FqCardEngineModule.handBarRank(b);
-            return (ka.tier - kb.tier) || (ka.order - kb.order) || (a.id - b.id);
-        });
-        const target = ranked.map(bar => bar.html[0]);
-        const shown = Array.from(container.children).filter(el => target.includes(el));
-        if (shown.length === target.length && shown.every((el, i) => el === target[i])) return;
-
-        const before = target.map(el => [el, el.getBoundingClientRect().top]);
-        target.forEach(el => container.appendChild(el));
-
-        for (const [el, top] of before) {
-            const delta = top - el.getBoundingClientRect().top;
-            if (!delta) continue;
-            el.classList.remove("fq-hand--shifting");
-            el.style.transform = `translateY(${delta}px)`;
-            // Reflow forcé : sans lui le navigateur fondrait les deux écritures de
-            // `transform` en une seule et la barre sauterait à sa place.
-            void el.offsetHeight;
-            el.classList.add("fq-hand--shifting");
-            el.style.transform = "";
-            el.addEventListener("transitionend", function () {
-                el.classList.remove("fq-hand--shifting");
-            }, {once: true});
-        }
+        reorderHandBars(container);
+        HandLayout.apply();
     },
     /**
      * Redessine les cartes de toutes les barres de main.

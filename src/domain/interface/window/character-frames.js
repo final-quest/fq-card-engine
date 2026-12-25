@@ -2,6 +2,7 @@ import ActorContext from "../../actor-context.js";
 import {actorOf, actorsWithHand} from "../../trading/card-stacks.js";
 import HandBoard from "./hand-board.js";
 import {DEATH_SAVE_COUNT, downState} from "./down-banner.js";
+import HandLayout from "./hand-layout.js";
 
 const TEMPLATE = "modules/fq-card-engine/src/templates/board/character-frames.hbs";
 const ROOT_ID = "fq-character-frames";
@@ -112,13 +113,23 @@ export default class CharacterFrames {
      * joue, en grand, puis ses alliés — les autres héros de la partie — en
      * compact.
      *
+     * Dans la disposition « main principale » (cf. `HandLayout`), une seule main
+     * est posée devant : seul son personnage garde le grand cadre, en tête, et
+     * les autres personnages joués passent en compact comme leurs mains passent
+     * en miniature.
+     *
      * @returns {{actor: object, mine: boolean}[]} Les cadres à rendre, dans l'ordre.
      */
     static roster() {
         const played = CharacterFrames.playedActors();
         const allies = CharacterFrames.partyActors().filter(actor => !played.some(mine => mine.id === actor.id));
+        const focused = HandLayout.focused();
+        const frontId = focused ? HandLayout.mainActorId() : null;
+        const front = played.filter(actor => !focused || actor.id === frontId);
+        const aside = played.filter(actor => !front.includes(actor));
         return [
-            ...played.map(actor => ({actor, mine: true})),
+            ...front.map(actor => ({actor, mine: true})),
+            ...aside.map(actor => ({actor, mine: false})),
             ...allies.map(actor => ({actor, mine: false}))
         ];
     }

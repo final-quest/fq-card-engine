@@ -108,8 +108,11 @@
     width: 100px;
 }
 
-/* ── Override player ui to not overflow #fq-card-engine-container ── */
-#players {
+/* ── Override player ui to not overflow #fq-card-engine-container ──
+   Seulement quand les barres sont empilées au-dessus d'elle : la disposition
+   « main principale » (cf. `hand-layout.css`) ne pose rien sur la liste des
+   joueurs, qui garde alors sa taille d'origine. */
+body:not(.fq-hand-focus) #players {
     height: 75px;
     overflow-y: scroll;
     overflow-x: clip;

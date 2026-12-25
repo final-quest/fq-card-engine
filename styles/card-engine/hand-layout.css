@@ -1,0 +1,363 @@
+/* ============================================================
+   FQ CARD ENGINE — Disposition « main principale »
+   Une main posée devant, en grand, à droite de la liste des joueurs et
+   au-dessus des macros ; les autres rangées en miniature au-dessus de cette
+   liste, qui garde ainsi sa taille d'origine.
+
+   Rien ici ne vaut quand les barres sont empilées : tout est sous
+   `.fq-layout-focus`, classe que `HandLayout.apply` pose sur le conteneur
+   d'après le réglage du joueur. C'est aussi lui qui marque les barres
+   (`fq-hand--main`, `fq-hand--mini`, `fq-hand--turn`), range les miniatures
+   (`--fq-mini-rank`) et mesure la liste des joueurs (`--fq-anchor-*`).
+   ============================================================ */
+
+/* Le bouton « ⋯ » et la plaque de nom n'existent que dans cette disposition. */
+.fq-side-btn.fq-card-engine-toggle-tools,
+.fq-hand-plate {
+    display: none;
+}
+
+/* ── Conteneur ──
+   À droite de la liste des joueurs. Les plaques débordent du bas des cartes :
+   le conteneur descend d'autant, pour que le bas des cartes reste là où
+   l'était le bas des barres. Le mode déplaçable garde la place que le joueur
+   lui a donnée. */
+#fq-card-engine-container.fq-layout-focus {
+    /* Largeur qu'une miniature ne dépasse jamais : ses cartes (bornées par
+       `HandLayout.MINI_STRIP`), le retrait de sa zone de cartes et les marges
+       de son panel. */
+    --fq-mini-w: calc(var(--fq-mini-strip, 214px) + 28px * var(--fq-mini-scale, 0.38) + 22px);
+}
+
+/* À droite de la liste des joueurs ET des miniatures, dont la plus large peut
+   dépasser la liste : la main principale ne passe jamais sous elles. */
+#fq-card-engine-container.fq-layout-focus:not(.fq-card-engine-draggable) {
+    left: calc(max(var(--fq-anchor-right, 258px), var(--fq-anchor-left, 16px) + var(--fq-mini-w)) + 16px);
+    bottom: 80px;
+    width: auto;
+}
+
+#fq-card-engine-container.fq-layout-focus #fq-card-engine-hands-container {
+    gap: 0;
+    padding-left: 0;
+    padding-bottom: 0;
+}
+
+/* Mode déplaçable — seul mode où le conteneur rogne ce qui en sort : le
+   portrait de la plaque, qui déborde d'elle vers le bas, y garde sa place. */
+#fq-card-engine-container.fq-layout-focus.fq-card-engine-draggable #fq-card-engine-hands-container {
+    padding-bottom: 8px;
+}
+
+/* ── Ce que la disposition retire ──
+   Le pied de barre (nom et jauges) : la plaque dit à qui est la main, et les
+   réserves se lisent sur les cadres de personnage et sous les jetons. Les
+   outils de la barre de mains, repliés derrière le bouton « ⋯ ». */
+#fq-card-engine-container.fq-layout-focus .fq-hand-header,
+#fq-card-engine-container.fq-layout-focus .fq-toolbar,
+#fq-card-engine-container.fq-layout-focus .fq-toolbar .fq-toolbar-sep,
+#fq-card-engine-container.fq-layout-focus #fq-char-gauges-toggle {
+    display: none;
+}
+
+#fq-card-engine-container.fq-layout-focus.fq-tools-open .fq-toolbar {
+    display: flex;
+    margin: 8px 0 0 16px;
+}
+
+/* ── La barre ──
+   Aucun fond : les cartes sont posées sur la scène. Le panel cesse d'être le
+   repère de ce qu'il contient — plaques et bandeau « À terre » se placent sur
+   la barre, bornée à la fenêtre visible, et restent donc à portée quand la
+   main est tronquée en largeur. */
+#fq-card-engine-container.fq-layout-focus .fq-hand {
+    --fq-plate: var(--fq-actor-color, #cfc8b6);
+    --fq-plate-bg: #14121e;
+    --fq-plate-ink: #fff4d6;
+    --fq-plate-turn: #f2c94c;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-panel {
+    position: static;
+    box-sizing: content-box;
+    border-radius: 0;
+}
+
+/* Une barre qui change de rôle — une miniature qui passe devant, la main
+   principale qui se range — apparaît en fondu à sa nouvelle place. Deux
+   animations de noms distincts : passer d'une classe à l'autre sous un même
+   nom ne la rejouerait pas. */
+@keyframes fq-hand-to-main {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes fq-hand-to-mini {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* ── Main principale ── */
+#fq-card-engine-container.fq-layout-focus .fq-hand--main {
+    animation: fq-hand-to-main 180ms ease-out;
+    /* Les plaques sont à cheval sur le bord bas du panel : la barre leur fait
+       cette place, qui les garde dans sa boîte (et dans son masque). */
+    padding-bottom: 15px;
+    max-width: var(--fq-view-w);
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--main .fq-hand-panel {
+    min-width: 300px;
+    padding: 8px 22px 30px;
+}
+
+/* ── Plaque de nom ── portrait, nom, nombre de cartes, point doré au tour. */
+#fq-card-engine-container.fq-layout-focus .fq-hand-plate {
+    position: absolute;
+    left: 16px;
+    bottom: 0;
+    z-index: 650;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 30px;
+    padding: 0 12px 0 0;
+    background: var(--fq-plate-bg);
+    border: 2px solid var(--fq-plate);
+    border-radius: 17px;
+    box-shadow: 0 3px 10px rgba(var(--fq-black-rgb), 0.6);
+    color: var(--fq-plate-ink);
+    font: 700 13px/1 'Palatino Linotype', Georgia, serif;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    pointer-events: all;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-plate--empty {
+    padding-left: 12px;
+    color: rgba(255, 244, 214, 0.6);
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-plate-avatar {
+    width: 42px;
+    height: 42px;
+    margin: -8px 0 -8px -8px;
+    border: 2px solid var(--fq-plate);
+    border-radius: 50%;
+    background: var(--fq-plate-bg);
+    object-fit: cover;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-plate-count {
+    padding: 4px 8px;
+    border-radius: 9px;
+    background: rgba(255, 244, 214, 0.13);
+    font: 600 11.5px/1 Signika, system-ui, sans-serif;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-plate-turn {
+    display: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--fq-plate-turn);
+    box-shadow: 0 0 9px var(--fq-plate-turn);
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--turn .fq-hand-plate-turn {
+    display: block;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--turn .fq-hand-plate,
+#fq-card-engine-container.fq-layout-focus .fq-hand--turn .fq-hand-plate-avatar {
+    border-color: var(--fq-plate-turn);
+}
+
+/* ── Plaque de boutons ── la barre latérale de la main principale, couchée :
+   ouvrir le grimoire, choisir le personnage, les actions manuelles, et « ⋯ ». */
+#fq-card-engine-container.fq-layout-focus .fq-hand-sidebar {
+    position: absolute;
+    right: 16px;
+    bottom: 0;
+    z-index: 650;
+    flex-direction: row;
+    gap: 2px;
+    width: auto;
+    height: 30px;
+    padding: 0 8px;
+    overflow: visible;
+    background: var(--fq-plate-bg) !important;
+    border: 2px solid var(--fq-plate);
+    border-radius: 17px;
+    box-shadow: 0 3px 10px rgba(var(--fq-black-rgb), 0.6);
+    pointer-events: all;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-side-btn.fq-card-engine-toggle-tools {
+    display: flex;
+}
+
+#fq-card-engine-container.fq-layout-focus.fq-tools-open .fq-card-engine-toggle-tools {
+    opacity: 1;
+    border-color: var(--fq-gold-dark);
+}
+
+/* ── Miniatures ──
+   Sorties de la pile, elles s'empilent du bas vers le haut au-dessus de la
+   liste des joueurs : la plus proche de son tour au plus près d'elle. Une
+   variable CSS se résout sur l'élément qui la déclare : une miniature qui
+   change d'échelle doit donc redéclarer celles qui en dépendent. */
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini {
+    --fq-scale: var(--fq-mini-scale, 0.38);
+    --fq-overflow: 4px;
+    --fq-panel-h: calc(var(--fq-card-h) * var(--fq-scale) + var(--fq-overflow));
+    --fq-stat-scale: 0.62;
+    /* Une miniature et l'air qui la sépare de la suivante. */
+    --fq-mini-step: calc(var(--fq-panel-h) + 42px);
+
+    position: fixed;
+    left: var(--fq-anchor-left, 16px);
+    bottom: calc(var(--fq-anchor-top, 180px) + 9px + var(--fq-mini-rank, 0) * var(--fq-mini-step));
+    z-index: 2;
+    padding-bottom: 11px;
+    cursor: pointer;
+    animation: fq-hand-to-mini 180ms ease-out;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-panel {
+    padding: 5px 11px 17px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-sidebar {
+    display: none;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-plate {
+    left: 9px;
+    gap: 6px;
+    height: 22px;
+    padding-right: 5px;
+    border-width: 1.5px;
+    font-size: 10px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-plate--empty {
+    padding-left: 9px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-plate-avatar {
+    width: 30px;
+    height: 30px;
+    margin: -6px 0 -6px -7px;
+    border-width: 1.5px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-plate-count {
+    padding: 3px 6px;
+    font-size: 9.5px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-plate-turn {
+    width: 7px;
+    height: 7px;
+    margin-right: 3px;
+}
+
+/* Recouvrement des cartes d'une miniature : resserré par `applyFan` quand la
+   main est fournie, pour qu'elle ne s'allonge pas. */
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-card {
+    margin-left: var(--fq-mini-gap, calc(-1 * var(--fq-card-w) * var(--fq-scale) * 0.24));
+    cursor: pointer;
+}
+
+/* Loupe : la carte pointée d'une miniature s'affiche à la taille d'une carte de
+   la main principale, AU-DESSUS de la miniature — dont toutes les cartes
+   restent ainsi visibles — et pousse vers la droite, jamais hors de l'écran
+   dont la miniature longe le bord gauche.
+
+   Le visuel d'une carte de miniature ne prend aucun événement de pointeur :
+   agrandie, elle recouvrirait sinon ses voisines et retiendrait le survol, et
+   la souris ne pourrait plus passer d'une carte à l'autre. Seule la petite
+   carte elle-même répond. */
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-card-inner {
+    pointer-events: none;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-card:hover .fq-card-inner {
+    transform: rotate(0deg) translateY(calc(-1 * var(--fq-card-h) * var(--fq-scale) - 8px)) scale(calc(1 / var(--fq-scale))) !important;
+    transform-origin: bottom left;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-card-zone .fq-card:hover + .fq-card .fq-card-inner {
+    transform: translateX(3px);
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-card-zone .fq-card:has(+ .fq-card:hover) .fq-card-inner {
+    transform: translateX(-3px);
+}
+
+/* Le nom de la carte se lit sur la carte agrandie : sa bulle ferait doublon,
+   et grossirait avec elle. */
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-card-tooltip {
+    display: none;
+}
+
+/* ── Bandeau « À terre » ── sur le bas des cartes, d'un bord à l'autre de la
+   barre ; une miniature n'en garde que le titre. */
+#fq-card-engine-container.fq-layout-focus .fq-hand-down {
+    left: 0;
+    bottom: calc(45px + 10px * var(--fq-scale));
+    min-width: 100%;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-down {
+    bottom: 31px;
+    padding: 1px 6px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-down-saves {
+    display: none;
+}
+
+/* ── Troncature en largeur ──
+   Le masque quitte la pile — il effacerait les miniatures, rangées hors de sa
+   boîte — pour la seule main principale. La plaque de boutons se décale hors
+   du fondu, qui la rendrait illisible. */
+#fq-card-engine-container.fq-layout-focus.fq-crop-w #fq-card-engine-hands-container {
+    padding-top: var(--fq-overflow);
+    margin-top: 0;
+    mask-image: none;
+}
+
+#fq-card-engine-container.fq-layout-focus.fq-crop-w .fq-hand--main {
+    padding-top: var(--fq-crop-lift);
+    margin-top: calc(-1 * var(--fq-crop-lift));
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--fq-fade)), transparent 100%);
+    mask-repeat: no-repeat;
+}
+
+#fq-card-engine-container.fq-layout-focus.fq-crop-w .fq-hand--main .fq-hand-sidebar {
+    right: calc(var(--fq-fade) + 6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #fq-card-engine-container.fq-layout-focus .fq-hand--main,
+    #fq-card-engine-container.fq-layout-focus .fq-hand--mini {
+        animation: none;
+    }
+}

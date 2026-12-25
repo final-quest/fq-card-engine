@@ -10,6 +10,7 @@ import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
 import DrawReveal from "./draw-reveal.js";
+import HandLayout from "./hand-layout.js";
 import {renderGauges} from "./char-gauges.js";
 import {renderDownBanner} from "./down-banner.js";
 import {fqClassColor} from "../../classes.js";
@@ -139,6 +140,16 @@ export default class HandBoard {
             content.find(".fq-card-engine-draw").click(function () {
                 t.drawCard();
             });
+            content.find(".fq-card-engine-toggle-tools").click(function () {
+                HandLayout.toggleTools();
+            });
+            // Une miniature ne se joue pas : un clic n'importe où sur elle la
+            // fait passer devant. Écoute en phase de CAPTURE, sur la racine de
+            // la barre : le clic est ainsi pris avant les gestionnaires des
+            // cartes, que chaque rendu repose.
+            for (const type of ["click", "contextmenu"]) {
+                content[0].addEventListener(type, e => t.interceptMiniPointer(e), true);
+            }
             $("#fq-card-engine-hands-container").prepend(content);
             FqCardEngineModule.setupHorizontalScroll(content[0]);
             // `html` est affecté AVANT le premier peuplement : `update()` refuse
@@ -910,6 +921,94 @@ export default class HandBoard {
             handTitle += " " + game.i18n.localize("FQCARDENGINE.Bar") + " " + (this.playerBarCount + 1);
         }
         $("#fq-card-engine-hand-name-" + t.id).html(handTitle);
+        this.renderPlate();
+    }
+
+    /**
+     * Le nombre de cartes de la main, tel que la plaque l'écrit : « 1 carte »,
+     * « 8 cartes ». Le pluriel suit la règle de la langue du joueur — en
+     * français, zéro s'accorde au singulier.
+     *
+     * @param {number} count - Le nombre de cartes.
+     *
+     * @returns {string} Le libellé localisé.
+     */
+    static cardCountLabel(count) {
+        const one = new Intl.PluralRules(game.i18n.lang || "en").select(count) === "one";
+        return game.i18n.format(
+            one ? "FQCARDENGINE.HandCardCountOne" : "FQCARDENGINE.HandCardCountOther",
+            {count}
+        );
+    }
+
+    /**
+     * Peint la plaque de nom de la disposition « main principale » : portrait
+     * et nom de l'ACTEUR de la barre, nombre de cartes de sa main. Une barre
+     * sans acteur s'annonce « Main libre » ; le nombre de cartes disparaît tant
+     * que la barre n'a pas de main à compter.
+     *
+     * @returns {void}
+     */
+    renderPlate() {
+        const plate = this.html?.[0]?.querySelector("[data-hand='plate']");
+        if (!plate) {
+            return;
+        }
+        const actor = this.currentActor;
+        const avatar = plate.querySelector("[data-plate='avatar']");
+        if (avatar) {
+            avatar.src = actor?.img ?? "";
+            avatar.style.display = actor?.img ? "" : "none";
+        }
+        let name = actor?.name ?? this.currentCards?.name ?? game.i18n.localize("FQCARDENGINE.HandPlateEmpty");
+        if (actor && this.playerBarCount) {
+            name += " " + (this.playerBarCount + 1);
+        }
+        const label = plate.querySelector("[data-plate='name']");
+        if (label) {
+            label.textContent = name;
+        }
+        const count = plate.querySelector("[data-plate='count']");
+        if (count) {
+            const cards = this.currentCards?.cards;
+            const total = cards?.size ?? cards?.contents?.length;
+            count.textContent = typeof total === "number" ? HandBoard.cardCountLabel(total) : "";
+            count.style.display = typeof total === "number" ? "" : "none";
+        }
+        plate.classList.toggle("fq-hand-plate--empty", !actor);
+    }
+
+    /**
+     * Fait passer la barre devant : elle devient la main principale, et son
+     * acteur celui que lisent les affichages hors jeu.
+     *
+     * @returns {void}
+     */
+    bringToFront() {
+        ActorContext.focus(this.currentActor?.id ?? null);
+        HandLayout.pick(this);
+    }
+
+    /**
+     * Prend le clic reçu par une barre rangée en miniature : il ne joue ni ne
+     * retourne aucune carte, il fait passer la barre devant. Sans effet sur la
+     * main principale et sur les barres empilées, dont les clics suivent leur
+     * cours.
+     *
+     * @param {Event} event - Le clic (gauche ou droit) reçu par la barre.
+     *
+     * @returns {boolean} True si le clic a été pris.
+     */
+    interceptMiniPointer(event) {
+        if (!HandLayout.isMini(this)) {
+            return false;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.type === "click") {
+            this.bringToFront();
+        }
+        return true;
     }
 
     /**

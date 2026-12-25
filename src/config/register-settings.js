@@ -3,6 +3,7 @@ import {DISCARD_FOR_ACTION_SETTING} from "../domain/engine/discard-for-action.js
 import {LINE_OF_SIGHT_SETTING} from "../domain/engine/shared/line-of-sight.js";
 import CharacterFrames from "../domain/interface/window/character-frames.js";
 import TokenResources from "../domain/interface/token-resources.js";
+import HandLayout from "../domain/interface/window/hand-layout.js";
 
 /**
  * Multiplicateurs de vitesse proposés pour la fenêtre de résultat. Une liste de
@@ -229,6 +230,24 @@ export function registerSettings() {
         config: true,
         type: Boolean,
         default: true,
+    });
+    // Par joueur : une main posée devant et les autres en miniature au-dessus
+    // de la liste des joueurs, ou une barre par main, empilées. Le changement
+    // prend effet aussitôt, sans rechargement.
+    game.settings.register(FqCardEngineModule.moduleName, HandLayout.SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.HandLayoutSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.HandLayoutSettingHint"),
+        scope: "client",
+        config: true,
+        type: String,
+        choices: {
+            [HandLayout.FOCUS]: game.i18n.localize("FQCARDENGINE.HandLayoutFocus"),
+            [HandLayout.STACK]: game.i18n.localize("FQCARDENGINE.HandLayoutStack")
+        },
+        default: HandLayout.FOCUS,
+        onChange: () => {
+            HandLayout.onSettingChanged();
+        },
     });
     // Par joueur : chacun choisit ce que son écran lui montre. Le panneau se
     // pose ou se retire dès le changement, sans rechargement.
