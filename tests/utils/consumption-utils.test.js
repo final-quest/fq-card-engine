@@ -73,6 +73,87 @@ describe("ResourceHandler", () => {
         expect(result).toEqual(true);
     });
 
+    test("checkResources silencieux : même verdict, sans rien publier", () => {
+        const result = ResourceHandler.checkResources({mana: -7}, actor, {silent: true});
+        expect(ChatMessage.create).not.toHaveBeenCalled();
+        expect(result).toEqual(false);
+    });
+
+    describe("missingResource — nommer la réserve qui manque, sans rien publier", () => {
+        test.each([
+            ["hp", {hp: -3}],
+            ["action", {action: -3}],
+            ["mana", {mana: -3}],
+            ["zeal", {zeal: -3}]
+        ])("%s insuffisant", (field, costs) => {
+            expect(ResourceHandler.missingResource(costs, actor)).toBe(field);
+            expect(ChatMessage.create).not.toHaveBeenCalled();
+        });
+
+        test("tout est payable : rien ne manque", () => {
+            expect(ResourceHandler.missingResource(resources, actor)).toBeNull();
+        });
+
+        test("tout juste de quoi payer : rien ne manque", () => {
+            expect(ResourceHandler.missingResource({action: -2, mana: -2, zeal: -2, hp: -2}, actor)).toBeNull();
+        });
+
+        test("plusieurs réserves insuffisantes : la première de l'ordre de contrôle, celle que le refus du jeu signale", () => {
+            expect(ResourceHandler.missingResource({zeal: -9, mana: -9, action: -9}, actor)).toBe("action");
+            expect(ResourceHandler.missingResource({zeal: -9, hp: -9}, actor)).toBe("hp");
+        });
+
+        test("un gain n'est jamais un manque", () => {
+            expect(ResourceHandler.missingResource({action: 5, mana: 0}, {system: {fq: {action: {value: 0}, mana: {value: 0}}}}))
+                .toBeNull();
+        });
+
+        test("le coût en défausse n'est pas une réserve", () => {
+            expect(ResourceHandler.missingResource({drop: -99}, actor)).toBeNull();
+        });
+
+        test.each([
+            ["sans acteur", {mana: -3}, null],
+            ["sans coût", null, actor],
+            ["sans coût ni acteur", undefined, undefined]
+        ])("%s : rien ne manque", (_label, costs, payer) => {
+            expect(ResourceHandler.missingResource(costs, payer)).toBeNull();
+        });
+
+        test("le verdict est celui de checkResources", () => {
+            for (const costs of [{hp: -3}, {action: -3}, {mana: -1}, {zeal: -2}, {}, {mana: -3, action: -1}]) {
+                expect(ResourceHandler.missingResource(costs, actor) === null)
+                    .toBe(ResourceHandler.checkResources(costs, actor, {silent: true}));
+            }
+        });
+    });
+
+    describe("touchesReserve — une mise à jour d'acteur change-t-elle ce qu'il peut payer ?", () => {
+        test.each([
+            ["points de vie", {system: {attributes: {hp: {value: 4}}}}],
+            ["points d'action", {system: {fq: {action: {value: 1}}}}],
+            ["mana", {system: {fq: {mana: {value: 0}}}}],
+            ["zèle", {system: {fq: {zeal: {value: 3}}}}],
+            ["une réserve ramenée à zéro", {system: {fq: {action: {value: 0}}}}],
+            ["une clé à plat", {"system.fq.mana.value": 2}]
+        ])("%s : oui", (_label, change) => {
+            expect(ResourceHandler.touchesReserve(change)).toBe(true);
+        });
+
+        test.each([
+            ["un plafond", {system: {fq: {mana: {max: 12}}}}],
+            ["des points de vie temporaires", {system: {attributes: {hp: {temp: 5}}}}],
+            ["un autre champ", {system: {fq: {bonus: {range: 1}}}}],
+            ["le nom", {name: "Héros"}],
+            ["des drapeaux", {flags: {"fq-card-engine": {x: 1}}}],
+            ["rien", {}],
+            ["aucune donnée", undefined],
+            ["null", null]
+        ])("%s : non", (_label, change) => {
+            expect(ResourceHandler.touchesReserve(change)).toBe(false);
+        });
+    });
+
     test("checkConsumeResources", () => {
         ResourceHandler.consumeResources(resources, actor);
         // Trois réserves, les PV exclus : ils s'appliquent à part, une fois les

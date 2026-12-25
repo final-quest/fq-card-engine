@@ -4,6 +4,8 @@ import DisplayCard from "../card-svg/display-card.js";
 import CardCondition, {REACTIVE_READY_HOOKS} from "../../engine/shared/card-condition.js";
 import PreparedCard from "../../engine/prepared-card.js";
 import DiscardForAction from "../../engine/discard-for-action.js";
+import CardAffordability from "../../engine/shared/card-affordability.js";
+import ResourceHandler from "../../engine/shared/resource-handler.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
@@ -24,6 +26,16 @@ const ARMING_BURST_DURATION_MS = 1200;
 // (styles/card-engine/draw-reveal.css).
 const REVEAL_FLIP_CLASS = "fq-draw-reveal-flipper";
 const REVEAL_BACK_CLASS = "fq-draw-reveal-back";
+
+// Ce que dit l'infobulle d'une carte grisée : pourquoi elle est hors jeu.
+const PLAYED_THIS_ROUND_KEY = "FQCARDENGINE.CardUnplayablePlayedThisRound";
+const MISSING_COST_KEYS = Object.freeze({
+    hp: "FQCARDENGINE.CardUnplayableHp",
+    action: "FQCARDENGINE.CardUnplayableAction",
+    mana: "FQCARDENGINE.CardUnplayableMana",
+    zeal: "FQCARDENGINE.CardUnplayableZeal",
+    drop: "FQCARDENGINE.CardUnplayableDrop"
+});
 
 /**
  * Les hooks par lesquels un effet actif change ce qu'un acteur vaut : sa pose,
@@ -196,13 +208,9 @@ export default class HandBoard {
             }
         });
 
-        // Les jauges de la barre suivent SON acteur : seule une mise à jour de
-        // cet acteur-là les repeint.
-        this._hookIds.updateActor = Hooks.on("updateActor", function (actor) {
-            if (actor?.id === t.currentActor?.id) {
-                t.renderGauges();
-            }
-        });
+        // Les jauges et les cartes de la barre suivent SON acteur (voir
+        // `onActorUpdated`).
+        this._hookIds.updateActor = Hooks.on("updateActor", (actor, change) => t.onActorUpdated(actor, change));
 
         // BAR-03/D2-14 : signal de fin de (re)construction des jeux d'un ACTEUR,
         // déjà émis par TradingCards.updateDeckWhenChange. Une barre ne se
@@ -269,6 +277,30 @@ export default class HandBoard {
     }
 
     /**
+     * Suit une mise à jour d'acteur. Seule celle de l'acteur de CETTE barre la
+     * concerne : ses jauges sont repeintes, et ses cartes redessinées quand
+     * c'est une réserve qui a changé — une carte se grise dès qu'il ne peut
+     * plus la payer, et retrouve ses couleurs dès qu'il le peut à nouveau.
+     *
+     * Le redessin passe par le même débounce que le glow des réactifs : un seul
+     * jeu de carte prélève plusieurs réserves d'affilée.
+     *
+     * @param {Actor}  actor    - L'acteur mis à jour.
+     * @param {object} [change] - Les données modifiées, telles que les reçoit `updateActor`.
+     *
+     * @returns {void}
+     */
+    onActorUpdated(actor, change) {
+        if (actor?.id !== this.currentActor?.id) {
+            return;
+        }
+        this.renderGauges();
+        if (ResourceHandler.touchesReserve(change)) {
+            this._debouncedUpdate();
+        }
+    }
+
+    /**
      * Réagit à la mise à jour d'une carte : la main se redessine quand la carte
      * a de quoi s'afficher autrement — piochée, déplacée, retournée, contenu
      * modifié — ou quand sa PRÉPARATION vient d'être posée ou levée.
@@ -318,19 +350,33 @@ export default class HandBoard {
         const faceIndex = forceFace && c.face == null ? 0 : c.face;
         const cardContent = c.system.fq?.choices?.length ? c.system.fq?.choices[0] : {};
         const isPrepared = PreparedCard.isPrepared(c);
+        const isPlayedThisRound = CardFqSystem.isPlayedThisRound(cardContent);
+        // Le coût se juge sur les réserves de l'ACTEUR DE CETTE BARRE, comme
+        // les bulles. Une carte déjà jouée ce round est hors jeu quoi qu'elle
+        // coûte, et la révélation de pioche présente les cartes sans les juger.
+        const missingCost = isPlayedThisRound || forceFace ? null
+            : ActorContext.runAsSync(this.currentActor, () => CardAffordability.missingCost(c));
+        const isUnplayable = isPlayedThisRound || !!missingCost;
         return {
             // Bulles et description se lisent sur l'ACTEUR DE CETTE BARRE, pas sur
             // celui de la barre active : deux mains affichées de front n'ont ni le
             // même bonus de portée ni les mêmes caractéristiques.
             ...ActorContext.runAsSync(this.currentActor, () => DisplayCard.buildBaseCardRenderData(c, faceIndex)),
             hasBeenPlayed: cardContent?.hasBeenPlayed,
-            isPlayedThisRound: CardFqSystem.isPlayedThisRound(cardContent),
+            isPlayedThisRound,
+            // Carte HORS JEU pour l'instant — déjà jouée ce round, ou impayable :
+            // les deux se lisent du même gris, la raison est dans l'infobulle.
+            isUnplayable,
+            unplayableReason: isUnplayable
+                ? game.i18n.localize(isPlayedThisRound ? PLAYED_THIS_ROUND_KEY : MISSING_COST_KEYS[missingCost])
+                : "",
             isGenerated: Date.now() - (c.flags?.[FqCardEngineModule.moduleName]?.generatedAt ?? 0) < GENERATED_GLOW_DURATION_MS,
             // Le verdict s'évalue avec l'ACTEUR DE CETTE BARRE : c'est lui qui
             // jouerait la carte, et ses conditions (dégâts subis, effets, tour)
             // n'ont rien de commun avec celles d'une autre barre. Pas de glow sur
-            // la main d'un personnage que l'utilisateur ne possède pas (vue MJ).
-            isReactiveReady: this.currentActor?.isOwner === true
+            // la main d'un personnage que l'utilisateur ne possède pas (vue MJ),
+            // ni sur une carte hors jeu : le halo promet une carte jouable.
+            isReactiveReady: !isUnplayable && this.currentActor?.isOwner === true
                 && ActorContext.runAsSync(this.currentActor, () => CardCondition.isReactiveReady(cardContent, c)),
             // Carte armée : son habillage bleu dure tant que la préparation tient,
             // y compris pendant le tour de son porteur — c'est là qu'il l'a posée.

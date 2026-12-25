@@ -203,7 +203,11 @@
     filter: saturate(0.45) drop-shadow(0 0 8px rgba(var(--fq-gold-rgb), 0.5)) drop-shadow(0 6px 16px rgba(var(--fq-black-rgb), 0.95)) !important;
 }
 
-.has-been-played-on-round {
+/* Carte HORS JEU pour l'instant : déjà jouée ce round, ou impayable avec les
+   réserves du moment. Un seul gris pour les deux — une carte qu'on ne peut pas
+   jouer est une carte qu'on ne peut pas jouer ; l'infobulle dit pourquoi. */
+.has-been-played-on-round,
+.fq-card--unplayable {
     filter: saturate(0) brightness(0.6);
 }
 

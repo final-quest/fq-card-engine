@@ -66,49 +66,91 @@ export default class ResourceHandler {
      * @returns {boolean} True si toutes les ressources sont suffisantes (ou pas d'acteur), false sinon.
      */
     static checkResources(resources, actor, {silent = false} = {}) {
-        if (!actor) {
+        const missing = ResourceHandler.#missingCost(resources, actor);
+        if (!missing) {
             return true;
         }
-
-        for (const {field, current, warningKey} of ResourceHandler.#COSTS) {
-            if (!resources?.[field]) {
-                continue;
-            }
-            if (current(actor) + resources[field] < 0) {
-                if (!silent) {
-                    ResourceHandler.createUserWarningMessage(game.i18n.localize(warningKey), actor);
-                }
-                return false;
-            }
+        if (!silent) {
+            ResourceHandler.createUserWarningMessage(game.i18n.localize(missing.warningKey), actor);
         }
+        return false;
+    }
 
-        return true;
+    /**
+     * Nomme la première réserve qui manque à l'acteur pour payer les coûts
+     * indiqués : le même verdict que {@link ResourceHandler.checkResources},
+     * sans rien publier, pour qui doit dire LAQUELLE manque — la main, qui
+     * l'écrit dans l'infobulle d'une carte impayable.
+     *
+     * @param {object} resources - Les coûts à payer (valeurs négatives).
+     * @param {object} actor     - L'acteur qui paie les coûts.
+     *
+     * @returns {?string} Le champ du coût impayable (`hp`, `action`, `mana`, `zeal`), ou null si tout est payable (ou pas d'acteur).
+     */
+    static missingResource(resources, actor) {
+        return ResourceHandler.#missingCost(resources, actor)?.field ?? null;
+    }
+
+    /**
+     * Indique si une mise à jour d'acteur touche l'une des réserves dont
+     * dépend le verdict de coût — de quoi ne réévaluer ce verdict que lorsqu'il
+     * peut avoir changé. Les données sont lues telles que Foundry les passe au
+     * hook `updateActor`, imbriquées ou à plat.
+     *
+     * @param {object} [change] - Les données modifiées de l'acteur.
+     *
+     * @returns {boolean} True si une réserve payante a changé.
+     */
+    static touchesReserve(change) {
+        return ResourceHandler.#COSTS.some(({path}) => change?.[path] !== undefined
+            || path.split(".").reduce((node, key) => node?.[key], change) !== undefined);
+    }
+
+    /**
+     * Le descripteur du premier coût que l'acteur ne peut pas payer, dans
+     * l'ordre de la table.
+     *
+     * @param {object} resources - Les coûts à payer (valeurs négatives).
+     * @param {object} actor     - L'acteur qui paie les coûts.
+     *
+     * @returns {?object} Le descripteur du coût impayable, ou null.
+     */
+    static #missingCost(resources, actor) {
+        if (!actor) {
+            return null;
+        }
+        return ResourceHandler.#COSTS.find(({field, current}) =>
+            !!resources?.[field] && current(actor) + resources[field] < 0) ?? null;
     }
 
     /**
      * Descripteurs des coûts vérifiés par {@link ResourceHandler.checkResources} :
-     * champ du contenu de carte, réserve courante de l'acteur et clé i18n de
-     * l'avertissement. L'ordre de la table EST l'ordre de vérification : seul le
-     * premier coût insuffisant est signalé.
+     * champ du contenu de carte, chemin et valeur courante de la réserve de
+     * l'acteur, clé i18n de l'avertissement. L'ordre de la table EST l'ordre de
+     * vérification : seul le premier coût insuffisant est signalé.
      */
     static #COSTS = Object.freeze([
         {
             field: "hp",
+            path: "system.attributes.hp.value",
             current: actor => actor.system?.attributes.hp.value,
             warningKey: "FQCARDENGINE.WarningMsgNotEnoughHp"
         },
         {
             field: "action",
+            path: "system.fq.action.value",
             current: actor => actor.system?.fq.action.value,
             warningKey: "FQCARDENGINE.WarningMsgNotEnoughAction"
         },
         {
             field: "mana",
+            path: "system.fq.mana.value",
             current: actor => actor.system?.fq.mana.value,
             warningKey: "FQCARDENGINE.WarningMsgNotEnoughMana"
         },
         {
             field: "zeal",
+            path: "system.fq.zeal.value",
             current: actor => actor.system?.fq.zeal.value,
             warningKey: "FQCARDENGINE.WarningMsgNotEnoughZeal"
         },

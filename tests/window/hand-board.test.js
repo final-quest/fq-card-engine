@@ -3,6 +3,9 @@ import HandBoard from "../../src/domain/interface/window/hand-board.js";
 import ActorContext from "../../src/domain/actor-context.js";
 import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
 import UiSound from "../../src/domain/interface/ui-sound.js";
+import CardAffordability from "../../src/domain/engine/shared/card-affordability.js";
+import CardCondition from "../../src/domain/engine/shared/card-condition.js";
+import Constants from "../../src/domain/constants.js";
 
 /**
  * Couvre la logique pure de `HandBoard` testable sans DOM/jQuery (voir
@@ -581,6 +584,212 @@ describe("buildCardRenderData — une carte se lit sur l'acteur de SA barre", ()
 
         expect(HandBoard.prototype.buildCardRenderData.call(near, rangedCard()).reachFill).toBe("black");
         expect(HandBoard.prototype.buildCardRenderData.call(short, rangedCard()).reachFill).toBe("firebrick");
+    });
+});
+
+describe("buildCardRenderData — carte hors jeu : déjà jouée ce round, ou impayable", () => {
+    let missingCost;
+
+    /**
+     * Une carte au coût en mana, squelette minimal exigé par le rendu.
+     *
+     * @param {object} [choice] - Les champs de son choix à surcharger.
+     *
+     * @returns {object} La carte.
+     */
+    const manaCard = (choice = {}) => ({
+        _id: "card-1", name: "FQCARDTITLE.Bolt", face: 0, flags: {},
+        back: {img: ""}, faces: [{img: "", text: ""}],
+        system: {fq: {level: 1, class: "monk", choices: [{mana: "-3", ...choice}]}}
+    });
+
+    /**
+     * La barre d'un acteur, que l'utilisateur possède ou non.
+     *
+     * @param {object} [options]
+     * @param {boolean} [options.isOwner=false] - True si l'utilisateur possède l'acteur.
+     *
+     * @returns {object} La barre.
+     */
+    const barOf = ({isOwner = false} = {}) => ({
+        currentActor: {id: "holder", isOwner, system: {abilities: {}, fq: {bonus: {range: 0}}}},
+        currentCards: {_id: "hand-1"}
+    });
+
+    const render = (bar, card, options) => HandBoard.prototype.buildCardRenderData.call(bar, card, options);
+
+    beforeEach(() => {
+        missingCost = vi.spyOn(CardAffordability, "missingCost").mockReturnValue(null);
+    });
+
+    afterEach(() => {
+        missingCost.mockRestore();
+        globalThis.game.combat = null;
+    });
+
+    it("une carte payable et pas encore jouée reste en jeu, sans raison à donner", () => {
+        const data = render(barOf(), manaCard());
+
+        expect(data.isUnplayable).toBe(false);
+        expect(data.unplayableReason).toBe("");
+    });
+
+    it.each([
+        ["hp", "FQCARDENGINE.CardUnplayableHp"],
+        ["action", "FQCARDENGINE.CardUnplayableAction"],
+        ["mana", "FQCARDENGINE.CardUnplayableMana"],
+        ["zeal", "FQCARDENGINE.CardUnplayableZeal"],
+        ["drop", "FQCARDENGINE.CardUnplayableDrop"]
+    ])("impayable faute de %s : hors jeu, et l'infobulle dit ce qui manque", (cost, reasonKey) => {
+        missingCost.mockReturnValue(cost);
+
+        const data = render(barOf(), manaCard());
+
+        expect(data.isUnplayable).toBe(true);
+        expect(data.isPlayedThisRound).toBe(false);
+        expect(data.unplayableReason).toBe(reasonKey);
+    });
+
+    it("le coût est jugé pour la carte de la barre, sur les réserves de SON acteur", () => {
+        const bar = barOf();
+        const card = manaCard();
+        let judgedFor;
+        missingCost.mockImplementation(() => {
+            judgedFor = Constants.actorCurrent;
+            return null;
+        });
+
+        render(bar, card);
+
+        expect(missingCost).toHaveBeenCalledExactlyOnceWith(card);
+        expect(judgedFor).toBe(bar.currentActor);
+    });
+
+    it("déjà jouée ce round : hors jeu, la raison est le round — son coût n'est même pas regardé", () => {
+        globalThis.game.combat = {round: 3};
+        missingCost.mockReturnValue("mana");
+
+        const data = render(barOf(), manaCard({hasBeenPlayed: true, playedRound: "3"}));
+
+        expect(data.isPlayedThisRound).toBe(true);
+        expect(data.isUnplayable).toBe(true);
+        expect(data.unplayableReason).toBe("FQCARDENGINE.CardUnplayablePlayedThisRound");
+        expect(missingCost).not.toHaveBeenCalled();
+    });
+
+    it("jouée lors d'un round précédent : elle revient en jeu, et son coût est de nouveau jugé", () => {
+        globalThis.game.combat = {round: 4};
+
+        const payable = render(barOf(), manaCard({hasBeenPlayed: true, playedRound: "3"}));
+        expect(payable.isUnplayable).toBe(false);
+        expect(payable.hasBeenPlayed).toBe(true);
+
+        missingCost.mockReturnValue("mana");
+        const unaffordable = render(barOf(), manaCard({hasBeenPlayed: true, playedRound: "3"}));
+        expect(unaffordable.isUnplayable).toBe(true);
+        expect(unaffordable.unplayableReason).toBe("FQCARDENGINE.CardUnplayableMana");
+    });
+
+    it("la révélation de pioche présente les cartes sans juger leur coût", () => {
+        missingCost.mockReturnValue("mana");
+
+        const data = render(barOf(), manaCard(), {forceFace: true});
+
+        expect(missingCost).not.toHaveBeenCalled();
+        expect(data.isUnplayable).toBe(false);
+        expect(data.unplayableReason).toBe("");
+    });
+
+    describe("halo du réactif prêt : il promet une carte jouable", () => {
+        let ready;
+
+        beforeEach(() => {
+            ready = vi.spyOn(CardCondition, "isReactiveReady").mockReturnValue(true);
+        });
+
+        afterEach(() => {
+            ready.mockRestore();
+        });
+
+        it("réactif prêt et payable : le halo s'allume", () => {
+            expect(render(barOf({isOwner: true}), manaCard({reactive: true})).isReactiveReady).toBe(true);
+        });
+
+        it("réactif prêt mais impayable : pas de halo, la carte est grisée", () => {
+            missingCost.mockReturnValue("mana");
+
+            const data = render(barOf({isOwner: true}), manaCard({reactive: true}));
+
+            expect(data.isReactiveReady).toBe(false);
+            expect(data.isUnplayable).toBe(true);
+            expect(ready).not.toHaveBeenCalled();
+        });
+
+        it("réactif déjà joué ce round : pas de halo non plus", () => {
+            globalThis.game.combat = {round: 3};
+
+            const data = render(barOf({isOwner: true}), manaCard({reactive: true, hasBeenPlayed: true, playedRound: "3"}));
+
+            expect(data.isReactiveReady).toBe(false);
+        });
+    });
+});
+
+describe("onActorUpdated — la barre suit les réserves de SON acteur", () => {
+    /**
+     * Une barre minimale tenue par un acteur, aux rendus espionnés.
+     *
+     * @returns {object} La barre.
+     */
+    const barOf = () => ({
+        currentActor: {id: "holder"},
+        renderGauges: vi.fn(),
+        _debouncedUpdate: vi.fn()
+    });
+
+    const notify = (bar, actor, change) => HandBoard.prototype.onActorUpdated.call(bar, actor, change);
+
+    it.each([
+        ["points d'action", {system: {fq: {action: {value: 1}}}}],
+        ["mana", {system: {fq: {mana: {value: 0}}}}],
+        ["zèle", {system: {fq: {zeal: {value: 2}}}}],
+        ["points de vie", {system: {attributes: {hp: {value: 7}}}}]
+    ])("%s de son acteur : jauges repeintes et cartes redessinées", (_label, change) => {
+        const bar = barOf();
+
+        notify(bar, {id: "holder"}, change);
+
+        expect(bar.renderGauges).toHaveBeenCalledTimes(1);
+        expect(bar._debouncedUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it("autre changement de son acteur : les jauges seules, les cartes ne sont pas redessinées", () => {
+        const bar = barOf();
+
+        notify(bar, {id: "holder"}, {name: "Héros"});
+        notify(bar, {id: "holder"}, {system: {fq: {mana: {max: 12}}}});
+        notify(bar, {id: "holder"}, undefined);
+
+        expect(bar.renderGauges).toHaveBeenCalledTimes(3);
+        expect(bar._debouncedUpdate).not.toHaveBeenCalled();
+    });
+
+    it("réserve d'un AUTRE acteur : la barre ne bouge pas", () => {
+        const bar = barOf();
+
+        notify(bar, {id: "someone-else"}, {system: {fq: {action: {value: 0}}}});
+
+        expect(bar.renderGauges).not.toHaveBeenCalled();
+        expect(bar._debouncedUpdate).not.toHaveBeenCalled();
+    });
+
+    it("barre sans acteur : une mise à jour sans acteur ne la concerne pas plus qu'une autre", () => {
+        const bar = {...barOf(), currentActor: undefined};
+
+        notify(bar, {id: "holder"}, {system: {fq: {action: {value: 0}}}});
+
+        expect(bar.renderGauges).not.toHaveBeenCalled();
+        expect(bar._debouncedUpdate).not.toHaveBeenCalled();
     });
 });
 
