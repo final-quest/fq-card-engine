@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import Fx from "../../src/domain/engine/shared/fx.js";
 import {visualEffectData} from "../../src/domain/system/fx/visualEffectData.js";
+import {soundEffectData} from "../../src/domain/system/fx/soundEffectData.js";
 import PackUtils from "../../src/core/utils/pack.utils.js";
 import ObjectUtils from "../../src/core/utils/object.utils.js";
 
@@ -576,6 +577,98 @@ describe("Fx", () => {
                 expect.objectContaining({src: "modules/fq-card-engine/sounds/beep.mp3"}),
                 true
             );
+        });
+    });
+
+    describe("accent du coup critique", () => {
+        const ACCENT = "modules/fq-card-engine/sounds/" + soundEffectData.critical;
+        const CARD_SOUND = "modules/fq-card-engine/sounds/beep.mp3";
+
+        /**
+         * @returns {Array[]} Les lectures de l'accent parmi les sons joués.
+         */
+        function accents() {
+            return foundry.audio.AudioHelper.play.mock.calls
+                .filter(([data]) => data.src === ACCENT && data.volume === Fx.CRITICAL_VOLUME);
+        }
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        it("un coup critique fait entendre son accent par-dessus le son de la carte, à toute la table", async () => {
+            const resultArray = [{targetTokenId: "token1", critical: {multiplier: 2}}];
+
+            await Fx.handleSpecialEffect({sound: "beep.mp3"}, resultArray, {}, null);
+            expect(foundry.audio.AudioHelper.play).not.toHaveBeenCalled();
+
+            vi.advanceTimersByTime(200);
+
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(2);
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledWith(
+                expect.objectContaining({src: CARD_SOUND, volume: Fx.CARD_VOLUME}), true);
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledWith(
+                {src: ACCENT, volume: Fx.CRITICAL_VOLUME, autoplay: true, loop: false}, true);
+        });
+
+        it("il souligne le son de la carte sans le couvrir", () => {
+            expect(Fx.CRITICAL_VOLUME).toBeGreaterThan(0);
+            expect(Fx.CRITICAL_VOLUME).toBeLessThan(Fx.CARD_VOLUME);
+        });
+
+        it("plusieurs cibles touchées en critique : un seul accent", async () => {
+            const resultArray = [
+                {targetTokenId: "token1", critical: true},
+                {targetTokenId: "token2", critical: true},
+                {targetTokenId: "token3", critical: false}
+            ];
+
+            await Fx.handleSpecialEffect({sound: "beep.mp3"}, resultArray, {}, null);
+            vi.advanceTimersByTime(200);
+
+            expect(accents()).toHaveLength(1);
+        });
+
+        it.each([
+            ["aucun résultat", []],
+            ["un coup ordinaire", [{targetTokenId: "token1", critical: false}]],
+            ["un critique absent du résultat", [{targetTokenId: "token1", critical: null}]],
+            ["une esquive", [{targetTokenId: "token1", evasion: true}]]
+        ])("%s : pas d'accent, le son de la carte seul", async (_label, resultArray) => {
+            await Fx.handleSpecialEffect({sound: "beep.mp3"}, resultArray, {}, null);
+            vi.advanceTimersByTime(200);
+
+            expect(accents()).toHaveLength(0);
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(1);
+        });
+
+        it("un critique sur une carte sans son se fait entendre quand même", async () => {
+            await Fx.handleSpecialEffect({}, [{targetTokenId: "token1", critical: true}], {}, null);
+            vi.advanceTimersByTime(200);
+
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(1);
+            expect(accents()).toHaveLength(1);
+        });
+
+        it("sans résultats transmis, ne lève rien et ne joue pas d'accent", async () => {
+            await expect(Fx.handleSpecialEffect({sound: "beep.mp3"}, undefined, {}, null)).resolves.toBeUndefined();
+            vi.advanceTimersByTime(200);
+
+            expect(accents()).toHaveLength(0);
+        });
+
+        it("avec Sequencer aussi : l'accent ne dépend pas du visuel du critique", async () => {
+            game.modules.set("sequencer", {active: true});
+            globalThis.Sequence = vi.fn().mockImplementation(function () {
+                return makeChainableSequence();
+            });
+            const cardContent = {damage: "1d6", maxReach: 5, targetType: "Default"};
+
+            await Fx.handleSpecialEffect(cardContent, [{targetTokenId: "token1", evasion: false, critical: true}],
+                {actorId: "userCharacterId"}, "fire");
+            vi.advanceTimersByTime(200);
+
+            expect(accents()).toHaveLength(1);
         });
     });
 

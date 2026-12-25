@@ -41,6 +41,8 @@ globalThis.socketlib = {
 // dépendre du rendu DOM réel (Handlebars/Dialog restent mockés ci-dessous).
 await import("../../src/init-engine.js");
 const PlayCard = (await import("../../src/domain/engine/play-card.js")).default;
+const UiSound = (await import("../../src/domain/interface/ui-sound.js")).default;
+const FormError = (await import("../../src/core/error/form-error.model.js")).default;
 
 // CONST.DOCUMENT_OWNERSHIP_LEVELS n'est pas fourni par tests/setup.js (zone 1,
 // jamais réinitialisée entre les tests) : on l'étend une seule fois ici.
@@ -834,6 +836,82 @@ describe("playDialog", () => {
             );
             expect(PlayCard.callBackplayCard).not.toHaveBeenCalled();
         });
+
+        test("la carte qu'on arme se fait entendre, une fois", async () => {
+            const sound = vi.spyOn(UiSound, "play").mockImplementation(() => {});
+            const reactiveCard = makeReactiveCard();
+            reactiveCard.setFlag = vi.fn().mockResolvedValue(null);
+            currentCards = makeHand([reactiveCard]);
+            globalThis.game.cards = [currentCards, pile];
+            setTurn();
+
+            await window.FqCardEngineModule.playDialog(currentCards, reactiveCard);
+            await Dialog.wait.mock.calls[0][0].buttons.ok.callback([makePlayRoot()]);
+
+            expect(sound).toHaveBeenCalledExactlyOnceWith(UiSound.EVENT.PREPARE);
+            sound.mockRestore();
+        });
+    });
+
+    describe("un jeu refusé s'entend", () => {
+        let sound;
+
+        beforeEach(() => {
+            sound = vi.spyOn(UiSound, "play").mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            sound.mockRestore();
+        });
+
+        /**
+         * @returns {HTMLElement} Une racine portant le formulaire du dialogue.
+         */
+        function makePlayRoot() {
+            const root = document.createElement("div");
+            root.innerHTML = "<form class='cards-dialog'></form>";
+            return root;
+        }
+
+        test("une garde qui refuse le jeu fait entendre le refus, et son erreur atteint le dialogue", async () => {
+            const refusal = new FormError("cible hors de portée");
+            const playValidatedCard = vi.spyOn(window.FqCardEngineModule, "playValidatedCard")
+                .mockImplementation(() => {
+                    throw refusal;
+                });
+            await window.FqCardEngineModule.playDialog(currentCards, card);
+            const {ok} = Dialog.wait.mock.calls[0][0].buttons;
+
+            // Foundry affiche le message de l'erreur qui lui parvient : elle ne doit pas être avalée.
+            expect(() => ok.callback([makePlayRoot()])).toThrow(refusal);
+            expect(sound).toHaveBeenCalledExactlyOnceWith(UiSound.EVENT.REFUSE);
+            playValidatedCard.mockRestore();
+        });
+
+        test("une panne qui n'est pas un refus atteint le dialogue sans le son du refus", async () => {
+            const failure = new Error("panne");
+            const playValidatedCard = vi.spyOn(window.FqCardEngineModule, "playValidatedCard")
+                .mockImplementation(() => {
+                    throw failure;
+                });
+            await window.FqCardEngineModule.playDialog(currentCards, card);
+            const {ok} = Dialog.wait.mock.calls[0][0].buttons;
+
+            expect(() => ok.callback([makePlayRoot()])).toThrow(failure);
+            expect(sound).not.toHaveBeenCalled();
+            playValidatedCard.mockRestore();
+        });
+
+        test("un jeu accepté ne fait entendre aucun refus", async () => {
+            const playValidatedCard = vi.spyOn(window.FqCardEngineModule, "playValidatedCard").mockReturnValue(null);
+            await window.FqCardEngineModule.playDialog(currentCards, card);
+
+            Dialog.wait.mock.calls[0][0].buttons.ok.callback([makePlayRoot()]);
+
+            expect(playValidatedCard).toHaveBeenCalledTimes(1);
+            expect(sound).not.toHaveBeenCalled();
+            playValidatedCard.mockRestore();
+        });
     });
 
     describe("carte à plusieurs choix", () => {
@@ -1162,6 +1240,16 @@ describe("playDialog", () => {
             // Entrée soumet le bouton par défaut sans passer par son clic.
             expect(() => buttons.ok.callback([root])).toThrow("FQCARDENGINE.DialogPlayFormErrorXXX");
             expect(PlayCard.callBackplayCard).not.toHaveBeenCalled();
+        });
+
+        test("ce refus de la garde du formulaire s'entend", async () => {
+            const sound = vi.spyOn(UiSound, "play").mockImplementation(() => {});
+            const {root, buttons} = await openVariableDialog(makeVariableCard(makePlayableChoice({damage: "XXXd6", xmin: "1", xmax: "4"})));
+
+            expect(() => buttons.ok.callback([root])).toThrow("FQCARDENGINE.DialogPlayFormErrorXXX");
+
+            expect(sound).toHaveBeenCalledExactlyOnceWith(UiSound.EVENT.REFUSE);
+            sound.mockRestore();
         });
 
         test("une pastille est grisée quand le personnage ne peut pas payer cette valeur, et reste cliquable", async () => {

@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import CardActions from "../../src/domain/interface/window/card-actions.js";
+import UiSound from "../../src/domain/interface/ui-sound.js";
 
 // CONST.DOCUMENT_OWNERSHIP_LEVELS n'est pas fourni par tests/setup.js (zone 1,
 // chargée une seule fois) : le verdict de sacrifice lit les droits sur la main.
@@ -112,5 +113,40 @@ describe("discardForAction", () => {
 
         expect(element.classList.contains(DESTROYING_CLASS)).toBe(false);
         expect(actor.update).not.toHaveBeenCalled();
+    });
+
+    describe("son du sacrifice", () => {
+        let sound;
+
+        beforeEach(() => {
+            sound = vi.spyOn(UiSound, "play").mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            sound.mockRestore();
+        });
+
+        it("la carte sacrifiée se fait entendre dès que son anéantissement commence", async () => {
+            const {hand, card, element} = mountWorld();
+
+            const running = CardActions.discardForAction(hand, card, 0);
+
+            // L'animation est en cours, rien n'est encore défaussé : le son est déjà parti.
+            expect(element.classList.contains(DESTROYING_CLASS)).toBe(true);
+            expect(hand.pass).not.toHaveBeenCalled();
+            expect(sound).toHaveBeenCalledExactlyOnceWith(UiSound.EVENT.SACRIFICE);
+
+            await vi.advanceTimersByTimeAsync(1200);
+            await running;
+            expect(sound).toHaveBeenCalledTimes(1);
+        });
+
+        it("un sacrifice refusé reste muet", async () => {
+            const {hand, card} = mountWorld({ownTurn: false});
+
+            await sacrifice(hand, card);
+
+            expect(sound).not.toHaveBeenCalled();
+        });
     });
 });

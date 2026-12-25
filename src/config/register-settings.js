@@ -228,6 +228,15 @@ export function registerSettings() {
         type: Boolean,
         default: true,
     });
+    // Par joueur : ces sons ne sont entendus que de celui qui agit (voir `UiSound`).
+    game.settings.register(FqCardEngineModule.moduleName, "UiSounds", {
+        name: game.i18n.localize("FQCARDENGINE.UiSoundsSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.UiSoundsSettingHint"),
+        scope: "client",
+        config: true,
+        type: Boolean,
+        default: true,
+    });
     game.settings.register(FqCardEngineModule.moduleName, "Draggable", {
         name: game.i18n.localize("FQCARDENGINE.DraggableSetting"),
         hint: game.i18n.localize("FQCARDENGINE.DraggableSettingHint"),

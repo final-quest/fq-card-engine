@@ -628,6 +628,8 @@
   "FQCARDENGINE.ResultWindowLingerUntilClick": "Until clicked",
   "FQCARDENGINE.ResultWindowDiceSoundSetting": "Dice sound (result window)",
   "FQCARDENGINE.ResultWindowDiceSoundSettingHint": "Plays the Foundry dice sound for every die rolled in the result window. Volume follows the interface volume.",
+  "FQCARDENGINE.UiSoundsSetting": "Interface sounds",
+  "FQCARDENGINE.UiSoundsSettingHint": "Plays a sound, for you only, when you play, draw, sacrifice or prepare a card, and when a play is refused. Volume follows the interface volume.",
   "FQCARDENGINE.InfoMsgRemainingCharge": "Card has charges and remains in your hand: {remainingCharge} remaining charge(s)",
   "FQCARDENGINE.InfoMsgReplayableSpell": "Replayable Spell: The card remains in your hand and can be replayed again",
   "FQCARDENGINE.InfoMsgPassiveSpell": "Passive Spell: The card remains in your hand and cannot be replayed the same combat turn",

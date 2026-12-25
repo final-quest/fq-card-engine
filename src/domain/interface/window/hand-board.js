@@ -8,6 +8,7 @@ import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
 import {wrapCardFaces} from "./card-flip.js";
+import UiSound from "../ui-sound.js";
 import {renderGauges} from "./char-gauges.js";
 import {fqClassColor} from "../../classes.js";
 import Constants, {PREPARED_FLAG} from "../../constants.js";
@@ -847,6 +848,7 @@ export default class HandBoard {
         elements.forEach(el => stage.appendChild(el));
 
         document.body.appendChild(overlay);
+        UiSound.play(UiSound.EVENT.DRAW);
         DisplayCard.fitDescriptionSize(overlay);
         // Force un reflow avant de déclencher l'entrée (sinon la transition est ignorée).
         void overlay.offsetWidth;

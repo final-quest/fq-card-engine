@@ -8,6 +8,7 @@
 
 ### Versions prévues
 #### 3.1.x
+- Sons provisoires : les cinq sons d'interface (jouer, piocher, sacrifier, préparer, refus) et l'accent du coup critique empruntent tous `necrotic/1.mp3`. Leur donner leur fichier définitif, une ligne par son dans `src/domain/system/fx/soundEffectData.js`
 - Utiliser la portée des armes pour certaines cartes?
 - Rajouter des règles d'architectures
 - Déplacer la tooltip de distance entre les cibles + Attaques dd'opportunités dans le fq-enhanced-combat

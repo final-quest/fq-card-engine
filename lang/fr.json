@@ -628,6 +628,8 @@
   "FQCARDENGINE.ResultWindowLingerUntilClick": "Jusqu’au clic",
   "FQCARDENGINE.ResultWindowDiceSoundSetting": "Son des dés (fenêtre de résultat)",
   "FQCARDENGINE.ResultWindowDiceSoundSettingHint": "Joue le son de dés de Foundry à chaque dé lancé dans la fenêtre de résultat. Le volume suit celui de l’interface.",
+  "FQCARDENGINE.UiSoundsSetting": "Sons d’interface",
+  "FQCARDENGINE.UiSoundsSettingHint": "Joue un son, pour vous seul, quand vous jouez, piochez, sacrifiez ou préparez une carte, et quand un jeu est refusé. Le volume suit celui de l’interface.",
   "FQCARDENGINE.InfoMsgRemainingCharge": "La carte possède plusieurs charges et reste dans votre main: {remainingCharge} charge(s) restante(s)",
   "FQCARDENGINE.InfoMsgReplayableSpell": "Sort Rejouable: La carte reste dans votre main et peut être joué de nouveau",
   "FQCARDENGINE.InfoMsgPassiveSpell": "Sort Passif: La carte reste dans votre main et ne peut être rejoué le même tour de combat",

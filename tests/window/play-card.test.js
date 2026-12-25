@@ -13,6 +13,7 @@ import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import CardEffect from "../../src/domain/engine/shared/card-effect.js";
 import CardResolution from "../../src/domain/engine/shared/card-resolution.js";
 import CardPlayAnimation from "../../src/domain/interface/window/card-play-animation.js";
+import UiSound from "../../src/domain/interface/ui-sound.js";
 // La résolution de la carte est remplacée : ces tests s'arrêtent au moment où
 // le jeu lui passe la main.
 vi.mock("../../src/domain/engine/shared/card-resolution.js", () => ({
@@ -222,6 +223,64 @@ describe("PlayCard", () => {
                 playableCard());
 
             expect(play).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("sons du jeu, pour le seul joueur qui joue", () => {
+        let sound;
+
+        beforeEach(() => {
+            sound = vi.spyOn(UiSound, "play").mockImplementation(() => {});
+            vi.spyOn(CardPlayAnimation, "play").mockResolvedValue();
+        });
+
+        afterEach(() => {
+            sound.mockRestore();
+            CardPlayAnimation.play.mockRestore();
+            DiscardCost.pay.mockRestore?.();
+            CardEffect.checkIfCanUseCard.mockReturnValue(true);
+        });
+
+        const playableCard = () => ({
+            id: "mockCardId", _id: "mockCardId",
+            back: {img: "mockImg"}, origin: {name: "mockName"}, flags: {}
+        });
+
+        test("une carte jouée fait entendre le son du jeu, une fois, et pas celui du refus", async () => {
+            await PlayCard.callBackplayCard({}, {}, {damage: "2d6[fire]"}, true, {},
+                {pass: vi.fn().mockResolvedValue()}, playableCard());
+
+            expect(sound).toHaveBeenCalledExactlyOnceWith(UiSound.EVENT.PLAY);
+        });
+
+        test("le son part avec l'envol, AVANT la résolution : il n'attend ni les dés ni les effets", async () => {
+            const order = [];
+            sound.mockImplementation(event => order.push(`son:${event}`));
+            CardResolution.resolve.mockImplementationOnce(async () => {
+                order.push("résolution");
+            });
+
+            await PlayCard.callBackplayCard({}, {}, {}, true, {}, {pass: vi.fn().mockResolvedValue()}, playableCard());
+
+            expect(order).toEqual([`son:${UiSound.EVENT.PLAY}`, "résolution"]);
+        });
+
+        test("une carte refusée fait entendre le refus, pas le jeu", async () => {
+            CardEffect.checkIfCanUseCard.mockReturnValue(false);
+
+            await PlayCard.callBackplayCard({}, {}, {}, true, {}, {pass: vi.fn().mockResolvedValue()}, playableCard());
+
+            expect(sound).toHaveBeenCalledExactlyOnceWith(UiSound.EVENT.REFUSE);
+            expect(CardResolution.resolve).not.toHaveBeenCalled();
+        });
+
+        test("renoncer au coût en défausse n'est ni un jeu ni un refus : rien ne s'entend", async () => {
+            vi.spyOn(DiscardCost, "pay").mockResolvedValue(false);
+
+            await PlayCard.callBackplayCard({}, {}, {drop: -1}, true, {}, {pass: vi.fn().mockResolvedValue()},
+                playableCard());
+
+            expect(sound).not.toHaveBeenCalled();
         });
     });
 

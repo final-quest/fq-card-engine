@@ -16,6 +16,7 @@ import PreparedCard from "../../engine/prepared-card.js";
 import ReactiveTargets from "../../engine/reaction/reactive-targets.js";
 import DiscardForAction from "../../engine/discard-for-action.js";
 import CardDestruction from "./card-destruction.js";
+import UiSound from "../ui-sound.js";
 import ChoiceButtons from "./choice-buttons.js";
 import XyPills from "./xy-pills.js";
 import DiscardCost from "../../engine/shared/discard-cost.js";
@@ -132,6 +133,7 @@ export default {
         if (!DiscardForAction.verify(currentCards, card)) {
             return;
         }
+        UiSound.play(UiSound.EVENT.SACRIFICE);
         // L'image de dos accompagne l'ordre : c'est elle que l'animation montre
         // au demi-tour (`getImgFromCard` avec une face nulle = le dos).
         await CardDestruction.play(card.id, barId, DisplayCard.getImgFromCard(card, null));
@@ -322,18 +324,27 @@ export default {
         // la touche Entrée — qui soumet le bouton par défaut — joue ainsi le choix
         // entouré, jamais le premier de la carte.
         const playSelected = html => {
-            // Carte armée : ses boutons de jeu sont masqués, mais la touche Entrée
-            // soumet toujours le bouton par défaut — elle ne doit rien jouer.
-            if (armed) {
-                throw new FormError(game.i18n.localize("FQCARDENGINE.DialogPlayFormErrorPrepared"));
+            try {
+                // Carte armée : ses boutons de jeu sont masqués, mais la touche Entrée
+                // soumet toujours le bouton par défaut — elle ne doit rien jouer.
+                if (armed) {
+                    throw new FormError(game.i18n.localize("FQCARDENGINE.DialogPlayFormErrorPrepared"));
+                }
+                const {to, fd, cardContent} = this.getCardContent(html[0], cardContents, discards);
+                const ctx = {firstChoice, cardContents, hasVariables, initCardContents, currentCards, card};
+                if (isPrepareMode(cardContent)) {
+                    this.prepareValidatedCard(to, fd, cardContent, ctx);
+                    return;
+                }
+                this.playValidatedCard(to, fd, cardContent, ctx);
+            } catch (error) {
+                // Un jeu refusé s'entend. L'erreur poursuit sa route jusqu'au
+                // dialogue, qui en affiche le message sans rien jouer ni fermer.
+                if (error instanceof FormError) {
+                    UiSound.play(UiSound.EVENT.REFUSE);
+                }
+                throw error;
             }
-            const {to, fd, cardContent} = this.getCardContent(html[0], cardContents, discards);
-            const ctx = {firstChoice, cardContents, hasVariables, initCardContents, currentCards, card};
-            if (isPrepareMode(cardContent)) {
-                this.prepareValidatedCard(to, fd, cardContent, ctx);
-                return;
-            }
-            this.playValidatedCard(to, fd, cardContent, ctx);
         };
 
         let buttons = severalChoices
@@ -989,6 +1000,7 @@ export default {
         // préparation ne doit pas figer — c'est au déclenchement que la carte est
         // résolue, avec les caractéristiques de ce moment-là.
         ActorContext.runAsSync(actor, () => this.checkXYForm(ObjectUtils.deepCopy(cardContent), fd));
+        UiSound.play(UiSound.EVENT.PREPARE);
         return ActorContext.runAs(actor, () => PreparedCard.prepare(ctx.card, fd, to));
     },
 

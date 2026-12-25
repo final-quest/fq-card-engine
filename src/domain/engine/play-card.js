@@ -11,6 +11,7 @@ import DiscardJournal from "./shared/discard-journal.js";
 import CombatRef from "./shared/combat-ref.js";
 import CombatJournal from "./shared/combat-journal.js";
 import CardPlayAnimation from "../interface/window/card-play-animation.js";
+import UiSound from "../interface/ui-sound.js";
 
 /**
  * Orchestration du jeu d'une carte : gestion des cartes rejouables
@@ -82,6 +83,8 @@ export default class PlayCard {
      */
     static async callBackplayCard(to, fd, cardContent, hasVariables, initCardContents, currentCards, card) {
         if (!CardEffect.checkIfCanUseCard(cardContent, card, to)) {
+            // Le refus est déjà dit au joueur, par un avertissement : il s'entend aussi.
+            UiSound.play(UiSound.EVENT.REFUSE);
             return;
         }
 
@@ -93,8 +96,10 @@ export default class PlayCard {
         }
 
         // La carte est jouée pour de bon : elle s'envole de la main, pour le
-        // seul joueur qui la joue. Rien n'attend la fin de l'animation.
+        // seul joueur qui la joue, et le son du jeu l'accompagne. Rien n'attend
+        // la fin de l'animation.
         CardPlayAnimation.play(card, cardContent);
+        UiSound.play(UiSound.EVENT.PLAY);
 
         // AVANT le traitement passif/charges : la copie de la carte prise dans les
         // flags du message (cf. renderChatMessage) doit figer la carte telle qu'elle

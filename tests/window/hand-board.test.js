@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import HandBoard from "../../src/domain/interface/window/hand-board.js";
 import ActorContext from "../../src/domain/actor-context.js";
 import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
+import UiSound from "../../src/domain/interface/ui-sound.js";
 
 /**
  * Couvre la logique pure de `HandBoard` testable sans DOM/jQuery (voir
@@ -951,5 +952,43 @@ describe("playDrawReveal", () => {
 
         expect(HandBoard.drawRevealToken).toBe(0);
         expect(document.querySelectorAll(".fq-draw-reveal-overlay")).toHaveLength(0);
+    });
+
+    describe("son de la pioche", () => {
+        let sound;
+
+        beforeEach(() => {
+            sound = vi.spyOn(UiSound, "play").mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            sound.mockRestore();
+        });
+
+        it("la révélation qui monte à l'écran se fait entendre, une fois quel que soit le nombre de cartes", async () => {
+            const bar = givenAnimatableBar();
+
+            await bar.playDrawReveal([{id: "c1"}, {id: "c2"}, {id: "c3"}]);
+
+            expect(sound).toHaveBeenCalledExactlyOnceWith(UiSound.EVENT.DRAW);
+        });
+
+        it("une révélation dépassée par une plus récente reste muette, comme elle reste invisible", async () => {
+            const bar = givenAnimatableBar();
+
+            const pending = bar.playDrawReveal([{id: "c1"}]);
+            HandBoard.drawRevealToken++;
+            await pending;
+
+            expect(sound).not.toHaveBeenCalled();
+        });
+
+        it("sans carte piochée, rien ne s'entend", async () => {
+            const bar = givenAnimatableBar();
+
+            await bar.playDrawReveal([]);
+
+            expect(sound).not.toHaveBeenCalled();
+        });
     });
 });

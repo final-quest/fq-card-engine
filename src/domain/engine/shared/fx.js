@@ -1,6 +1,7 @@
 import TargetingPredicates from "./targeting-predicates.js";
 import {socket} from "../../../hook/integration/socketlib.hook.js";
 import {visualEffectData} from "../../system/fx/visualEffectData.js";
+import {SOUND_PATH, soundEffectData} from "../../system/fx/soundEffectData.js";
 import PackUtils from "../../../core/utils/pack.utils.js";
 import ObjectUtils from "../../../core/utils/object.utils.js";
 import CardBound from "../../system/cards/card-bound.js";
@@ -14,7 +15,7 @@ import CardBound from "../../system/cards/card-bound.js";
  */
 export default class Fx {
 
-    static SOUND_PATH = "modules/fq-card-engine/sounds/";
+    static SOUND_PATH = SOUND_PATH;
 
     /**
      * Identifiant du module qui fournit les effets visuels : la bibliothèque JB2A
@@ -39,6 +40,11 @@ export default class Fx {
 
     /** Volume du son d'une carte. */
     static CARD_VOLUME = 0.5;
+    /**
+     * L'accent d'un coup CRITIQUE se joue par-dessus le son de la carte, un
+     * peu en retrait : il le souligne, il ne le couvre pas.
+     */
+    static CRITICAL_VOLUME = 0.4;
 
     /**
      * L'habillage d'un tic — dégâts ou soins par tour — est plus discret que
@@ -212,7 +218,9 @@ export default class Fx {
 
     /**
      * Point d'entrée de la restitution audiovisuelle d'un effet de carte : joue
-     * les effets Sequencer (si le module est actif) et le son associé.
+     * les effets Sequencer (si le module est actif), le son associé et, quand
+     * l'un des résultats est un coup critique, son accent par-dessus — un seul,
+     * quel que soit le nombre de cibles touchées en critique.
      *
      * À défaut de cibles imposées, elles sont résolues par
      * `TargetingPredicates.resolveTargets`, la même résolution que celle des dégâts
@@ -237,9 +245,15 @@ export default class Fx {
             Fx._handleSequencerEffects(cardContent, myToken, targets, resultArray, typeEffect);
         }
 
-        if (soundPath) {
+        const critical = Array.from(resultArray ?? []).some(result => result?.critical);
+        if (soundPath || critical) {
             setTimeout(_ => {
-                Fx._playAudioOnly(soundPath);
+                if (soundPath) {
+                    Fx._playAudioOnly(soundPath);
+                }
+                if (critical) {
+                    Fx._playAudioOnly(SOUND_PATH + soundEffectData.critical, Fx.CRITICAL_VOLUME);
+                }
             }, 200);
         }
     }
