@@ -5,6 +5,7 @@ import {OriginFQEffectLabel} from "../../src/domain/constants.js";
 import {makeCard, makeDeck} from "../factories.js";
 import {dnd5eDamage, stubRolls} from "../engine/roll-fixtures.js";
 import Fx from "../../src/domain/engine/shared/fx.js";
+import AutoCard from "../../src/domain/engine/auto-card.js";
 
 // ─── Mocks de modules ──────────────────────────────────────────────────────
 //
@@ -529,8 +530,9 @@ describe("hook/combat.hook.js", () => {
         it("premier round : un personnage déjà à terre ne reçoit pas de main de départ", async () => {
             globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
             // Les jets de mort ont quitté ce module : c'est fq-enhanced-combat qui dit
-            // desormais qu'un début de tour lui appartient. Sans lui, le tour d'un
-            // personnage à terre se déroule normalement et il reçoit sa main.
+            // désormais qu'un début de tour lui appartient. Le moteur n'en tient pas
+            // moins sa propre règle — un porteur à terre ne reçoit pas de main —,
+            // avec lui comme sans lui (cf. le test suivant).
             game.modules = new Map([["fq-enhanced-combat", {
                 active: true,
                 api: {deathSave: {skipsTurn: actor => Number(actor?.system?.attributes?.hp?.value) <= 0}}
@@ -567,6 +569,112 @@ describe("hook/combat.hook.js", () => {
             expect(socket.executeAsUser)
                 .toHaveBeenCalledWith("drawCard", "debout-user", "hand-debout-actor", "deck-debout-actor", 4);
             expect(socket.executeAsUser).toHaveBeenCalledTimes(1);
+        });
+
+        it("premier round, SANS fq-enhanced-combat : un personnage déjà à terre ne reçoit pas de main non plus", async () => {
+            globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+            game.modules = new Map();
+            const deboutCombatant = makeCombatant({
+                actorId: "debout-actor", owner: "debout-user",
+                fq: {action: {value: 0, max: 6}, zeal: {value: 0, max: 8, init: 3}, cards: {hand: 4, pick: 1}}
+            });
+            const aTerreCombatant = makeCombatant({
+                actorId: "a-terre-actor", owner: "a-terre-user",
+                fq: {action: {value: 0, max: 6}, zeal: {value: 0, max: 8, init: 1}, cards: {hand: 4, pick: 1}},
+                attributes: {exhaustion: 0, hp: {value: 0, max: 12}}
+            });
+            game.users = Object.assign([
+                {id: "debout-user", active: true},
+                {id: "a-terre-user", active: true}
+            ], {activeGM: {id: GM_ID}});
+            vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((actorId, typeFq) => (
+                {id: `${typeFq === DECK_TYPE ? "deck" : "hand"}-${actorId}`}
+            ));
+            const combat = {
+                round: 1, turn: 0,
+                previous: {round: 0, turn: 0},
+                current: {round: 1, turn: 0},
+                combatants: [deboutCombatant, aTerreCombatant],
+                combatant: null
+            };
+
+            await getHook("combatTurnChange")(combat, {}, {});
+
+            expect(socket.executeAsUser)
+                .toHaveBeenCalledWith("drawCard", "debout-user", "hand-debout-actor", "deck-debout-actor", 4);
+            expect(socket.executeAsUser).toHaveBeenCalledTimes(1);
+            expect(socket.executeAsGM).not.toHaveBeenCalledWith("drawCard", expect.anything(), expect.anything(),
+                expect.anything());
+        });
+
+        describe("début de tour d'un porteur à terre, SANS fq-enhanced-combat", () => {
+            let autoCards;
+
+            /**
+             * Le tour d'un joueur, hors premier round, à un nombre de points de vie donné.
+             *
+             * @param {number} hp - Ses points de vie au début de son tour.
+             *
+             * @returns {Promise<object>} Le combattant.
+             */
+            const playerTurnAt = async hp => {
+                game.modules = new Map();
+                const combatant = makeCombatant({
+                    actorId: "player-actor", owner: "player-user",
+                    fq: {cards: {hand: 2, pick: 2}},
+                    attributes: {exhaustion: 0, hp: {value: hp, max: 10}}
+                });
+                game.users = Object.assign([{id: "player-user", active: true}], {activeGM: {id: GM_ID}});
+                const deck = {id: "deck-1", availableCards: [{}, {}, {}, {}, {}]};
+                const hand = {id: "hand-1"};
+                vi.spyOn(TradingCards, "getFirstDeck").mockImplementation((userId, typeFq) =>
+                    typeFq === DECK_TYPE ? deck : hand);
+                vi.spyOn(TradingCards, "recallCardsFromPiles").mockResolvedValue(undefined);
+
+                await getHook("combatTurnChange")({
+                    round: 2, turn: 0,
+                    previous: {round: 1, turn: 3},
+                    current: {round: 2, turn: 0},
+                    combatants: [combatant],
+                    combatant
+                }, {}, {});
+                return combatant;
+            };
+
+            beforeEach(() => {
+                autoCards = vi.spyOn(AutoCard, "playTurnAutoCards").mockResolvedValue(undefined);
+            });
+
+            afterEach(() => {
+                autoCards.mockRestore();
+            });
+
+            it("à 0 point de vie : il ne pioche pas", async () => {
+                await playerTurnAt(0);
+
+                expect(socket.executeAsUser).not.toHaveBeenCalled();
+                expect(socket.executeAsGM).not.toHaveBeenCalledWith("drawCard", expect.anything(), expect.anything(),
+                    expect.anything());
+            });
+
+            it("à 0 point de vie : ses cartes automatiques ne sont pas rejouées", async () => {
+                await playerTurnAt(0);
+
+                expect(autoCards).not.toHaveBeenCalled();
+            });
+
+            it("à 0 point de vie : le reste de son début de tour se déroule", async () => {
+                const combatant = await playerTurnAt(0);
+
+                expect(combatant.actor.update).toHaveBeenCalledWith({"system.fq.minions.sacrificedMinion": 0});
+            });
+
+            it("à 1 point de vie : il pioche, et ses cartes automatiques sont rejouées", async () => {
+                await playerTurnAt(1);
+
+                expect(socket.executeAsUser).toHaveBeenCalledWith("drawCard", "player-user", "hand-1", "deck-1", 2);
+                expect(autoCards).toHaveBeenCalledTimes(1);
+            });
         });
 
         it("dégâts de poison (dot) hors premier round, sans tour de joueur associé", async () => {

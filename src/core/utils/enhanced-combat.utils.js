@@ -6,14 +6,14 @@
  * désormais dans fq-enhanced-combat, qui les expose par son API publique.
  *
  * Le moteur de cartes a toutefois besoin de SAVOIR qu'un début de tour est pris en
- * charge là-bas : un porteur à terre ne pioche pas, ne reçoit pas de main et ne
- * rejoue pas ses cartes automatiques. D'où cette interrogation. Il habille aussi
- * la chute des PNJ et des sbires que ce module sort du combat, et se branche
- * pour cela sur le hook qu'il appelle.
+ * charge là-bas, pour ne pas le dérouler une seconde fois. D'où cette
+ * interrogation. Il habille aussi la chute des PNJ et des sbires que ce module
+ * sort du combat, et se branche pour cela sur le hook qu'il appelle.
  *
  * La dépendance est OPTIONNELLE : sans fq-enhanced-combat, personne ne résout les
- * débuts de tour à 0 point de vie, et le tour se déroule normalement — le
- * comportement d'avant l'extraction, réglage désactivé.
+ * débuts de tour à 0 point de vie. Le moteur n'en tient pas moins sa propre règle,
+ * qui ne dépend pas de lui : un porteur à terre ne joue plus de carte, ne pioche
+ * pas et ne reçoit pas de main (cf. `ResourceHandler.isDown`).
  */
 
 /**

@@ -700,6 +700,92 @@ describe("buildCardRenderData — carte hors jeu : déjà jouée ce round, ou im
         expect(data.unplayableReason).toBe("");
     });
 
+    describe("porteur à terre (0 point de vie)", () => {
+        let blockedByDown;
+
+        beforeEach(() => {
+            blockedByDown = vi.spyOn(CardAffordability, "blockedByDown").mockReturnValue(true);
+        });
+
+        afterEach(() => {
+            blockedByDown.mockRestore();
+        });
+
+        it("la carte est hors jeu, et l'infobulle dit que son porteur est à 0 point de vie", () => {
+            const data = render(barOf(), manaCard());
+
+            expect(data.isUnplayable).toBe(true);
+            expect(data.unplayableReason).toBe("FQCARDENGINE.CardUnplayableDown");
+        });
+
+        it("le verdict est rendu pour la carte de la barre, sur SON acteur", () => {
+            const bar = barOf();
+            const card = manaCard();
+            let judgedFor;
+            blockedByDown.mockImplementation(() => {
+                judgedFor = Constants.actorCurrent;
+                return true;
+            });
+
+            render(bar, card);
+
+            expect(blockedByDown).toHaveBeenCalledExactlyOnceWith(card);
+            expect(judgedFor).toBe(bar.currentActor);
+        });
+
+        it("toute la main partage cette raison : elle passe avant « déjà jouée ce round » et avant le coût", () => {
+            globalThis.game.combat = {round: 3};
+            missingCost.mockReturnValue("mana");
+
+            const played = render(barOf(), manaCard({hasBeenPlayed: true, playedRound: "3"}));
+            const costly = render(barOf(), manaCard());
+
+            expect(played.unplayableReason).toBe("FQCARDENGINE.CardUnplayableDown");
+            expect(costly.unplayableReason).toBe("FQCARDENGINE.CardUnplayableDown");
+            expect(missingCost).not.toHaveBeenCalled();
+        });
+
+        it("pas de halo de réactif prêt sur une carte que le porteur à terre ne peut pas jouer", () => {
+            const ready = vi.spyOn(CardCondition, "isReactiveReady").mockReturnValue(true);
+
+            const data = render(barOf({isOwner: true}), manaCard({reactive: true}));
+
+            expect(data.isReactiveReady).toBe(false);
+            expect(ready).not.toHaveBeenCalled();
+            ready.mockRestore();
+        });
+
+        it("la carte qui relève son porteur reste en jeu, halo compris : son coût est jugé comme d'ordinaire", () => {
+            blockedByDown.mockReturnValue(false);
+            const ready = vi.spyOn(CardCondition, "isReactiveReady").mockReturnValue(true);
+
+            const data = render(barOf({isOwner: true}), manaCard({reactive: true, hp: "4"}));
+
+            expect(data.isUnplayable).toBe(false);
+            expect(data.unplayableReason).toBe("");
+            expect(data.isReactiveReady).toBe(true);
+            expect(missingCost).toHaveBeenCalledTimes(1);
+            ready.mockRestore();
+        });
+
+        it("la révélation de pioche ne juge pas non plus le porteur", () => {
+            const data = render(barOf(), manaCard(), {forceFace: true});
+
+            expect(blockedByDown).not.toHaveBeenCalled();
+            expect(data.isUnplayable).toBe(false);
+        });
+    });
+
+    it("sans espion : la barre d'un acteur à 0 point de vie grise sa carte, celle d'un acteur debout non", () => {
+        const downed = barOf();
+        downed.currentActor.system.attributes = {hp: {value: 0, max: 12}};
+        const standing = barOf();
+        standing.currentActor.system.attributes = {hp: {value: 5, max: 12}};
+
+        expect(render(downed, manaCard()).unplayableReason).toBe("FQCARDENGINE.CardUnplayableDown");
+        expect(render(standing, manaCard()).isUnplayable).toBe(false);
+    });
+
     describe("halo du réactif prêt : il promet une carte jouable", () => {
         let ready;
 

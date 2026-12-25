@@ -647,6 +647,8 @@
   "FQCARDENGINE.CardUnplayableMana": "Mana insuffisant",
   "FQCARDENGINE.CardUnplayableZeal": "Zèle insuffisant",
   "FQCARDENGINE.CardUnplayableDrop": "Pas assez de cartes à défausser",
+  "FQCARDENGINE.CardUnplayableDown": "À 0 point de vie",
+  "FQCARDENGINE.WarningMsgCarrierDown": "Impossible de jouer une carte à 0 point de vie",
   "FQCARDENGINE.InfoMsgSpellNotUsableThisTurn": "Cette carte n'est pas utilisable ce tour-ci",
   "FQCARDENGINE.InfoMsgSpellUsableThisTurn": "Vous pouvez jouer cette carte ce tour-ci",
   "FQCARDENGINE.InfoMsgNoAddedEffect": "Cette carte n'a aucun effet supplémentaire",

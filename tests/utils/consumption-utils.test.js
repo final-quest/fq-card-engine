@@ -128,6 +128,35 @@ describe("ResourceHandler", () => {
         });
     });
 
+    describe("isDown — l'acteur est-il à terre ?", () => {
+        const withHp = value => ({system: {attributes: {hp: {value}}}});
+
+        test.each([
+            ["0 point de vie", withHp(0)],
+            ["points de vie négatifs", withHp(-4)],
+            ["0 écrit en texte", withHp("0")]
+        ])("%s : oui", (_label, target) => {
+            expect(ResourceHandler.isDown(target)).toBe(true);
+        });
+
+        test.each([
+            ["1 point de vie", withHp(1)],
+            ["pleine santé", withHp(20)],
+            ["points de vie non chiffrés", withHp("—")],
+            ["points de vie absents", withHp(undefined)],
+            ["acteur sans points de vie", {system: {attributes: {}}}],
+            ["acteur sans données", {}],
+            ["aucun acteur", undefined],
+            ["null", null]
+        ])("%s : non", (_label, target) => {
+            expect(ResourceHandler.isDown(target)).toBe(false);
+        });
+
+        test("des points de vie temporaires ne relèvent pas", () => {
+            expect(ResourceHandler.isDown({system: {attributes: {hp: {value: 0, temp: 8}}}})).toBe(true);
+        });
+    });
+
     describe("touchesReserve — une mise à jour d'acteur change-t-elle ce qu'il peut payer ?", () => {
         test.each([
             ["points de vie", {system: {attributes: {hp: {value: 4}}}}],

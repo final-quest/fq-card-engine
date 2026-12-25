@@ -55,7 +55,8 @@ vi.mock("../../src/domain/engine/shared/resource-handler.js", () => ({
         applyHpModification: vi.fn(),
         createUserWarningMessage: vi.fn(),
         checkResources: vi.fn(),
-        validateUseSpellInTurn: vi.fn(() => true)
+        validateUseSpellInTurn: vi.fn(() => true),
+        isDown: vi.fn(() => false)
     }
 }));
 
@@ -344,6 +345,91 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         expect(await valueOf("-1")).toBe("-1");
         expect(await valueOf("* 2")).toBe("* 2");
         expect(await valueOf("")).toBe("");
+    });
+
+    describe("checkIfCanUseCard — porteur à terre (0 point de vie)", () => {
+        beforeEach(() => {
+            game.combat = null;
+            ResourceHandler.checkResources.mockReturnValue(true);
+            ResourceHandler.isDown.mockReturnValue(true);
+        });
+
+        afterEach(() => {
+            ResourceHandler.isDown.mockReturnValue(false);
+        });
+
+        it("une carte ordinaire est refusée, avec l'avertissement du porteur à terre", () => {
+            const result = CardEffect.checkIfCanUseCard(makeChoice({damage: "1d6"}), makeCard());
+
+            expect(result).toBe(false);
+            expect(ResourceHandler.isDown).toHaveBeenCalledWith(Constants.actorCurrent);
+            expect(ChatMessage.create).toHaveBeenCalledTimes(1);
+            expect(ChatMessage.create).toHaveBeenCalledWith(expect.objectContaining({
+                content: expect.stringContaining("FQCARDENGINE.WarningMsgCarrierDown")
+            }));
+        });
+
+        it("le refus passe avant tout le reste : ni condition évaluée, ni réserve contrôlée", () => {
+            const cardContent = makeChoice({customEvals: [{script: "1===2"}]});
+
+            expect(CardEffect.checkIfCanUseCard(cardContent, makeCard())).toBe(false);
+            expect(ChatMessage.create).toHaveBeenCalledTimes(1);
+            expect(ChatMessage.create).not.toHaveBeenCalledWith(expect.objectContaining({
+                content: expect.stringContaining("FQCARDENGINE.WarningMsgCardConditionNotMet")
+            }));
+            expect(ResourceHandler.checkResources).not.toHaveBeenCalled();
+        });
+
+        it("la carte réactive qui rend des points de vie à son porteur reste jouable : elle le relève", () => {
+            const result = CardEffect.checkIfCanUseCard(makeChoice({reactive: true, hp: 4}), makeCard());
+
+            expect(result).toBe(true);
+            expect(ChatMessage.create).not.toHaveBeenCalled();
+            expect(ResourceHandler.checkResources).toHaveBeenCalledTimes(1);
+        });
+
+        it("elle reste soumise aux autres règles : sans les réserves, elle est refusée", () => {
+            ResourceHandler.checkResources.mockReturnValue(false);
+
+            expect(CardEffect.checkIfCanUseCard(makeChoice({reactive: true, hp: 4}), makeCard())).toBe(false);
+        });
+
+        it.each([
+            ["réactive sans point de vie rendu", {reactive: true}],
+            ["réactive qui rend 0 point de vie", {reactive: true, hp: 0}],
+            ["réactive qui COÛTE des points de vie", {reactive: true, hp: -2}],
+            ["non réactive qui rend des points de vie", {hp: 4}],
+            ["non réactive qui soigne", {heal: "2d4"}]
+        ])("%s : refusée", (_label, choice) => {
+            expect(CardEffect.checkIfCanUseCard(makeChoice(choice), makeCard())).toBe(false);
+            expect(ChatMessage.create).toHaveBeenCalledWith(expect.objectContaining({
+                content: expect.stringContaining("FQCARDENGINE.WarningMsgCarrierDown")
+            }));
+        });
+
+        it("porteur debout : la règle ne dit rien", () => {
+            ResourceHandler.isDown.mockReturnValue(false);
+
+            expect(CardEffect.checkIfCanUseCard(makeChoice({damage: "1d6"}), makeCard())).toBe(true);
+            expect(ChatMessage.create).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("liftsCarrier — la carte qui relève son porteur", () => {
+        it.each([
+            [{reactive: true, hp: 1}, true],
+            [{reactive: true, hp: "6"}, true],
+            [{reactive: true, hp: 0}, false],
+            [{reactive: true, hp: -3}, false],
+            [{reactive: true, hp: ""}, false],
+            [{reactive: true}, false],
+            [{reactive: false, hp: 5}, false],
+            [{hp: 5}, false],
+            [undefined, false],
+            [null, false]
+        ])("%o → %s", (choice, expected) => {
+            expect(CardEffect.liftsCarrier(choice)).toBe(expected);
+        });
     });
 
     describe("checkIfCanUseCard — eval custom", () => {

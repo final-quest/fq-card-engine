@@ -29,6 +29,7 @@ const REVEAL_BACK_CLASS = "fq-draw-reveal-back";
 
 // Ce que dit l'infobulle d'une carte grisée : pourquoi elle est hors jeu.
 const PLAYED_THIS_ROUND_KEY = "FQCARDENGINE.CardUnplayablePlayedThisRound";
+const CARRIER_DOWN_KEY = "FQCARDENGINE.CardUnplayableDown";
 const MISSING_COST_KEYS = Object.freeze({
     hp: "FQCARDENGINE.CardUnplayableHp",
     action: "FQCARDENGINE.CardUnplayableAction",
@@ -351,12 +352,22 @@ export default class HandBoard {
         const cardContent = c.system.fq?.choices?.length ? c.system.fq?.choices[0] : {};
         const isPrepared = PreparedCard.isPrepared(c);
         const isPlayedThisRound = CardFqSystem.isPlayedThisRound(cardContent);
-        // Le coût se juge sur les réserves de l'ACTEUR DE CETTE BARRE, comme
-        // les bulles. Une carte déjà jouée ce round est hors jeu quoi qu'elle
-        // coûte, et la révélation de pioche présente les cartes sans les juger.
-        const missingCost = isPlayedThisRound || forceFace ? null
+        // Le verdict se rend pour l'ACTEUR DE CETTE BARRE, comme les bulles. Un
+        // porteur à terre ne joue plus rien, hors la carte qui le relève : cette
+        // raison-là passe avant les autres, toute sa main la partage. Une carte
+        // déjà jouée ce round est hors jeu quoi qu'elle coûte, et la révélation
+        // de pioche présente les cartes sans les juger.
+        const isCarrierDown = !forceFace
+            && ActorContext.runAsSync(this.currentActor, () => CardAffordability.blockedByDown(c));
+        const missingCost = isCarrierDown || isPlayedThisRound || forceFace ? null
             : ActorContext.runAsSync(this.currentActor, () => CardAffordability.missingCost(c));
-        const isUnplayable = isPlayedThisRound || !!missingCost;
+        const isUnplayable = isCarrierDown || isPlayedThisRound || !!missingCost;
+        let unplayableKey = MISSING_COST_KEYS[missingCost];
+        if (isCarrierDown) {
+            unplayableKey = CARRIER_DOWN_KEY;
+        } else if (isPlayedThisRound) {
+            unplayableKey = PLAYED_THIS_ROUND_KEY;
+        }
         return {
             // Bulles et description se lisent sur l'ACTEUR DE CETTE BARRE, pas sur
             // celui de la barre active : deux mains affichées de front n'ont ni le
@@ -364,12 +375,11 @@ export default class HandBoard {
             ...ActorContext.runAsSync(this.currentActor, () => DisplayCard.buildBaseCardRenderData(c, faceIndex)),
             hasBeenPlayed: cardContent?.hasBeenPlayed,
             isPlayedThisRound,
-            // Carte HORS JEU pour l'instant — déjà jouée ce round, ou impayable :
-            // les deux se lisent du même gris, la raison est dans l'infobulle.
+            // Carte HORS JEU pour l'instant — porteur à terre, carte déjà jouée ce
+            // round ou impayable : toutes se lisent du même gris, la raison est
+            // dans l'infobulle.
             isUnplayable,
-            unplayableReason: isUnplayable
-                ? game.i18n.localize(isPlayedThisRound ? PLAYED_THIS_ROUND_KEY : MISSING_COST_KEYS[missingCost])
-                : "",
+            unplayableReason: isUnplayable ? game.i18n.localize(unplayableKey) : "",
             isGenerated: Date.now() - (c.flags?.[FqCardEngineModule.moduleName]?.generatedAt ?? 0) < GENERATED_GLOW_DURATION_MS,
             // Le verdict s'évalue avec l'ACTEUR DE CETTE BARRE : c'est lui qui
             // jouerait la carte, et ses conditions (dégâts subis, effets, tour)

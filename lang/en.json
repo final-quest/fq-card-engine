@@ -650,6 +650,8 @@
   "FQCARDENGINE.CardUnplayableMana": "Not enough mana",
   "FQCARDENGINE.CardUnplayableZeal": "Not enough zeal",
   "FQCARDENGINE.CardUnplayableDrop": "Not enough cards to discard",
+  "FQCARDENGINE.CardUnplayableDown": "At 0 hit points",
+  "FQCARDENGINE.WarningMsgCarrierDown": "Cannot play a card at 0 hit points",
   "FQCARDENGINE.InfoMsgDamageBonus": "Add a damage bonus of {damage}",
   "FQCARDENGINE.InfoMsgHealBonus": "Add a healing bonus of {heal}",
   "FQCARDENGINE.WarningMsgCardConditionNotMet": "Card condition(s) not met",

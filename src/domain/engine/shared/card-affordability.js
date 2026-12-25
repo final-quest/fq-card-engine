@@ -12,6 +12,9 @@ const DICE_PATTERN = /\d*d\d+/i;
  * porteur ne peut pas payer, là, tout de suite. La main s'en sert pour griser
  * une carte impayable, comme elle grise déjà une carte jouée ce round.
  *
+ * Il dit aussi qu'un porteur à terre — 0 point de vie, la réserve qui les
+ * commande toutes — ne peut plus rien jouer, hors la carte qui le relève.
+ *
  * Le verdict porte sur les mêmes nombres que ceux du jeu : chaque choix est
  * résolu comme au jeu (bonus de caractéristiques, variables, données dérivées)
  * avant d'être confronté aux réserves de l'acteur COURANT — l'appelant se place
@@ -53,6 +56,47 @@ export default class CardAffordability {
     }
 
     /**
+     * Résout un choix comme au jeu, ses variables libres à leur valeur minimale.
+     *
+     * @param {object} choice - Le choix, non résolu.
+     *
+     * @returns {object} Une copie résolue du choix ; l'original reste intact.
+     */
+    static #resolveAtMinimum(choice) {
+        const {hasVariables} = CardFqSystem.choiceVariables(choice);
+        const bounds = hasVariables ? CardEffect.chosenXYBounds(choice) : null;
+        return CardEffect.resolveForSilentCheck(choice, {
+            hasVariables, xValue: bounds?.x.min, yValue: bounds?.y.min
+        });
+    }
+
+    /**
+     * Indique si l'acteur courant est à terre (0 point de vie) sans que la
+     * carte puisse le relever : le jeu de n'importe lequel de ses choix serait
+     * refusé (cf. {@link CardEffect.blockedByDown}). Seule y échappe la carte
+     * dont un choix, réactif, rend des points de vie à son porteur.
+     *
+     * Ne lève jamais : à terre, une carte dont un choix ne se laisse pas lire
+     * reste hors jeu comme les autres.
+     *
+     * @param {Card} [card] - La carte.
+     *
+     * @returns {boolean} True si la carte est hors jeu parce que son porteur est à terre.
+     */
+    static blockedByDown(card) {
+        if (!ResourceHandler.isDown(Constants.actorCurrent)) {
+            return false;
+        }
+        try {
+            return !(card?.system?.fq?.choices ?? [])
+                .some(choice => CardEffect.liftsCarrier(CardAffordability.#resolveAtMinimum(choice)));
+        } catch (error) {
+            console.error("fq-card-engine | Choix de la carte illisible, carte tenue pour hors jeu", error);
+            return true;
+        }
+    }
+
+    /**
      * Nomme ce qui manque à l'acteur courant pour payer UN choix d'une carte.
      *
      * Un choix à variable libre (X, Y saisis par le joueur) est jugé à sa valeur
@@ -67,11 +111,7 @@ export default class CardAffordability {
      * @returns {?string} Le coût impayable — `hp`, `action`, `mana`, `zeal` ou `drop` —, ou null.
      */
     static missingCostOfChoice(choice, card) {
-        const {hasVariables} = CardFqSystem.choiceVariables(choice);
-        const bounds = hasVariables ? CardEffect.chosenXYBounds(choice) : null;
-        const resolved = CardEffect.resolveForSilentCheck(choice, {
-            hasVariables, xValue: bounds?.x.min, yValue: bounds?.y.min
-        });
+        const resolved = CardAffordability.#resolveAtMinimum(choice);
         CardAffordability.randomCosts(choice).forEach(field => delete resolved[field]);
         return ResourceHandler.missingResource(resolved, Constants.actorCurrent)
             ?? (DiscardCost.canPay(resolved, card) ? null : CardAffordability.DROP);

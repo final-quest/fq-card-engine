@@ -3,7 +3,7 @@ import TradingCards, {DECK_TYPE, HAND_TYPE, PILE_TYPE} from "../trading/trading-
 import {actorsWithHand} from "../trading/card-stacks.js";
 import {createWarning} from "../../core/utils/chat.utils.js";
 import {socket} from "../../hook/integration/socketlib.hook.js";
-import {deathSaveSkipsTurn} from "../../core/utils/enhanced-combat.utils.js";
+import ResourceHandler from "./shared/resource-handler.js";
 
 /**
  * Action FQ déclenchée par les hooks Foundry pendant le changement d'état du combat : réinitialisation des
@@ -211,15 +211,15 @@ export default class CombatTurn {
      * joueur qui mène plusieurs personnages les voit tous recevoir leur main.
      *
      * Un personnage déjà à terre à l'ouverture du combat ne reçoit pas de main : il
-     * n'aura pas de tour à jouer tant qu'un jet de sauvegarde ne l'a pas remis
-     * debout, et la pioche de début de tour lui est refusée pour la même raison.
+     * ne peut rien jouer tant qu'il n'est pas remis debout, et la pioche de début
+     * de tour lui est refusée pour la même raison.
      *
      * @param {object[]} combatants - Les combattants du combat.
      *
      * @returns {Promise<void>}
      */
     static async drawHand(combatants) {
-        for (const combatant of combatants.filter(c => !deathSaveSkipsTurn(c.actor))) {
+        for (const combatant of combatants.filter(c => !ResourceHandler.isDown(c.actor))) {
             const actor = combatant.actor;
             const deck = TradingCards.getFirstDeck(actor?.id, DECK_TYPE, false);
             const hand = TradingCards.getFirstDeck(actor?.id, HAND_TYPE, false);

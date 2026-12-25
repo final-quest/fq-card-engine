@@ -8,6 +8,7 @@ import Minion from "../domain/engine/shared/minion.js";
 import ZoneWall from "../domain/engine/shared/zone-wall.js";
 import TickSources from "../domain/engine/shared/tick-sources.js";
 import Fx from "../domain/engine/shared/fx.js";
+import ResourceHandler from "../domain/engine/shared/resource-handler.js";
 
 Hooks.on("deleteCombat", async function (combat, _delta) {
     if (CombatTurn.isLocalUserFirstActiveGM()) {
@@ -147,7 +148,9 @@ Hooks.on("combatTurnChange", async function (combat, prior, _current) {
 
             if (deck && hand) {
                 CombatTurn.resetSacrificedMinion(combatants);
-                if (actor.system.fq.cards?.pick) {
+                // Un porteur à terre ne pioche pas, que fq-enhanced-combat prenne
+                // ou non son tour en charge : il ne pourrait rien jouer de sa main.
+                if (actor.system.fq.cards?.pick && !ResourceHandler.isDown(actor)) {
                     await CombatTurn.drawWithRecall(CombatTurn.drawingUserFor(actor), actor, hand, deck,
                         actor.system.fq.cards.pick);
                 }
@@ -159,8 +162,9 @@ Hooks.on("combatTurnChange", async function (combat, prior, _current) {
     // Cartes automatiques : hors du bloc MJ, car le rejeu s'exécute sur le client
     // du PORTEUR — le pipeline de jeu lit le personnage de l'utilisateur courant et
     // pose ses cibles. Chaque client ne traite donc que ses propres cartes.
-    // Un porteur à terre ne rejoue rien : son tour appartient au jet de sauvegarde.
-    if (!deathSaveSkipsTurn(combat.combatant?.actor)) {
+    // Un porteur à terre ne rejoue rien : le jeu de ses cartes lui est refusé, et
+    // son tour appartient au jet de sauvegarde quand fq-enhanced-combat le résout.
+    if (!ResourceHandler.isDown(combat.combatant?.actor)) {
         await AutoCard.playTurnAutoCards();
     }
 });

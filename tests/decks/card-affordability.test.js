@@ -16,7 +16,8 @@ vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({socket: {execute
 
 globalThis.socketlib = {registerModule: vi.fn(() => ({register: vi.fn()}))};
 
-const {mountWorld, ensureEngineLoaded, connectHarnessUser, wrapCard, makeHandCard} = await import("./play-harness.js");
+const {mountWorld, ensureEngineLoaded, connectHarnessUser, wrapCard, makeHandCard, playChoice}
+    = await import("./play-harness.js");
 const {installDeterministicRoll} = await import("./deterministic-roll.js");
 const {default: CardAffordability} = await import("../../src/domain/engine/shared/card-affordability.js");
 const {default: CardEffect} = await import("../../src/domain/engine/shared/card-effect.js");
@@ -365,6 +366,215 @@ describe("CardAffordability — ce qui manque pour payer une carte", () => {
                 expect(CardAffordability.missingCost(wrapCard(card)), card.name).not.toBeNull();
             });
             expect(consoleError).not.toHaveBeenCalled();
+        });
+    });
+});
+
+describe("CardAffordability — porteur à terre (0 point de vie)", () => {
+    let consoleError;
+
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        await ensureEngineLoaded();
+        consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        consoleError.mockRestore();
+    });
+
+    describe("blockedByDown — ce que la main grise", () => {
+        test("porteur debout : aucune carte n'est hors jeu pour cette raison", () => {
+            givenWorld({hp: 1});
+
+            expect(CardAffordability.blockedByDown(cardWith({damage: "1d6"}))).toBe(false);
+            expect(CardAffordability.blockedByDown(cardWith({reactive: true, hp: "3"}))).toBe(false);
+        });
+
+        test.each([
+            ["une attaque", {damage: "1d6", action: "-1"}],
+            ["une carte gratuite", {action: ""}],
+            ["un soin", {heal: "2d4", action: "-1"}],
+            ["une réactive ordinaire", {reactive: true, damage: "1d6"}],
+            ["une réactive qui COÛTE des points de vie", {reactive: true, hp: "-2"}],
+            ["une carte non réactive qui rend des points de vie", {hp: "5"}]
+        ])("à terre, %s est hors jeu", (_label, choice) => {
+            givenWorld({hp: 0});
+
+            expect(CardAffordability.blockedByDown(cardWith(choice))).toBe(true);
+        });
+
+        test.each([
+            ["en nombre fixe", "4"],
+            ["par une caractéristique", "2*@str"],
+            ["aux dés", "1d4"]
+        ])("à terre, la réactive qui rend des points de vie %s reste en jeu : elle relève son porteur", (_label, hp) => {
+            givenWorld({hp: 0});
+
+            expect(CardAffordability.blockedByDown(cardWith({reactive: true, hp}))).toBe(false);
+        });
+
+        test("à terre, la même réactive ne relève personne si sa caractéristique ne rend rien", () => {
+            mountWorld({character: {system: {abilities: {str: {mod: 0}}, attributes: {hp: {value: 0}}}}});
+            installDeterministicRoll();
+            connectHarnessUser();
+
+            expect(CardAffordability.blockedByDown(cardWith({reactive: true, hp: "2*@str"}))).toBe(true);
+        });
+
+        test("points de vie négatifs : à terre aussi", () => {
+            givenWorld({hp: -3});
+
+            expect(CardAffordability.blockedByDown(cardWith({damage: "1d6"}))).toBe(true);
+        });
+
+        test("carte à plusieurs choix : en jeu dès qu'UN choix relève son porteur", () => {
+            givenWorld({hp: 0});
+
+            expect(CardAffordability.blockedByDown(cardWithChoices([{damage: "1d6"}, {reactive: true, hp: "3"}]))).toBe(false);
+            expect(CardAffordability.blockedByDown(cardWithChoices([{damage: "1d6"}, {heal: "1d6"}]))).toBe(true);
+        });
+
+        test("le verdict ne publie rien, ne modifie ni la carte ni le personnage", () => {
+            givenWorld({hp: 0});
+            const card = cardWith({reactive: true, hp: "2*@str"});
+            const before = JSON.stringify(card.system.fq.choices);
+
+            CardAffordability.blockedByDown(card);
+
+            expect(JSON.stringify(card.system.fq.choices)).toBe(before);
+            expect(globalThis.ChatMessage.create).not.toHaveBeenCalled();
+            expect(globalThis.game.user.character.update).not.toHaveBeenCalled();
+        });
+
+        test("à terre, un choix illisible laisse la carte hors jeu, sans rien lever", () => {
+            givenWorld({hp: 0});
+            const resolve = vi.spyOn(CardEffect, "resolveForSilentCheck").mockImplementation(() => {
+                throw new Error("formule cassée");
+            });
+
+            expect(CardAffordability.blockedByDown(cardWith({reactive: true, hp: "3"}))).toBe(true);
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            resolve.mockRestore();
+        });
+
+        test("debout, un choix illisible n'est même pas lu", () => {
+            givenWorld({hp: 5});
+            const resolve = vi.spyOn(CardEffect, "resolveForSilentCheck");
+
+            expect(CardAffordability.blockedByDown(cardWith({reactive: true, hp: "3"}))).toBe(false);
+            expect(resolve).not.toHaveBeenCalled();
+            resolve.mockRestore();
+        });
+
+        test.each([
+            ["carte absente", undefined],
+            ["carte sans choix", {system: {fq: {choices: []}}}]
+        ])("à terre, %s : hors jeu comme le reste de la main", (_label, card) => {
+            givenWorld({hp: 0});
+
+            expect(CardAffordability.blockedByDown(card)).toBe(true);
+        });
+    });
+
+    describe("cartes réelles du dépôt", () => {
+        const cards = fs.readdirSync(DECKS_DIR).filter(file => file.endsWith(".json"))
+            .flatMap(file => JSON.parse(fs.readFileSync(path.join(DECKS_DIR, file), "utf-8")).cards ?? []);
+
+        /**
+         * Monte un porteur à terre, d'une Dextérité donnée.
+         *
+         * @param {number} dexMod - Son modificateur de Dextérité.
+         *
+         * @returns {void}
+         */
+        const givenDownedCarrier = dexMod => {
+            mountWorld({character: {system: {abilities: {dex: {mod: dexMod}}, attributes: {hp: {value: 0}}}}});
+            installDeterministicRoll();
+            connectHarnessUser();
+        };
+
+        const stillInPlay = () => cards.filter(card => !CardAffordability.blockedByDown(wrapCard(card)))
+            .map(card => card.name);
+
+        test("à terre, chaque carte se laisse juger sans erreur", () => {
+            givenDownedCarrier(3);
+
+            cards.forEach(card => CardAffordability.blockedByDown(wrapCard(card)));
+
+            expect(consoleError).not.toHaveBeenCalled();
+        });
+
+        test("à terre, « Vive-Esquive » reste en jeu : elle rend des points de vie quand son porteur vient d'en perdre", () => {
+            givenDownedCarrier(3);
+
+            expect(stillInPlay()).toContain("FQCARDTITLE.QuickDodge");
+        });
+
+        test("à terre, toute carte encore en jeu est une réactive qui rend des points de vie", () => {
+            givenDownedCarrier(3);
+            const names = new Set(stillInPlay());
+
+            cards.filter(card => names.has(card.name)).forEach(card => {
+                expect(card.system.fq.choices.some(choice => choice.reactive
+                    && String(choice.hp ?? "").trim() !== "" && !String(choice.hp).trim().startsWith("-")), card.name)
+                    .toBe(true);
+            });
+            expect(names.size).toBeLessThan(cards.length);
+        });
+
+        test("debout, aucune carte du dépôt n'est hors jeu pour cette raison", () => {
+            givenWorld({hp: 1});
+
+            expect(cards.filter(card => CardAffordability.blockedByDown(wrapCard(card)))).toEqual([]);
+        });
+    });
+
+    describe("au jeu : le moteur refuse ce que la main grise", () => {
+        const downed = {character: {system: {attributes: {hp: {value: 0, max: 20}}}}};
+        const standing = {character: {system: {attributes: {hp: {value: 1, max: 20}}}}};
+
+        const warnedDown = result => result.chatMessages
+            .some(message => String(message?.content ?? "").includes("FQCARDENGINE.WarningMsgCarrierDown"));
+
+        test("à terre, une carte ordinaire est refusée : rien n'est payé, rien n'est défaussé", async () => {
+            const result = await playChoice(basicCard({damage: "1d6", action: "-2", mana: "-1"}), 0, {world: downed});
+
+            expect(warnedDown(result)).toBe(true);
+            expect(result.updates).toEqual([]);
+            expect(result.hpCalls).toEqual([]);
+            expect(result.logCalls).toEqual([]);
+            expect(result.passCalls).toEqual([]);
+        });
+
+        test("à 1 point de vie, la même carte se joue", async () => {
+            const result = await playChoice(basicCard({damage: "1d6", action: "-2", mana: "-1"}), 0, {world: standing});
+
+            expect(warnedDown(result)).toBe(false);
+            expect(result.logCalls).toHaveLength(1);
+            expect(result.passCalls).toHaveLength(1);
+        });
+
+        test("à terre, la réactive qui rend des points de vie se joue, et relève son porteur", async () => {
+            const result = await playChoice(basicCard({reactive: true, hp: "4", action: ""}), 0, {world: downed});
+
+            expect(warnedDown(result)).toBe(false);
+            expect(result.logCalls).toHaveLength(1);
+            expect(result.updates.map(([change]) => change)).toContainEqual({"system.attributes.hp.value": 4});
+        });
+
+        test("à terre, une réactive sans point de vie rendu est refusée", async () => {
+            const result = await playChoice(basicCard({reactive: true, damage: "1d6", action: ""}), 0, {world: downed});
+
+            expect(warnedDown(result)).toBe(true);
+            expect(result.logCalls).toEqual([]);
+        });
+
+        test("à terre, une carte qui fait piocher ne pioche pas", async () => {
+            const result = await playChoice(basicCard({draw: "2", action: ""}), 0, {world: downed});
+
+            expect(warnedDown(result)).toBe(true);
+            expect(result.draws).toEqual([]);
         });
     });
 });

@@ -973,6 +973,31 @@ export default class CardEffect {
         }
     }
 
+    /**
+     * Indique si un choix RELÈVE son porteur : une carte réactive qui lui rend
+     * des points de vie. C'est la seule qu'un porteur à terre peut encore jouer
+     * — elle répond aux dégâts qui viennent de le faire tomber.
+     *
+     * @param {object} [cardContent] - Le contenu (choix) de la carte, déjà résolu.
+     *
+     * @returns {boolean} True si le choix est réactif et rend des points de vie à son porteur.
+     */
+    static liftsCarrier(cardContent) {
+        return !!cardContent?.reactive && Number(cardContent?.hp) > 0;
+    }
+
+    /**
+     * Indique si l'acteur courant est à terre (0 point de vie) sans que ce
+     * choix puisse le relever : il ne joue alors plus rien.
+     *
+     * @param {object} [cardContent] - Le contenu (choix) de la carte, déjà résolu.
+     *
+     * @returns {boolean} True si le jeu de ce choix est refusé parce que son porteur est à terre.
+     */
+    static blockedByDown(cardContent) {
+        return ResourceHandler.isDown(Constants.actorCurrent) && !CardEffect.liftsCarrier(cardContent);
+    }
+
     //Display damage dices
     /**
      * Vérifie l'ensemble des conditions permettant de jouer une carte : scripts
@@ -988,6 +1013,12 @@ export default class CardEffect {
      * @returns {boolean} True si la carte peut être jouée, false sinon.
      */
     static checkIfCanUseCard(cardContent, card, to) {
+
+        if (CardEffect.blockedByDown(cardContent)) {
+            createWarning(game.i18n.localize("FQCARDENGINE.WarningMsgCarrierDown"),
+                {actor: Constants.actorCurrent, notify: true});
+            return false;
+        }
 
         const conditions = CardCondition.evaluate(cardContent, card, to);
         if (!conditions.ok) {

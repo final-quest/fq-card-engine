@@ -77,6 +77,23 @@ export default class ResourceHandler {
     }
 
     /**
+     * Indique si un acteur est à terre : ses points de vie sont à 0 ou en
+     * dessous. Un acteur sans points de vie chiffrés n'est jamais à terre.
+     *
+     * Même définition que fq-enhanced-combat, qui résout les jets de sauvegarde
+     * contre la mort ; elle est tenue ici pour que le moteur de cartes sache,
+     * avec ou sans lui, qu'un porteur à terre ne joue ni ne pioche plus.
+     *
+     * @param {object} [actor] - L'acteur inspecté.
+     *
+     * @returns {boolean} True si l'acteur est à 0 point de vie ou moins.
+     */
+    static isDown(actor) {
+        const hp = Number(actor?.system?.attributes?.hp?.value);
+        return Number.isFinite(hp) && hp <= 0;
+    }
+
+    /**
      * Nomme la première réserve qui manque à l'acteur pour payer les coûts
      * indiqués : le même verdict que {@link ResourceHandler.checkResources},
      * sans rien publier, pour qui doit dire LAQUELLE manque — la main, qui
