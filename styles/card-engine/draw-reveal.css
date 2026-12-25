@@ -135,22 +135,84 @@
     transition: opacity 0.4s ease-out;
 }
 
-/* La volée de cartes, agrandie et centrée. --fq-scale est fixé en JS. */
+/* La scène : une RANGÉE de cartes par barre de main (draw-reveal.js). Une
+   seule main y occupe toute la largeur ; plusieurs mains révélées ensemble s'y
+   répartissent en colonnes, la dernière ligne centrée. --fq-scale et
+   --fq-reveal-columns sont fixés en JS. */
 .fq-draw-reveal-stage {
     --fq-scale: 2.4;
+    --fq-reveal-columns: 1;
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
+    align-content: center;
     justify-content: center;
-    gap: calc(var(--fq-card-w) * var(--fq-scale) * 0.10);
+    width: 90vw;
+    row-gap: calc(var(--fq-card-h) * var(--fq-scale) * 0.12);
+    pointer-events: none;
+}
+
+/* La rangée d'une barre : le nom de son personnage, puis ses cartes. C'est
+   elle, et non la scène, qui est aspirée : chaque rangée file vers SA barre. */
+.fq-draw-reveal-group {
+    flex: 0 0 calc(100% / var(--fq-reveal-columns, 1));
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     transform: translate(0, 0) scale(1);
     opacity: 1;
-    pointer-events: none;
     /* Aspiration en ease-in : part lentement puis accélère vers la main. */
     transition: transform 0.62s cubic-bezier(0.6, 0, 0.9, 0.25), opacity 0.62s ease-in;
 }
 
-/* Aspiration vers la barre de main (direction calculée en JS). */
-.fq-draw-reveal-overlay.fq-draw-reveal-out .fq-draw-reveal-stage {
+.fq-draw-reveal-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--fq-card-w) * var(--fq-scale) * 0.10);
+}
+
+/* Le nom du personnage : inutile tant qu'une seule main est révélée. */
+.fq-draw-reveal-group-label {
+    display: none;
+    max-width: 96%;
+    margin-bottom: calc(var(--fq-card-w) * var(--fq-scale) * 0.10);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: clamp(0.95rem, 1.5vw, 1.5rem);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(var(--fq-cream-rgb), 0.98);
+    text-shadow: 0 0 14px var(--fq-gold-glow),
+                 0 2px 8px rgba(var(--fq-black-rgb), 0.9);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+
+.fq-draw-reveal-multi .fq-draw-reveal-group-label {
+    display: block;
+}
+
+/* Plusieurs mains à l'écran : chaque rangée se resserre en éventail, une carte
+   recouvrant un peu sa voisine de gauche — les bulles de coût, à gauche de
+   chaque carte, restent visibles (MULTI_OVERLAP, draw-reveal.js). */
+.fq-draw-reveal-multi .fq-draw-reveal-row {
+    gap: 0;
+}
+
+.fq-draw-reveal-multi .fq-draw-reveal-card.fq-card-engine-card + .fq-draw-reveal-card.fq-card-engine-card,
+.fq-draw-reveal-multi .fq-draw-reveal-card.fq-card + .fq-draw-reveal-card.fq-card {
+    margin-left: calc(-1 * var(--fq-card-w) * var(--fq-scale) * 0.12) !important;
+}
+
+.fq-draw-reveal-overlay.fq-draw-reveal-in .fq-draw-reveal-group-label {
+    opacity: 1;
+}
+
+/* Aspiration vers la barre de main (direction calculée en JS, par rangée). */
+.fq-draw-reveal-overlay.fq-draw-reveal-out .fq-draw-reveal-group {
     transform: translate(var(--fq-reveal-out-x, 0px), var(--fq-reveal-out-y, 40vh)) scale(0.08);
     opacity: 0;
 }
@@ -207,7 +269,10 @@
     }
 }
 
-/* Carte révélée : neutralise le chevauchement de la main, état initial d'entrée. */
+/* Carte révélée : neutralise le chevauchement de la main, état initial d'entrée.
+   La taille est en transition : quand une autre main rejoint la révélation, les
+   cartes déjà là — encore dos visible — rapetissent en douceur pour lui faire
+   place. */
 .fq-draw-reveal-card.fq-card,
 .fq-draw-reveal-card.fq-card-engine-card {
     margin-left: 0 !important;
@@ -215,6 +280,7 @@
     transform: translateY(40px) scale(0.6);
     z-index: 10 !important;
     cursor: pointer;
+    transition: width 0.25s ease, height 0.25s ease;
 }
 
 .fq-draw-reveal-overlay.fq-draw-reveal-in .fq-draw-reveal-card {
@@ -328,6 +394,7 @@
 @media (prefers-reduced-motion: reduce) {
     .fq-draw-reveal-overlay,
     .fq-draw-reveal-stage,
+    .fq-draw-reveal-group,
     .fq-draw-reveal-flipper,
     .fq-draw-reveal-card {
         transition-duration: 0.01ms !important;

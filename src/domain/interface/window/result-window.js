@@ -49,7 +49,7 @@ const SHAPED_DICE = Object.freeze(new Set([4, 6, 8, 10, 12, 20]));
  * plus personne ne l'attend.
  *
  * Le calque est construit en JavaScript et non par un gabarit, comme la
- * révélation de pioche (`HandBoard#playDrawReveal`) : c'est une mise en scène
+ * révélation de pioche (`DrawReveal`) : c'est une mise en scène
  * impérative, dont chaque étape manipule le DOM qu'elle vient de révéler.
  *
  * Toutes les méthodes sont statiques : la classe sert de namespace.

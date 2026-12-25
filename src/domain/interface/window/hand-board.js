@@ -9,8 +9,7 @@ import ResourceHandler from "../../engine/shared/resource-handler.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
-import {wrapCardFaces} from "./card-flip.js";
-import UiSound from "../ui-sound.js";
+import DrawReveal from "./draw-reveal.js";
 import {renderGauges} from "./char-gauges.js";
 import {fqClassColor} from "../../classes.js";
 import Constants, {PREPARED_FLAG} from "../../constants.js";
@@ -21,11 +20,6 @@ const GENERATED_GLOW_DURATION_MS = 24000;
 // d'armement (`fq-card--arming`, styles/card-engine/card.css) : un peu plus que
 // la durée de l'animation, pour qu'un rendu parti en retard la joue en entier.
 const ARMING_BURST_DURATION_MS = 1200;
-
-// Classes de la structure de retournement des cartes révélées à la pioche
-// (styles/card-engine/draw-reveal.css).
-const REVEAL_FLIP_CLASS = "fq-draw-reveal-flipper";
-const REVEAL_BACK_CLASS = "fq-draw-reveal-back";
 
 // Ce que dit l'infobulle d'une carte grisée : pourquoi elle est hors jeu.
 const PLAYED_THIS_ROUND_KEY = "FQCARDENGINE.CardUnplayablePlayedThisRound";
@@ -68,24 +62,6 @@ function effectActor(effect) {
  * l'utilisateur.
  */
 export default class HandBoard {
-    /**
-     * Numéro de la dernière révélation de pioche lancée, toutes barres
-     * confondues. Chaque révélation retient le sien et renonce dès qu'il est
-     * dépassé : c'est lui qui désigne la plus récente
-     * (cf. {@link HandBoard#playDrawReveal}).
-     *
-     * @type {number}
-     */
-    static drawRevealToken = 0;
-
-    /**
-     * De quoi couper net la révélation actuellement à l'écran, toutes barres
-     * confondues, ou null quand aucune ne s'affiche.
-     *
-     * @type {Function|null}
-     */
-    static drawRevealCancel = null;
-
     /**
      * Construit les données de gabarit d'une barre pour `hand.hbs` : `id` et
      * `manualActions` (droits étendus sur les cartes — reprise inchangée de
@@ -791,246 +767,74 @@ export default class HandBoard {
     }
 
     /**
-     * Révèle les cartes en tampon en CHASSANT la révélation à l'écran s'il y en
-     * a une : une seule peut l'occuper à la fois (deux voiles superposés
-     * rendraient les cartes illisibles et les aspirations se marcheraient
-     * dessus), et c'est la plus récente qui gagne.
-     *
-     * Rien n'est mis en file d'attente : les cartes de la révélation coupée ne
-     * sont pas rejouées. Elles sont déjà en main, cette mise en scène est
-     * purement cosmétique.
-     *
-     * L'annulation est portée par la CLASSE : les barres partagent l'écran,
-     * chacune chasse donc aussi celles des autres.
+     * Fait révéler les cartes en tampon et le vide. La mise en scène appartient
+     * à {@link DrawReveal} : une seule révélation occupe l'écran, toutes barres
+     * confondues — celle d'une autre barre encore dos visible accueille ces
+     * cartes dans une rangée à part, sinon elles ouvrent la leur.
      *
      * @returns {void}
      */
     flushDrawReveal() {
-        const t = this;
-        const cards = t._drawRevealBuffer.slice();
-        t._drawRevealBuffer = [];
+        const cards = this._drawRevealBuffer.slice();
+        this._drawRevealBuffer = [];
         if (cards.length === 0) {
             return;
         }
-        if (HandBoard.drawRevealCancel) {
-            HandBoard.drawRevealCancel();
-        }
-        t.playDrawReveal(cards).catch(e => console.error("fq-card-engine | Révélation de pioche impossible", e));
+        DrawReveal.show(this.drawRevealSource(), cards)
+            .catch(e => console.error("fq-card-engine | Révélation de pioche impossible", e));
     }
 
     /**
-     * Joue une animation cosmétique de révélation des cartes piochées : un voile
-     * noir plein écran apparaît, les cartes arrivent DOS VISIBLE, se retournent
-     * d'elles-mêmes pour dévoiler leur face (rendue via le même gabarit `card.hbs`
-     * que la main), sont maintenues brièvement, puis « aspirées » vers la barre de
-     * main de cette barre avant que le voile ne se dissolve. Purement local et
-     * cosmétique — aucun impact sur le moteur, aucun socket. Un clic n'importe où
-     * accélère/passe l'animation.
+     * Ce que cette barre fournit à la révélation de ses cartes piochées : son
+     * identifiant (c'est vers elle que ses cartes sont aspirées), le nom de son
+     * personnage (affiché quand plusieurs mains sont révélées ensemble), et de
+     * quoi rendre ses cartes à l'identique de sa main.
      *
-     * @param {Card[]} cards - Les cartes réellement piochées à révéler.
-     *
-     * @returns {Promise<void>} Résolue quand le voile est monté à l'écran ; la
-     *                          suite de l'animation se déroule ensuite seule.
+     * @returns {object} La source de révélation (cf. `RevealSource`, draw-reveal.js).
      */
-    async playDrawReveal(cards) {
-        if (!Array.isArray(cards) || cards.length === 0) {
-            return;
-        }
-        // Numéro de cette révélation : toute révélation lancée après elle le
-        // dépasse et la rend caduque (cf. flushDrawReveal).
-        const token = ++HandBoard.drawRevealToken;
+    drawRevealSource() {
         const t = this;
-        const count = cards.length;
+        return {
+            id: t.id,
+            label: t.currentActor?.name ?? "",
+            renderCard: card => t.renderRevealCard(card),
+            backImage: card => DisplayCard.getImgFromCard(card, null),
+            fit: root => DisplayCard.fitDescriptionSize(root),
+            takeBanner: () => HandBoard.takeShuffleBanner()
+        };
+    }
 
-        const overlay = document.createElement("div");
-        overlay.className = "fq-draw-reveal-overlay";
-        const stage = document.createElement("div");
-        stage.className = "fq-draw-reveal-stage";
-        overlay.appendChild(stage);
+    /**
+     * Rend une carte piochée face avant, par le même gabarit que la main.
+     *
+     * @param {Card} card - La carte piochée.
+     *
+     * @returns {Promise<Element>} L'élément de la carte.
+     */
+    async renderRevealCard(card) {
+        const html = await foundry.applications.handlebars.renderTemplate(
+            "modules/fq-card-engine/src/templates/board/card.hbs", this.buildCardRenderData(card, {forceFace: true}));
+        return $(html)[0];
+    }
 
-        // Bannière de remélange : le titre doré, et sous lui le bilan de fatigue en
-        // rouge quand le remélange a coûté un rang d'épuisement et des points de vie.
+    /**
+     * Prend la bannière de remélange en attente, s'il y en a une de fraîche :
+     * le titre « défausse mélangée dans le deck », et le bilan de fatigue quand
+     * le remélange a coûté un rang d'épuisement et des points de vie. La
+     * bannière est consommée : elle ne s'affichera qu'une fois.
+     *
+     * @returns {?{title: string, detail: ?string}} Ses deux lignes, ou null.
+     */
+    static takeShuffleBanner() {
         const shuffleReveal = FqCardEngineModule.pendingShuffleReveal;
         FqCardEngineModule.pendingShuffleReveal = null;
-        if (shuffleReveal && (Date.now() - shuffleReveal.at) < 10000) {
-            const banner = document.createElement("div");
-            banner.className = "fq-draw-reveal-banner";
-            const title = document.createElement("span");
-            title.className = "fq-draw-reveal-banner-title";
-            title.textContent = game.i18n.localize("FQCARDENGINE.InfoMsgDeckShuffledSelf");
-            banner.appendChild(title);
-            const fatigueText = formatFatigue(shuffleReveal.fatigue);
-            if (fatigueText) {
-                const fatigueLine = document.createElement("span");
-                fatigueLine.className = "fq-draw-reveal-banner-fatigue";
-                fatigueLine.textContent = fatigueText;
-                banner.appendChild(fatigueLine);
-            }
-            overlay.appendChild(banner);
+        if (!shuffleReveal || (Date.now() - shuffleReveal.at) >= 10000) {
+            return null;
         }
-
-        // Taille responsive : cartes aussi grandes que possible selon la hauteur
-        // d'écran, mais assez petites pour que toute la volée tienne en largeur.
-        const scaleByHeight = (window.innerHeight * 0.55) / 130;
-        const scaleByWidth = (window.innerWidth * 0.9) / (count * 94 * 1.15);
-        const scale = Math.max(1.6, Math.min(scaleByHeight, scaleByWidth, 5));
-        stage.style.setProperty("--fq-scale", scale);
-
-        // Rend chaque carte piochée face avant, à l'identique de la main, puis
-        // monte sa structure de retournement : c'est le dos qui est montré
-        // d'abord, la face n'arrive qu'au demi-tour.
-        const elements = await Promise.all(cards.map(async (c, i) => {
-            const renderData = t.buildCardRenderData(c, {forceFace: true});
-            const html = await foundry.applications.handlebars.renderTemplate(
-                "modules/fq-card-engine/src/templates/board/card.hbs", renderData);
-            const el = $(html)[0];
-            el.classList.add("fq-draw-reveal-card");
-            wrapCardFaces(el, {
-                flipClass: REVEAL_FLIP_CLASS,
-                backClass: REVEAL_BACK_CLASS,
-                backImg: DisplayCard.getImgFromCard(c, null)
-            });
-            // Léger éventail : rotation centrée autour du milieu de la volée.
-            const rot = (i - (count - 1) / 2) * 5;
-            el.style.setProperty("--fq-reveal-rot", rot + "deg");
-            el.style.setProperty("--fq-reveal-delay", (i * 90) + "ms");
-            return el;
-        }));
-        // Le rendu des gabarits est asynchrone : une pioche survenue pendant ce
-        // temps a déjà pris la main, et monter ce voile-ci le superposerait au sien.
-        if (token !== HandBoard.drawRevealToken) {
-            return;
-        }
-        elements.forEach(el => stage.appendChild(el));
-
-        document.body.appendChild(overlay);
-        UiSound.play(UiSound.EVENT.DRAW);
-        DisplayCard.fitDescriptionSize(overlay);
-        // Force un reflow avant de déclencher l'entrée (sinon la transition est ignorée).
-        void overlay.offsetWidth;
-        overlay.classList.add("fq-draw-reveal-in");
-
-        // Machine à états : enter (dos) → flip (retournement) → charge
-        // (illumination immobile) → out (aspiration) → done.
-        let phase = "enter";
-        const timers = [];
-        const clearTimers = () => {
-            timers.forEach(clearTimeout);
-            timers.length = 0;
+        return {
+            title: game.i18n.localize("FQCARDENGINE.InfoMsgDeckShuffledSelf"),
+            detail: formatFatigue(shuffleReveal.fatigue) || null
         };
-
-        // Vise la barre de main de CETTE barre ; renvoie le point d'arrivée à l'écran.
-        const aimAtHand = () => {
-            const target = document.getElementById("fq-card-engine-card-container-" + t.id);
-            const rect = target?.getBoundingClientRect();
-            const hx = (rect && rect.width) ? rect.left + rect.width / 2 : window.innerWidth / 2;
-            const hy = (rect && rect.width) ? rect.top + rect.height / 2 : window.innerHeight;
-            stage.style.setProperty("--fq-reveal-out-x", (hx - window.innerWidth / 2) + "px");
-            stage.style.setProperty("--fq-reveal-out-y", (hy - window.innerHeight / 2) + "px");
-            return {hx, hy};
-        };
-
-        // Éclat lumineux à l'arrivée des cartes dans la main.
-        const burstAt = (hx, hy) => {
-            const burst = document.createElement("div");
-            burst.className = "fq-draw-reveal-burst";
-            burst.style.left = hx + "px";
-            burst.style.top = hy + "px";
-            overlay.appendChild(burst);
-            setTimeout(() => burst.remove(), 700);
-        };
-
-        // Dernière étape, d'où qu'on vienne : le voile quitte l'écran. L'écran
-        // n'est libéré que si c'est bien cette révélation qui l'occupe encore :
-        // une révélation chassée a déjà cédé la place à sa remplaçante.
-        const close = () => {
-            phase = "done";
-            overlay.remove();
-            if (HandBoard.drawRevealCancel === cancel) {
-                HandBoard.drawRevealCancel = null;
-            }
-        };
-
-        // Coupe net cette révélation, minuteries comprises : c'est ce que la
-        // pioche suivante appelle pour prendre sa place à l'écran.
-        const cancel = () => {
-            clearTimers();
-            close();
-        };
-        HandBoard.drawRevealCancel = cancel;
-
-        // Phase finale : accélération lumineuse vers la main puis éclat + nettoyage.
-        const finish = () => {
-            if (phase === "out" || phase === "done") {
-                return;
-            }
-            phase = "out";
-            clearTimers();
-            const {hx, hy} = aimAtHand();
-            overlay.classList.add("fq-draw-reveal-out");
-            timers.push(setTimeout(() => burstAt(hx, hy), 430));
-            timers.push(setTimeout(close, 900));
-        };
-
-        // Retournement : les cartes, jusque-là dos visible, dévoilent leur face.
-        // L'instant de départ est retenu pour qu'un clic ne réclame plus que le
-        // temps de retournement RESTANT avant d'enchaîner.
-        let flipStartedAt = 0;
-        const flip = () => {
-            if (phase !== "enter") {
-                return;
-            }
-            phase = "flip";
-            flipStartedAt = Date.now();
-            overlay.classList.add("fq-draw-reveal-flipped");
-        };
-
-        // Illumination : les cartes restent immobiles et s'éclairent avant le lancement.
-        const charge = (chargeMs) => {
-            if (phase !== "enter" && phase !== "flip") {
-                return;
-            }
-            phase = "charge";
-            overlay.classList.add("fq-draw-reveal-charge");
-            timers.push(setTimeout(finish, chargeMs));
-        };
-
-        // Durées : le retournement démarre une fois toutes les cartes arrivées,
-        // le maintien ne court qu'ensuite (plus long quand il y a plus de cartes,
-        // plafonné) — c'est là que la face est lisible.
-        const enterMs = 500 + count * 90;
-        const flipMs = 560 + count * 90;
-        const holdMs = Math.min(1500 + count * 400, 3800);
-        timers.push(setTimeout(() => {
-            flip();
-            timers.push(setTimeout(() => charge(400), flipMs + holdMs));
-        }, enterMs));
-
-        // Garde-fou, hors de `timers` : quoi qu'il advienne de la machine à
-        // états, le voile finit par quitter l'écran plutôt que d'y rester figé.
-        setTimeout(() => {
-            if (phase !== "done") {
-                clearTimers();
-                close();
-            }
-        }, enterMs + flipMs + holdMs + 2000);
-
-        // Clic = accélère : retournement sans attendre le maintien, illumination
-        // courte puis aspiration, ou fin immédiate.
-        overlay.addEventListener("click", () => {
-            if (phase === "enter" || phase === "flip") {
-                const started = flipStartedAt;
-                clearTimers();
-                flip();
-                const rest = started ? Math.max(0, flipMs - (Date.now() - started)) : flipMs;
-                timers.push(setTimeout(() => charge(140), rest));
-            } else if (phase === "charge") {
-                finish();
-            } else {
-                clearTimers();
-                close();
-            }
-        });
     }
 
     /**
