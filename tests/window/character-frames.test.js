@@ -527,18 +527,19 @@ describe("le panneau dans la page", () => {
         givenBars({currentActor: fox});
     });
 
-    it("enabled : actif par défaut, éteint par le réglage du joueur", () => {
+    it("enabled : cadres affichés par défaut, masqués par le choix du joueur", () => {
         expect(CharacterFrames.enabled()).toBe(true);
         settings["fq-card-engine.ShowCharacterFrames"] = false;
         expect(CharacterFrames.enabled()).toBe(false);
         expect(game.settings.get).toHaveBeenCalledWith("fq-card-engine", "ShowCharacterFrames");
     });
 
-    it("mount : le panneau entre dans #interface, avec sa poignée et sa liste", () => {
+    it("mount : le panneau entre dans #interface, avec sa poignée, son bouton et sa liste", () => {
         const root = CharacterFrames.mount();
 
         expect(root.parentElement.id).toBe("interface");
-        expect(root.querySelector(".fq-frames-grip .fq-move-pip")).not.toBeNull();
+        expect(root.querySelector(".fq-frames-bar .fq-frames-grip .fq-move-pip")).not.toBeNull();
+        expect(root.querySelector(".fq-frames-bar button.fq-frames-toggle svg")).not.toBeNull();
         expect(root.querySelector(".fq-frames-list")).not.toBeNull();
         expect(CharacterFrames.root()).toBe(root);
     });
@@ -692,28 +693,115 @@ describe("le panneau dans la page", () => {
         expect(CharacterFrames.shows(fox)).toBe(false);
     });
 
-    it("refresh : réglage allumé — le panneau est posé et rendu", async () => {
+    it("refresh : cadres affichés — le panneau est posé et rendu", async () => {
         await CharacterFrames.refresh();
 
         expect(document.querySelectorAll(".fq-frame")).toHaveLength(2);
+        expect(CharacterFrames.root().classList.contains("fq-frames--folded")).toBe(false);
     });
 
-    it("refresh : réglage éteint — le panneau est retiré", async () => {
+    it("refresh : cadres masqués — le panneau reste, réduit à sa poignée et son bouton", async () => {
         await CharacterFrames.refresh();
         settings["fq-card-engine.ShowCharacterFrames"] = false;
 
         await CharacterFrames.refresh();
 
-        expect(CharacterFrames.root()).toBeNull();
+        const root = CharacterFrames.root();
+        expect(root.classList.contains("fq-frames--folded")).toBe(true);
+        expect(root.querySelectorAll(".fq-frame")).toHaveLength(0);
+        expect(root.querySelector(".fq-frames-grip")).not.toBeNull();
+        expect(root.querySelector(".fq-frames-toggle")).not.toBeNull();
     });
 
-    it("refresh : réglage éteint dès le départ — rien n'entre dans la page", async () => {
+    it("refresh : cadres masqués dès le départ — le panneau est posé, aucun gabarit n'est rendu", async () => {
         settings["fq-card-engine.ShowCharacterFrames"] = false;
 
         await CharacterFrames.refresh();
 
-        expect(CharacterFrames.root()).toBeNull();
+        expect(CharacterFrames.root().classList.contains("fq-frames--folded")).toBe(true);
         expect(foundry.applications.handlebars.renderTemplate).not.toHaveBeenCalled();
+    });
+
+    it("cadres masqués : le panneau sait encore qui il afficherait", async () => {
+        settings["fq-card-engine.ShowCharacterFrames"] = false;
+
+        await CharacterFrames.refresh();
+
+        expect(CharacterFrames.shows(fox)).toBe(true);
+        expect(CharacterFrames.root().classList.contains("fq-frames--empty")).toBe(false);
+    });
+
+    it("cadres masqués et personne à afficher : le panneau s'efface, poignée comprise", async () => {
+        settings["fq-card-engine.ShowCharacterFrames"] = false;
+        givenActors([]);
+        givenParty([]);
+        givenBars();
+
+        await CharacterFrames.refresh();
+
+        expect(CharacterFrames.root().classList.contains("fq-frames--empty")).toBe(true);
+    });
+
+    it("toggle : masque les cadres et garde ce choix pour le joueur", async () => {
+        await CharacterFrames.refresh();
+
+        await CharacterFrames.toggle();
+
+        expect(game.settings.set).toHaveBeenCalledWith("fq-card-engine", "ShowCharacterFrames", false);
+        expect(CharacterFrames.root().classList.contains("fq-frames--folded")).toBe(true);
+        expect(document.querySelectorAll(".fq-frame")).toHaveLength(0);
+    });
+
+    it("toggle une seconde fois : les cadres reviennent", async () => {
+        await CharacterFrames.refresh();
+        await CharacterFrames.toggle();
+
+        await CharacterFrames.toggle();
+
+        expect(game.settings.set).toHaveBeenLastCalledWith("fq-card-engine", "ShowCharacterFrames", true);
+        expect(CharacterFrames.root().classList.contains("fq-frames--folded")).toBe(false);
+        expect(document.querySelectorAll(".fq-frame")).toHaveLength(2);
+    });
+
+    it("le bouton de la poignée bascule les cadres", async () => {
+        await CharacterFrames.refresh();
+        const toggle = vi.spyOn(CharacterFrames, "toggle").mockResolvedValue();
+
+        CharacterFrames.root().querySelector(".fq-frames-toggle").click();
+
+        expect(toggle).toHaveBeenCalledTimes(1);
+    });
+
+    it("le bouton de la poignée : une bascule qui échoue est consignée, sans erreur levée", async () => {
+        await CharacterFrames.refresh();
+        const failure = new Error("réglage refusé");
+        vi.spyOn(CharacterFrames, "toggle").mockRejectedValue(failure);
+        const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        CharacterFrames.root().querySelector(".fq-frames-toggle").click();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(logged).toHaveBeenCalledWith(expect.stringContaining("fq-card-engine"), failure);
+    });
+
+    it("l'infobulle du bouton dit ce que fera le prochain clic", async () => {
+        await CharacterFrames.refresh();
+        const button = CharacterFrames.root().querySelector(".fq-frames-toggle");
+
+        expect(button.title).toBe("FQCARDENGINE.CharacterFramesHide");
+        expect(button.getAttribute("aria-pressed")).toBe("false");
+
+        await CharacterFrames.toggle();
+
+        expect(button.title).toBe("FQCARDENGINE.CharacterFramesShow");
+        expect(button.getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("le bouton ne déplace pas le panneau : il est hors de la poignée", () => {
+        const root = CharacterFrames.mount();
+
+        expect(root.querySelector(".fq-frames-grip").contains(root.querySelector(".fq-frames-toggle"))).toBe(false);
     });
 
     it("requestRender : plusieurs demandes rapprochées, un seul rendu", async () => {

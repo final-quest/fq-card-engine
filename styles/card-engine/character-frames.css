@@ -36,7 +36,15 @@
     gap: 9px;
 }
 
-/* ── Poignée ── Discrète au repos, elle s'éclaire au survol du panneau. */
+/* ── Barre du panneau ── la poignée qui le déplace, et le bouton qui masque
+   ses cadres. Discrète au repos, elle s'éclaire au survol du panneau. */
+.fq-frames-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: -3px;
+}
+
 .fq-frames-grip {
     display: flex;
     align-items: center;
@@ -44,7 +52,6 @@
     gap: 4px;
     width: 64px;
     height: 12px;
-    margin-bottom: -3px;
     border-radius: 6px;
     background: rgba(var(--fq-black-rgb), 0.55);
     cursor: grab;
@@ -54,7 +61,63 @@
 }
 
 .fq-frames:hover .fq-frames-grip,
+.fq-frames:hover .fq-frames-toggle,
 .fq-frames--dragging .fq-frames-grip {
+    opacity: 1;
+}
+
+/* ── Bouton « masquer / afficher » ── un œil, barré quand les cadres sont
+   masqués. Tout ce qu'un bouton de Foundry apporte d'office est remis à plat. */
+.fq-frames-toggle {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    min-width: 0;
+    height: 14px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 7px;
+    background: rgba(var(--fq-black-rgb), 0.55) !important;
+    box-shadow: none !important;
+    color: var(--fq-gold);
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.35;
+    pointer-events: all;
+    transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.fq-frames-toggle:hover,
+.fq-frames-toggle:focus-visible {
+    color: var(--fq-gold-light);
+    opacity: 1;
+}
+
+.fq-frames-toggle-slash {
+    display: none;
+}
+
+/* ── Cadres masqués ── il ne reste que la barre, un peu plus visible qu'au
+   repos pour se laisser retrouver. */
+.fq-frames--folded .fq-frames-list {
+    display: none;
+}
+
+.fq-frames--folded .fq-frames-toggle-slash {
+    display: inline;
+}
+
+.fq-frames--folded .fq-frames-grip,
+.fq-frames--folded .fq-frames-toggle {
+    opacity: 0.6;
+}
+
+.fq-frames--folded:hover .fq-frames-grip,
+.fq-frames--folded:hover .fq-frames-toggle {
     opacity: 1;
 }
 

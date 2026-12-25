@@ -4,7 +4,7 @@ import HandLayout from "../domain/interface/window/hand-layout.js";
 
 // Cadres de personnage : le panneau se pose une fois l'interface prête, puis se
 // rend à nouveau dès que change ce qu'il montre. Chaque demande est regroupée
-// (`requestRender`) et sans effet tant que le réglage du joueur le tient éteint.
+// (`requestRender`) ; cadres masqués par le joueur, elle ne rend aucun gabarit.
 
 Hooks.once("ready", () => {
     CharacterFrames.refresh()

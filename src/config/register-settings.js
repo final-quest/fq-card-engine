@@ -250,18 +250,14 @@ export function registerSettings() {
             HandLayout.onSettingChanged();
         },
     });
-    // Par joueur : chacun choisit ce que son écran lui montre. Le panneau se
-    // pose ou se retire dès le changement, sans rechargement.
+    // Par joueur, hors du menu : les cadres de personnage se masquent et se
+    // rendent par le bouton de leur poignée (`CharacterFrames.toggle`). Un
+    // réglage client est gardé dans le stockage local du navigateur.
     game.settings.register(FqCardEngineModule.moduleName, CharacterFrames.SETTING, {
-        name: game.i18n.localize("FQCARDENGINE.CharacterFramesSetting"),
-        hint: game.i18n.localize("FQCARDENGINE.CharacterFramesSettingHint"),
         scope: "client",
-        config: true,
+        config: false,
         type: Boolean,
         default: true,
-        onChange: () => {
-            CharacterFrames.refresh();
-        },
     });
     // Par joueur : les scores (critique, esquive, bonus) sur les cadres de
     // personnage — une ligne sur le grand cadre, une infobulle sur les compacts.
