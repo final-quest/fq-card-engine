@@ -260,3 +260,132 @@
     display: none !important;
     content: none !important;
 }
+
+/* ── Bandeau « À terre » ──
+   L'acteur de la barre est à 0 point de vie : un bandeau barre le bas de ses
+   cartes, grisées, avec ses jets de sauvegarde contre la mort — réussites à
+   gauche, échecs à droite (down-banner.js). Il est posé sur le panel, hors de la
+   zone des cartes que chaque rendu vide, et ne prend aucun clic : la carte qui
+   relève son porteur reste jouable dessous. Une main vide le montre quand même,
+   quitte à ce qu'il dépasse du panel. ── */
+.fq-hand-down {
+    position: absolute;
+    left: 28px;
+    bottom: calc(10px * var(--fq-scale));
+    z-index: 60;
+    box-sizing: border-box;
+    min-width: calc(100% - 28px);
+    width: max-content;
+    align-items: center;
+    justify-content: center;
+    gap: calc(10px * var(--fq-stat-scale));
+    padding: calc(4px * var(--fq-stat-scale)) calc(14px * var(--fq-stat-scale));
+    pointer-events: none;
+    white-space: nowrap;
+    color: rgba(var(--fq-cream-rgb), 0.98);
+    background: linear-gradient(90deg,
+        rgba(var(--fq-black-rgb), 0) 0%,
+        rgba(var(--fq-black-rgb), 0.88) 12%,
+        rgba(var(--fq-danger-mid-rgb), 0.55) 50%,
+        rgba(var(--fq-black-rgb), 0.88) 88%,
+        rgba(var(--fq-black-rgb), 0) 100%);
+    border-top: 1px solid rgba(var(--fq-danger-b-rgb), 0.7);
+    border-bottom: 1px solid rgba(var(--fq-danger-b-rgb), 0.7);
+    animation: fq-hand-down-pulse 2.4s ease-in-out infinite;
+}
+
+.fq-hand-down-title {
+    font-family: 'Palatino Linotype', Georgia, serif;
+    font-size: calc(13px * var(--fq-stat-scale));
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    text-shadow: 0 0 10px rgba(var(--fq-danger-b-rgb), 0.9),
+                 0 1px 3px rgba(var(--fq-black-rgb), 0.95);
+}
+
+.fq-hand-down-saves {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(9px * var(--fq-stat-scale));
+}
+
+.fq-hand-down-group {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(3px * var(--fq-stat-scale));
+}
+
+/* Un repère devant chaque groupe : sans lui, trois pastilles vides de réussite
+   et trois d'échec ne se distinguent pas. */
+.fq-hand-down-group::before {
+    font-size: calc(11px * var(--fq-stat-scale));
+    font-weight: 700;
+    line-height: 1;
+    margin-right: calc(1px * var(--fq-stat-scale));
+}
+
+.fq-hand-down-group--success::before {
+    content: "✓";
+    color: rgba(var(--fq-success-hi-rgb), 1);
+}
+
+.fq-hand-down-group--failure::before {
+    content: "✕";
+    color: rgba(var(--fq-danger-b-rgb), 1);
+}
+
+/* Une pastille par jet : vide tant qu'il n'est pas tombé, verte pour une
+   réussite, rouge pour un échec. */
+.fq-hand-down-pip {
+    width: calc(9px * var(--fq-stat-scale));
+    height: calc(9px * var(--fq-stat-scale));
+    border-radius: 50%;
+    border: 1px solid rgba(var(--fq-cream-rgb), 0.55);
+    background: rgba(var(--fq-black-rgb), 0.55);
+    transition: background 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.fq-hand-down-group--success .fq-hand-down-pip--on {
+    background: rgba(var(--fq-success-hi-rgb), 1);
+    border-color: rgba(var(--fq-success-hi-rgb), 1);
+    box-shadow: 0 0 6px rgba(var(--fq-success-hi-rgb), 0.9);
+}
+
+.fq-hand-down-group--failure .fq-hand-down-pip--on {
+    background: rgba(var(--fq-danger-b-rgb), 1);
+    border-color: rgba(var(--fq-danger-b-rgb), 1);
+    box-shadow: 0 0 6px rgba(var(--fq-danger-b-rgb), 0.9);
+}
+
+/* Mort : le bandeau s'éteint, plus rien ne bat. */
+.fq-hand-down.fq-hand-down--dead {
+    animation: none;
+    background: linear-gradient(90deg,
+        rgba(var(--fq-black-rgb), 0) 0%,
+        rgba(var(--fq-black-rgb), 0.94) 12%,
+        rgba(var(--fq-black-rgb), 0.94) 88%,
+        rgba(var(--fq-black-rgb), 0) 100%);
+    border-color: rgba(var(--fq-cream-rgb), 0.3);
+    color: rgba(var(--fq-cream-rgb), 0.7);
+}
+
+.fq-hand-down--dead .fq-hand-down-title {
+    text-shadow: 0 1px 3px rgba(var(--fq-black-rgb), 0.95);
+}
+
+/* Battement lent : la lueur du bandeau enfle et retombe. */
+@keyframes fq-hand-down-pulse {
+    0%, 100% {
+        box-shadow: 0 0 6px rgba(var(--fq-danger-b-rgb), 0.25);
+    }
+    50% {
+        box-shadow: 0 0 16px rgba(var(--fq-danger-b-rgb), 0.7);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fq-hand-down {
+        animation: none;
+    }
+}

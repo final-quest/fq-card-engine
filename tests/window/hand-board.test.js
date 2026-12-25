@@ -821,6 +821,118 @@ describe("buildCardRenderData — carte hors jeu : déjà jouée ce round, ou im
     });
 });
 
+describe("renderGauges / renderDownBanner — la barre annonce son acteur à terre", () => {
+    /**
+     * Une barre au DOM réduit à ce que ces rendus touchent : le bloc de jauges
+     * et le bandeau « À terre », tels que `hand.hbs` les pose.
+     *
+     * @param {object} [actor] - L'acteur que la barre tient.
+     *
+     * @returns {{bar: object, root: HTMLElement, banner: HTMLElement}} La barre et ses repères.
+     */
+    const barWith = actor => {
+        const root = document.createElement("div");
+        root.className = "fq-hand";
+        root.innerHTML = `
+            <div class="fq-hand-down" data-hand="down" style="display:none">
+                <span data-down="title"></span>
+                <span data-down="saves">
+                    <span data-down-group="success">
+                        <span class="fq-hand-down-pip"></span><span class="fq-hand-down-pip"></span>
+                        <span class="fq-hand-down-pip"></span>
+                    </span>
+                    <span data-down-group="failure">
+                        <span class="fq-hand-down-pip"></span><span class="fq-hand-down-pip"></span>
+                        <span class="fq-hand-down-pip"></span>
+                    </span>
+                </span>
+            </div>
+            <div class="fq-hand-gauges" style="display:none"></div>`;
+        const bar = {
+            html: [root],
+            currentActor: actor,
+            renderDownBanner: HandBoard.prototype.renderDownBanner
+        };
+        return {bar, root, banner: root.querySelector("[data-hand='down']")};
+    };
+
+    const actorAt = (hp, death = {}) => ({
+        id: "holder", type: "character",
+        system: {attributes: {hp: {value: hp, max: 20}, death: {success: 0, failure: 0, ...death}}}
+    });
+
+    beforeEach(() => {
+        globalThis.FqCardEngineModule = {...globalThis.FqCardEngineModule, moduleName: "fq-card-engine"};
+    });
+
+    it("acteur à 0 point de vie : bandeau affiché et barre marquée « à terre »", () => {
+        const {bar, root, banner} = barWith(actorAt(0, {success: 1, failure: 2}));
+
+        HandBoard.prototype.renderDownBanner.call(bar);
+
+        expect(banner.style.display).toBe("flex");
+        expect(root.classList.contains("fq-hand--down")).toBe(true);
+        expect(root.classList.contains("fq-hand--dead")).toBe(false);
+        expect(banner.querySelectorAll("[data-down-group='failure'] .fq-hand-down-pip--on")).toHaveLength(2);
+    });
+
+    it("trois échecs : la barre est marquée « morte »", () => {
+        const {bar, root} = barWith(actorAt(0, {failure: 3}));
+
+        HandBoard.prototype.renderDownBanner.call(bar);
+
+        expect(root.classList.contains("fq-hand--down")).toBe(true);
+        expect(root.classList.contains("fq-hand--dead")).toBe(true);
+    });
+
+    it("acteur relevé : bandeau caché, marques retirées", () => {
+        const {bar, root, banner} = barWith(actorAt(0, {failure: 3}));
+        HandBoard.prototype.renderDownBanner.call(bar);
+
+        bar.currentActor = actorAt(6);
+        HandBoard.prototype.renderDownBanner.call(bar);
+
+        expect(banner.style.display).toBe("none");
+        expect(root.classList.contains("fq-hand--down")).toBe(false);
+        expect(root.classList.contains("fq-hand--dead")).toBe(false);
+    });
+
+    it("barre sans acteur : aucun bandeau", () => {
+        const {bar, root, banner} = barWith(undefined);
+
+        HandBoard.prototype.renderDownBanner.call(bar);
+
+        expect(banner.style.display).toBe("none");
+        expect(root.classList.contains("fq-hand--down")).toBe(false);
+    });
+
+    it("barre pas encore rendue : aucune erreur", () => {
+        expect(() => HandBoard.prototype.renderDownBanner.call({html: undefined, currentActor: actorAt(0)}))
+            .not.toThrow();
+    });
+
+    it("le bandeau se repeint à chaque rendu des jauges — donc à chaque changement de l'acteur", () => {
+        const {bar, banner} = barWith(actorAt(0));
+        bar.renderDownBanner = vi.fn(HandBoard.prototype.renderDownBanner);
+
+        HandBoard.prototype.renderGauges.call(bar);
+
+        expect(bar.renderDownBanner).toHaveBeenCalledTimes(1);
+        expect(banner.style.display).toBe("flex");
+    });
+
+    it("jauges masquées par le réglage : le bandeau s'affiche quand même", () => {
+        game.settings.get = vi.fn(() => false);
+        const {bar, root, banner} = barWith(actorAt(0));
+
+        HandBoard.prototype.renderGauges.call(bar);
+
+        expect(root.querySelector(".fq-hand-gauges").style.display).toBe("none");
+        expect(root.classList.contains("fq-has-gauges")).toBe(false);
+        expect(banner.style.display).toBe("flex");
+    });
+});
+
 describe("onActorUpdated — la barre suit les réserves de SON acteur", () => {
     /**
      * Une barre minimale tenue par un acteur, aux rendus espionnés.

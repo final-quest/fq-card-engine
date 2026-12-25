@@ -63,6 +63,27 @@
 
         <div id="fq-card-engine-card-container-{{ id }}" class="fq-card-zone fq-card-engine-card-container"></div>
 
+        {{!-- Bandeau « À terre » : posé sur le bas des cartes quand l'ACTEUR de la
+              barre est à 0 point de vie, avec ses jets de sauvegarde contre la
+              mort — trois réussites, trois échecs. Hors de la zone des cartes,
+              que chaque rendu vide ; peint par `renderDownBanner`
+              (down-banner.js). Il ne prend aucun clic : la carte qui relève son
+              porteur reste jouable dessous. --}}
+        <div class="fq-hand-down" data-hand="down" style="display:none">
+            <span class="fq-hand-down-title" data-down="title"></span>
+            <span class="fq-hand-down-saves" data-down="saves" role="img">
+                <span class="fq-hand-down-group fq-hand-down-group--success" data-down-group="success">
+                    <span class="fq-hand-down-pip"></span>
+                    <span class="fq-hand-down-pip"></span>
+                    <span class="fq-hand-down-pip"></span>
+                </span>
+                <span class="fq-hand-down-group fq-hand-down-group--failure" data-down-group="failure">
+                    <span class="fq-hand-down-pip"></span>
+                    <span class="fq-hand-down-pip"></span>
+                    <span class="fq-hand-down-pip"></span>
+                </span>
+            </span>
+        </div>
 
     </div>
 

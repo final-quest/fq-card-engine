@@ -11,6 +11,7 @@ import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
 import DrawReveal from "./draw-reveal.js";
 import {renderGauges} from "./char-gauges.js";
+import {renderDownBanner} from "./down-banner.js";
 import {fqClassColor} from "../../classes.js";
 import Constants, {PREPARED_FLAG} from "../../constants.js";
 
@@ -515,12 +516,31 @@ export default class HandBoard {
      * classe `fq-has-gauges` est retirée de la barre : c'est elle qui dit au CSS
      * si le pied de barre a quelque chose à montrer.
      *
+     * Le bandeau « À terre » suit le même état — les points de vie de l'acteur —
+     * et se repeint donc ici, à chaque fois que les jauges le sont.
+     *
      * @returns {void}
      */
     renderGauges() {
         const root = this.html?.[0];
         const shown = renderGauges(root?.querySelector(".fq-hand-gauges"), this.currentActor);
         root?.classList.toggle("fq-has-gauges", shown);
+        this.renderDownBanner();
+    }
+
+    /**
+     * Peint le bandeau « À terre » de la barre d'après les points de vie de SON
+     * acteur et ses jets de sauvegarde contre la mort, et marque la barre
+     * (`fq-hand--down`, `fq-hand--dead`). Il ne dépend pas du réglage des
+     * jauges : à 0 point de vie, il s'affiche même quand elles sont masquées.
+     *
+     * @returns {void}
+     */
+    renderDownBanner() {
+        const root = this.html?.[0];
+        const state = renderDownBanner(root?.querySelector("[data-hand='down']"), this.currentActor);
+        root?.classList.toggle("fq-hand--down", !!state);
+        root?.classList.toggle("fq-hand--dead", state?.dead === true);
     }
 
     /**
