@@ -112,11 +112,12 @@ describe("updateViewport — la troncature se juge sur la main principale", () =
      * @param {object} widths         - Ses largeurs, en pixels.
      * @param {number} widths.bar     - Celle de la barre.
      * @param {number} [widths.panel] - Celle de son panel, s'il la déborde.
+     * @param {number} [widths.plates] - Celle de la rangée de ses plaques, si elle en a une.
      * @param {string} [role]         - Sa classe de rôle.
      *
      * @returns {void}
      */
-    function addBar({bar, panel = bar}, role = "") {
+    function addBar({bar, panel = bar, plates = 0}, role = "") {
         const el = document.createElement("div");
         el.className = `fq-hand ${role}`.trim();
         Object.defineProperty(el, "offsetWidth", {value: bar});
@@ -124,6 +125,14 @@ describe("updateViewport — la troncature se juge sur la main principale", () =
         inner.className = "fq-hand-panel";
         Object.defineProperty(inner, "offsetWidth", {value: panel});
         el.appendChild(inner);
+        if (plates) {
+            // La rangée des plaques, en retrait de 16 px du bord gauche de la barre.
+            const row = document.createElement("div");
+            row.className = "fq-hand-plates";
+            Object.defineProperty(row, "offsetLeft", {value: 16});
+            Object.defineProperty(row, "offsetWidth", {value: plates});
+            el.appendChild(row);
+        }
         stack.appendChild(el);
     }
 
@@ -159,6 +168,23 @@ describe("updateViewport — la troncature se juge sur la main principale", () =
         BoardLayout.updateViewport();
 
         expect(container.classList.contains("fq-crop-w")).toBe(true);
+    });
+
+    it("la rangée des plaques compte aussi : plus large que les cartes, c'est elle qui dit la largeur réelle", () => {
+        // Borne à 500 px : les cartes tiennent (420), la rangée non (16 + 500).
+        addBar({bar: 500, panel: 420, plates: 500}, "fq-hand--main");
+
+        BoardLayout.updateViewport();
+
+        expect(container.classList.contains("fq-crop-w")).toBe(true);
+    });
+
+    it("une rangée de plaques qui tient dans la fenêtre ne tronque rien", () => {
+        addBar({bar: 480, panel: 420, plates: 464}, "fq-hand--main");
+
+        BoardLayout.updateViewport();
+
+        expect(container.classList.contains("fq-crop-w")).toBe(false);
     });
 
     it("une main principale qui tient dans la fenêtre n'est pas tronquée", () => {

@@ -853,6 +853,7 @@ describe("renderGauges / renderDownBanner — la barre annonce son acteur à ter
             html: [root],
             currentActor: actor,
             renderDownBanner: HandBoard.prototype.renderDownBanner,
+            renderStats: HandBoard.prototype.renderStats,
             announceActor: HandBoard.prototype.announceActor
         };
         return {bar, root, banner: root.querySelector("[data-hand='down']")};
@@ -974,7 +975,10 @@ describe("announceActor — la barre dit quand elle change d'acteur", () => {
     });
 
     it("chaque rendu des jauges passe par l'annonce", () => {
-        const bar = {html: undefined, currentActor: {id: "fox"}, renderDownBanner: vi.fn(), announceActor: vi.fn()};
+        const bar = {
+            html: undefined, currentActor: {id: "fox"},
+            renderStats: vi.fn(), renderDownBanner: vi.fn(), announceActor: vi.fn()
+        };
 
         HandBoard.prototype.renderGauges.call(bar);
 
@@ -1438,6 +1442,87 @@ describe("drawRevealSource — ce que la barre fournit à la révélation de ses
         it("aucun remélange : aucune bannière", () => {
             expect(HandBoard.takeShuffleBanner()).toBeNull();
         });
+    });
+});
+
+describe("renderStats — la plaque de réserves de la disposition « main principale »", () => {
+    let settings;
+
+    /**
+     * Construit une barre pourvue de sa plaque de réserves, comme `hand.hbs`.
+     *
+     * @param {object} [actor] - L'acteur que la barre tient.
+     *
+     * @returns {{bar: object, root: HTMLElement, stats: HTMLElement}} La barre et ses repères.
+     */
+    function barWith(actor) {
+        const root = document.createElement("div");
+        root.className = "fq-hand";
+        root.innerHTML = "<div class='fq-hand-gauges'></div><div class='fq-hand-plates'>"
+            + "<div data-hand='plate'></div><div class='fq-hand-stats' data-hand='stats'></div></div>";
+        const bar = {
+            html: [root],
+            currentActor: actor,
+            renderStats: HandBoard.prototype.renderStats,
+            renderDownBanner: vi.fn(),
+            announceActor: vi.fn()
+        };
+        return {bar, root, stats: root.querySelector("[data-hand='stats']")};
+    }
+
+    const actor = {
+        id: "cat",
+        system: {fq: {action: {value: 6, max: 10}, attributes: {critical: 12, evasion: 8}}}
+    };
+
+    beforeEach(() => {
+        settings = {};
+        game.settings.get = vi.fn((module, key) => settings[`${module}.${key}`]);
+        globalThis.FqCardEngineModule = {...globalThis.FqCardEngineModule, moduleName: "fq-card-engine"};
+    });
+
+    it("peint les réserves et les scores de l'acteur de la barre, et marque la barre", () => {
+        const {bar, root, stats} = barWith(actor);
+
+        HandBoard.prototype.renderStats.call(bar);
+
+        expect(stats.textContent).toBe("⚡6/10💥12💨8");
+        expect(root.classList.contains("fq-has-stats")).toBe(true);
+    });
+
+    it("barre sans acteur : plaque vide, marque retirée", () => {
+        const {bar, root, stats} = barWith(actor);
+        HandBoard.prototype.renderStats.call(bar);
+
+        bar.currentActor = undefined;
+        HandBoard.prototype.renderStats.call(bar);
+
+        expect(stats.children).toHaveLength(0);
+        expect(root.classList.contains("fq-has-stats")).toBe(false);
+    });
+
+    it("masquée par le réglage du joueur : plaque vide, marque retirée", () => {
+        settings["fq-card-engine.ShowHandStats"] = false;
+        const {bar, root, stats} = barWith(actor);
+
+        HandBoard.prototype.renderStats.call(bar);
+
+        expect(stats.children).toHaveLength(0);
+        expect(root.classList.contains("fq-has-stats")).toBe(false);
+    });
+
+    it("se repeint avec les jauges — donc à chaque changement de l'acteur", () => {
+        const {bar, stats} = barWith(actor);
+
+        HandBoard.prototype.renderGauges.call(bar);
+        bar.currentActor = {id: "cat", system: {fq: {action: {value: 4, max: 10}}}};
+        HandBoard.prototype.renderGauges.call(bar);
+
+        expect(stats.textContent).toBe("⚡4/10💥0💨0");
+    });
+
+    it("barre pas encore rendue : aucune erreur", () => {
+        expect(() => HandBoard.prototype.renderStats.call({html: undefined, currentActor: actor})).not.toThrow();
     });
 });
 

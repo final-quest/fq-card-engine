@@ -302,6 +302,40 @@
     background: var(--fq-frame-res);
 }
 
+/* ── Scores ── sous les réserves du grand cadre : critique et esquive, puis,
+   après un filet, les bonus que le personnage a. Un réglage les retire. */
+.fq-frame-scores {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 12px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(var(--fq-white-rgb), 0.12);
+    font: 700 13px/1 Georgia, serif;
+    color: #fff4d6;
+}
+
+.fq-frame-score {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.fq-frame-score i {
+    font-style: normal;
+    font-size: 12px;
+}
+
+.fq-frame-score--bonus {
+    color: #ffd98a;
+}
+
+.fq-frame-score--split {
+    padding-left: 12px;
+    border-left: 1px solid rgba(var(--fq-white-rgb), 0.18);
+}
+
 /* Réserve à sec : son chiffre passe au rouge. */
 .fq-frame-res--empty .fq-frame-res-count b {
     color: #ff6b6b;

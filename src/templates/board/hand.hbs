@@ -104,12 +104,22 @@
           bas dit seule à qui est la main — portrait, nom, nombre de cartes, et
           un point doré quand c'est le tour du personnage. Peinte par
           `updateTitle` ; masquée quand les barres sont empilées, où l'en-tête
-          ci-dessous tient ce rôle. --}}
-    <div class="fq-hand-plate" data-hand="plate">
-        <img class="fq-hand-plate-avatar" data-plate="avatar" src="" alt=""/>
-        <span class="fq-hand-plate-name" data-plate="name"></span>
-        <span class="fq-hand-plate-count" data-plate="count"></span>
-        <span class="fq-hand-plate-turn" title="{{ localize 'FQCARDENGINE.HandPlateTurn'}}"></span>
+          ci-dessous tient ce rôle.
+
+          À sa suite, sur la main principale, la plaque de réserves : points
+          d'action, de mana et de zèle de l'acteur, puis son critique, son
+          esquive et ses bonus. Peinte par `renderStats` (hand-stats.js), elle
+          se masque par un réglage. Les deux plaques tiennent dans une rangée
+          qui donne à la barre sa largeur minimale : une main de peu de cartes
+          s'élargit plutôt que de les voir se chevaucher. --}}
+    <div class="fq-hand-plates">
+        <div class="fq-hand-plate" data-hand="plate">
+            <img class="fq-hand-plate-avatar" data-plate="avatar" src="" alt=""/>
+            <span class="fq-hand-plate-name" data-plate="name"></span>
+            <span class="fq-hand-plate-count" data-plate="count"></span>
+            <span class="fq-hand-plate-turn" title="{{ localize 'FQCARDENGINE.HandPlateTurn'}}"></span>
+        </div>
+        <div class="fq-hand-stats" data-hand="stats"></div>
     </div>
 
     {{!-- En-tête de barre, posé SOUS les cartes : sur une seule ligne, le portrait et le nom de

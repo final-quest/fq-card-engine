@@ -1,4 +1,4 @@
-import DisplayCard from "../card-svg/display-card.js";
+import {scoresOf} from "./character-scores.js";
 
 /**
  * Indique si les jauges sont affichées (réglage client `ShowCharGauges`, actif
@@ -57,10 +57,9 @@ export function renderGauges(root, actor) {
     set("mana", mana?.value ?? 0, mana?.max ?? 1);
     set("zeal", zeal?.value ?? 0, zeal?.max ?? 1);
 
-    // Pastilles secondaires : critique / esquive (toujours) ; sacrifice,
-    // bonus de portée, de dégâts et de soin (seulement si supérieurs à 0).
-    const attributes = actor.system?.fq?.attributes;
-    const bonus = actor.system?.fq?.bonus;
+    // Pastilles secondaires : critique et esquive, toujours ; sbires sacrifiés,
+    // bonus de portée, de dégâts et de soins, seulement quand l'acteur en a
+    // (cf. `scoresOf`).
 
     // Renseigne la valeur d'une pastille, et affiche/masque son conteneur pour les
     // pastilles conditionnelles. `shown === null` ⇒ toujours affichée.
@@ -73,17 +72,9 @@ export function renderGauges(root, actor) {
         }
     };
 
-    setChip("critical", attributes?.critical ?? 0);
-    setChip("evasion", attributes?.evasion ?? 0);
-
-    const sacrifice = actor.system?.fq?.minions?.sacrificedMinion ?? 0;
-    setChip("sacrifice", sacrifice, sacrifice > 0);
-
-    const range = bonus?.range ?? 0;
-    setChip("range", range, range > 0);
-
-    setChip("damage", bonus?.damage, DisplayCard.hasBonusStr(bonus?.damage));
-    setChip("heal", bonus?.heal, DisplayCard.hasBonusStr(bonus?.heal));
+    for (const score of scoresOf(actor)) {
+        setChip(score.key, score.value, score.bonus ? score.shown : null);
+    }
 
     return true;
 }

@@ -403,6 +403,51 @@ describe("measure — la place de la liste des joueurs", () => {
 
         expect(container.style.getPropertyValue("--fq-anchor-right")).toBe("");
     });
+
+    /**
+     * Donne à une barre sa plaque de boutons, de la largeur donnée.
+     *
+     * @param {object} bar   - La barre.
+     * @param {number} width - La largeur que le navigateur trouve à la plaque.
+     *
+     * @returns {void}
+     */
+    function givenTools(bar, width) {
+        const tools = document.createElement("div");
+        tools.className = "fq-hand-sidebar";
+        Object.defineProperty(tools, "offsetWidth", {value: width, configurable: true});
+        bar.html[0].appendChild(tools);
+    }
+
+    it("mesure la plaque de boutons de la main principale : la rangée des plaques lui garde sa place", () => {
+        const [mini, main] = mount([makeBar(0, "fox"), makeBar(1, "cat")]);
+        givenTools(mini, 88);
+        givenTools(main, 137.4);
+
+        HandLayout.apply();
+
+        expect(container.style.getPropertyValue("--fq-tools-w")).toBe("138px");
+    });
+
+    it("plaque de boutons sans largeur — barre pas encore disposée : le CSS garde sa valeur par défaut", () => {
+        const [main] = mount([makeBar(0, "cat")]);
+        givenTools(main, 0);
+
+        HandLayout.apply();
+
+        expect(container.style.getPropertyValue("--fq-tools-w")).toBe("");
+    });
+
+    it("barres empilées : la mesure de la plaque de boutons est retirée", () => {
+        const [main] = mount([makeBar(0, "cat")]);
+        givenTools(main, 138);
+        HandLayout.apply();
+
+        givenLayout(HandLayout.STACK);
+        HandLayout.apply();
+
+        expect(container.style.getPropertyValue("--fq-tools-w")).toBe("");
+    });
 });
 
 describe("miniGap — le recouvrement des cartes d'une miniature", () => {

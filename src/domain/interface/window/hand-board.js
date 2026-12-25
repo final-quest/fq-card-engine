@@ -13,6 +13,7 @@ import DrawReveal from "./draw-reveal.js";
 import HandLayout from "./hand-layout.js";
 import {renderGauges} from "./char-gauges.js";
 import {renderDownBanner} from "./down-banner.js";
+import {renderHandStats} from "./hand-stats.js";
 import {fqClassColor} from "../../classes.js";
 import Constants, {PREPARED_FLAG} from "../../constants.js";
 
@@ -534,7 +535,9 @@ export default class HandBoard {
      * si le pied de barre a quelque chose à montrer.
      *
      * Le bandeau « À terre » suit le même état — les points de vie de l'acteur —
-     * et se repeint donc ici, à chaque fois que les jauges le sont.
+     * et se repeint donc ici, à chaque fois que les jauges le sont. La plaque de
+     * réserves de la disposition « main principale » aussi : elle lit les mêmes
+     * réserves.
      *
      * @returns {void}
      */
@@ -542,8 +545,23 @@ export default class HandBoard {
         const root = this.html?.[0];
         const shown = renderGauges(root?.querySelector(".fq-hand-gauges"), this.currentActor);
         root?.classList.toggle("fq-has-gauges", shown);
+        this.renderStats();
         this.renderDownBanner();
         this.announceActor();
+    }
+
+    /**
+     * Peint la plaque de réserves de la barre — points d'action, de mana et de
+     * zèle de SON acteur, critique, esquive et bonus — et marque la barre
+     * (`fq-has-stats`) quand elle a quelque chose à montrer. Seule la main
+     * principale l'affiche (cf. `hand-layout.css`).
+     *
+     * @returns {void}
+     */
+    renderStats() {
+        const root = this.html?.[0];
+        const shown = renderHandStats(root?.querySelector("[data-hand='stats']"), this.currentActor);
+        root?.classList.toggle("fq-has-stats", shown);
     }
 
     /**

@@ -4,6 +4,7 @@ import {LINE_OF_SIGHT_SETTING} from "../domain/engine/shared/line-of-sight.js";
 import CharacterFrames from "../domain/interface/window/character-frames.js";
 import TokenResources from "../domain/interface/token-resources.js";
 import HandLayout from "../domain/interface/window/hand-layout.js";
+import {HAND_STATS_SETTING} from "../domain/interface/window/hand-stats.js";
 
 /**
  * Multiplicateurs de vitesse proposés pour la fenêtre de résultat. Une liste de
@@ -260,6 +261,32 @@ export function registerSettings() {
         default: true,
         onChange: () => {
             CharacterFrames.refresh();
+        },
+    });
+    // Par joueur : les scores (critique, esquive, bonus) sur les cadres de
+    // personnage — une ligne sur le grand cadre, une infobulle sur les compacts.
+    game.settings.register(FqCardEngineModule.moduleName, CharacterFrames.SCORES_SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.FrameScoresSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.FrameScoresSettingHint"),
+        scope: "client",
+        config: true,
+        type: Boolean,
+        default: true,
+        onChange: () => {
+            CharacterFrames.requestRender();
+        },
+    });
+    // Par joueur : la plaque de réserves de la main principale. Elle se peint
+    // avec les jauges des barres, qui se repeignent toutes au changement.
+    game.settings.register(FqCardEngineModule.moduleName, HAND_STATS_SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.HandStatsSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.HandStatsSettingHint"),
+        scope: "client",
+        config: true,
+        type: Boolean,
+        default: true,
+        onChange: () => {
+            FqCardEngineModule.updateCharGauges();
         },
     });
     game.settings.register(FqCardEngineModule.moduleName, TokenResources.SETTING, {

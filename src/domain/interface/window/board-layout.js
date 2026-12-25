@@ -69,14 +69,17 @@ export default {
         // Largeur naturelle de la pile : celle de sa barre la plus large, la
         // pile étant bornée et ses barres pouvant la déborder. La main
         // principale, elle, est bornée à la fenêtre (cf. `hand-layout.css`) :
-        // c'est son panel, qui la déborde, qui donne sa largeur réelle. Les
-        // miniatures sont rangées ailleurs et ne comptent pas.
+        // ce sont son panel et la rangée de ses plaques, qui la débordent, qui
+        // donnent sa largeur réelle. Les miniatures sont rangées ailleurs et ne
+        // comptent pas.
         const style = getComputedStyle(stack);
         const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+        const reach = el => (el ? el.offsetLeft + el.offsetWidth : 0);
         const natural = Array.from(stack.children)
             .filter(el => !el.classList.contains("fq-hand--mini"))
             .reduce((w, el) => Math.max(w, el.offsetWidth,
-                el.querySelector(".fq-hand-panel")?.offsetWidth ?? 0), 0) + pad;
+                el.querySelector(".fq-hand-panel")?.offsetWidth ?? 0,
+                reach(el.querySelector(".fq-hand-plates"))), 0) + pad;
         container.classList.toggle("fq-crop-w", natural > cap + 1);
     },
     /**

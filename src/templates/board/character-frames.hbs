@@ -1,11 +1,12 @@
 {{!-- Cadres de personnage (character-frames.js) : un grand cadre par personnage
-      joué — portrait, points de vie, réserves FQ en gros chiffres —, un cadre
-      compact par allié. Le cadre de celui dont c'est le tour est cerné d'or ;
-      celui d'un personnage à terre remplace sa barre de vie par ses jets de
-      sauvegarde contre la mort. --}}
+      joué — portrait, points de vie, réserves FQ en gros chiffres, puis une
+      ligne de scores (critique, esquive, bonus) —, un cadre compact par allié,
+      qui donne ses scores en infobulle. Le cadre de celui dont c'est le tour
+      est cerné d'or ; celui d'un personnage à terre remplace sa barre de vie
+      par ses jets de sauvegarde contre la mort. --}}
 {{#each frames}}
 <div class="fq-frame {{#if mine}}fq-frame--mine{{else}}fq-frame--ally{{/if}}{{#if turn}} fq-frame--turn{{/if}}{{#if down}} fq-frame--down{{/if}}{{#if dead}} fq-frame--dead{{/if}}"
-     data-actor-id="{{id}}"{{#if color}} style="--fq-frame-color: {{color}}"{{/if}}>
+     data-actor-id="{{id}}"{{#if color}} style="--fq-frame-color: {{color}}"{{/if}}{{#if scoresTip}} title="{{scoresTip}}"{{/if}}>
     <img class="fq-frame-face" src="{{img}}" alt=""/>
     <div class="fq-frame-body">
         <div class="fq-frame-head">
@@ -60,6 +61,14 @@
                     </div>
                 {{/each}}
             </div>
+            {{#if scores.length}}
+                <div class="fq-frame-scores">
+                    {{#each scores}}
+                        <span class="fq-frame-score fq-frame-score--{{key}}{{#if bonus}} fq-frame-score--bonus{{/if}}{{#if split}} fq-frame-score--split{{/if}}"
+                              title="{{title}}"><i>{{icon}}</i>{{value}}</span>
+                    {{/each}}
+                </div>
+            {{/if}}
         {{/if}}
     </div>
 </div>

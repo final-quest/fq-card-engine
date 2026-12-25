@@ -3,19 +3,10 @@ import {actorOf, actorsWithHand} from "../../trading/card-stacks.js";
 import HandBoard from "./hand-board.js";
 import {DEATH_SAVE_COUNT, downState} from "./down-banner.js";
 import HandLayout from "./hand-layout.js";
+import {reservesOf, scoresSummary, shownScoresOf} from "./character-scores.js";
 
 const TEMPLATE = "modules/fq-card-engine/src/templates/board/character-frames.hbs";
 const ROOT_ID = "fq-character-frames";
-
-/**
- * Les trois réserves FQ d'un cadre, dans leur ordre d'affichage, avec le signe
- * et le libellé qui les annoncent.
- */
-const RESOURCES = Object.freeze([
-    Object.freeze({key: "action", icon: "⚡", label: "FQCARDENGINE.ActionPoints"}),
-    Object.freeze({key: "mana", icon: "✦", label: "FQCARDENGINE.ManaPoints"}),
-    Object.freeze({key: "zeal", icon: "☀", label: "FQCARDENGINE.ZealPoints"})
-]);
 
 /**
  * Cadres de personnage : un panneau détaché des barres de main, qui affiche en
@@ -33,6 +24,9 @@ export default class CharacterFrames {
 
     /** Le réglage client qui affiche les cadres. */
     static SETTING = "ShowCharacterFrames";
+
+    /** Le réglage client qui affiche les scores (critique, esquive, bonus) sur les cadres. */
+    static SCORES_SETTING = "ShowFrameScores";
 
     /** Les réglages client qui gardent la position du panneau. */
     static POSITION_SETTINGS = Object.freeze({x: "CharacterFramesX", y: "CharacterFramesY"});
@@ -71,6 +65,16 @@ export default class CharacterFrames {
      */
     static enabled() {
         return game.settings.get(FqCardEngineModule.moduleName, CharacterFrames.SETTING) ?? true;
+    }
+
+    /**
+     * Indique si les cadres affichent les scores de leur personnage (réglage
+     * client, actif par défaut).
+     *
+     * @returns {boolean} True si les scores doivent être rendus.
+     */
+    static scoresEnabled() {
+        return game.settings.get(FqCardEngineModule.moduleName, CharacterFrames.SCORES_SETTING) ?? true;
     }
 
     /**
@@ -174,13 +178,7 @@ export default class CharacterFrames {
      * @returns {object[]} Ses réserves.
      */
     static resources(actor, previous) {
-        return RESOURCES.map(({key, icon, label}) => {
-            const reserve = actor?.system?.fq?.[key] ?? {};
-            const value = Math.max(0, Math.trunc(Number(reserve.value)) || 0);
-            const max = Math.max(0, Math.trunc(Number(reserve.max)) || 0);
-            if (max === 0 && value === 0) {
-                return null;
-            }
+        return reservesOf(actor).map(({key, icon, label, value, max}) => {
             const detailed = max > 0 && max <= CharacterFrames.PIP_LIMIT;
             const before = previous?.[key];
             return {
@@ -191,12 +189,17 @@ export default class CharacterFrames {
                 pct: max > 0 ? Math.max(0, Math.min(100, Math.round((value / max) * 100))) : 0,
                 changed: before === undefined || before === value ? "" : (value > before ? "up" : "down")
             };
-        }).filter(Boolean);
+        });
     }
 
     /**
-     * Les données d'un cadre : identité, points de vie, réserves, tour et état
-     * « à terre » de son acteur.
+     * Les données d'un cadre : identité, points de vie, réserves, scores, tour
+     * et état « à terre » de son acteur.
+     *
+     * Les scores — critique, esquive, et les bonus que l'acteur a — tiennent sur
+     * une ligne du grand cadre ; un cadre compact n'a pas la place de les
+     * écrire et les donne en infobulle. Le réglage `ShowFrameScores` retire
+     * l'une et l'autre.
      *
      * @param {object}  actor                  - L'acteur du cadre.
      * @param {object}  [context]              - Ce qui entoure le cadre.
@@ -211,6 +214,7 @@ export default class CharacterFrames {
         const fallen = downState(actor);
         const turn = turnActorId !== null && turnActorId === actor.id;
         const marks = count => Array.from({length: DEATH_SAVE_COUNT}, (_, index) => ({on: index < count}));
+        const scored = CharacterFrames.scoresEnabled();
         return {
             id: actor.id,
             name: actor.name ?? "",
@@ -234,7 +238,9 @@ export default class CharacterFrames {
                 }
                 : null,
             hp: {...hp, from: previous?.hp ?? hp.pct},
-            resources: CharacterFrames.resources(actor, previous)
+            resources: CharacterFrames.resources(actor, previous),
+            scores: scored && mine ? shownScoresOf(actor) : [],
+            scoresTip: scored && !mine ? scoresSummary(actor) : ""
         };
     }
 

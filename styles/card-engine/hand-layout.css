@@ -11,9 +11,10 @@
    (`--fq-mini-rank`) et mesure la liste des joueurs (`--fq-anchor-*`).
    ============================================================ */
 
-/* Le bouton « ⋯ » et la plaque de nom n'existent que dans cette disposition. */
+/* Le bouton « ⋯ » et la rangée des plaques (nom, réserves) n'existent que dans
+   cette disposition. */
 .fq-side-btn.fq-card-engine-toggle-tools,
-.fq-hand-plate {
+.fq-hand-plates {
     display: none;
 }
 
@@ -50,9 +51,10 @@
 }
 
 /* ── Ce que la disposition retire ──
-   Le pied de barre (nom et jauges) : la plaque dit à qui est la main, et les
-   réserves se lisent sur les cadres de personnage et sous les jetons. Les
-   outils de la barre de mains, repliés derrière le bouton « ⋯ ». */
+   Le pied de barre (nom et jauges) : la plaque de nom dit à qui est la main,
+   et ses réserves se lisent sur la plaque voisine, sur les cadres de
+   personnage et sous les jetons. Les outils de la barre de mains, repliés
+   derrière le bouton « ⋯ ». */
 #fq-card-engine-container.fq-layout-focus .fq-hand-header,
 #fq-card-engine-container.fq-layout-focus .fq-toolbar,
 #fq-card-engine-container.fq-layout-focus .fq-toolbar .fq-toolbar-sep,
@@ -112,9 +114,6 @@
 /* ── Main principale ── */
 #fq-card-engine-container.fq-layout-focus .fq-hand--main {
     animation: fq-hand-to-main 180ms ease-out;
-    /* Les plaques sont à cheval sur le bord bas du panel : la barre leur fait
-       cette place, qui les garde dans sa boîte (et dans son masque). */
-    padding-bottom: 15px;
     max-width: var(--fq-view-w);
 }
 
@@ -123,12 +122,32 @@
     padding: 8px 22px 30px;
 }
 
+/* ── Rangée des plaques ── la plaque de nom, puis sur la main principale la
+   plaque de réserves. À cheval sur le bord bas du panel : elle le remonte de
+   19px et le dépasse de 15. Elle est dans le flux de la barre et lui donne sa
+   largeur minimale : sous une main de peu de cartes la barre s'élargit, et les
+   plaques ne se chevauchent jamais. Sa marge droite est la place de la plaque
+   de boutons, ancrée au bord droit de la barre et mesurée par
+   `HandLayout.measure` (`--fq-tools-w`).
+
+   La rangée elle-même ne prend aucun clic — sa marge recouvre la plaque de
+   boutons — et passe sous elle quand la main est tronquée en largeur. */
+#fq-card-engine-container.fq-layout-focus .fq-hand-plates {
+    position: relative;
+    z-index: 649;
+    display: flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 10px;
+    width: max-content;
+    margin: -19px 0 0 16px;
+    padding-right: calc(var(--fq-tools-w, 140px) + 26px);
+    pointer-events: none;
+}
+
 /* ── Plaque de nom ── portrait, nom, nombre de cartes, point doré au tour. */
 #fq-card-engine-container.fq-layout-focus .fq-hand-plate {
-    position: absolute;
-    left: 16px;
-    bottom: 0;
-    z-index: 650;
+    flex: none;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -188,6 +207,84 @@
     border-color: var(--fq-plate-turn);
 }
 
+/* ── Plaque de réserves ── sur la seule main principale, à la suite du nom :
+   points d'action, de mana et de zèle, puis critique et esquive, puis les
+   bonus que le personnage a. Peinte par `renderHandStats`, qui marque la barre
+   (`fq-has-stats`) quand elle a quelque chose à montrer ; un réglage la
+   masque. */
+#fq-card-engine-container.fq-layout-focus .fq-hand-stats {
+    display: none;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--main.fq-has-stats .fq-hand-stats {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 30px;
+    padding: 0 13px;
+    background: var(--fq-plate-bg);
+    border: 2px solid var(--fq-plate);
+    border-radius: 17px;
+    box-shadow: 0 3px 10px rgba(var(--fq-black-rgb), 0.6);
+    color: var(--fq-plate-ink);
+    font: 700 13px/1 'Palatino Linotype', Georgia, serif;
+    white-space: nowrap;
+    pointer-events: all;
+}
+
+/* Au tour du personnage, elle prend l'or de la plaque de nom. */
+#fq-card-engine-container.fq-layout-focus .fq-hand--main.fq-hand--turn.fq-has-stats .fq-hand-stats {
+    border-color: var(--fq-plate-turn);
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat i {
+    font-style: normal;
+    font-size: 12px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat small {
+    margin-left: -3px;
+    font: 600 10.5px/1 Signika, system-ui, sans-serif;
+    opacity: 0.6;
+}
+
+/* Les réserves gardent la couleur de leur jauge ; à sec, leur chiffre passe au
+   rouge, comme sur les cadres et sous les jetons. */
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat--action i {
+    color: var(--fq8-color-action-2);
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat--mana i {
+    color: var(--fq8-color-mana-2);
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat--zeal i {
+    color: var(--fq8-color-zeal-2);
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat--empty b {
+    color: #ff6b6b;
+}
+
+/* Un bonus n'est là que parce que le personnage l'a : il se lit en doré. */
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat--bonus {
+    color: #ffd98a;
+}
+
+/* Un filet sépare les réserves des scores, et les scores des bonus. */
+#fq-card-engine-container.fq-layout-focus .fq-hand-stat--split {
+    padding-left: 11px;
+    border-left: 1px solid rgba(255, 244, 214, 0.22);
+    line-height: 14px;
+}
+
 /* ── Plaque de boutons ── la barre latérale de la main principale, couchée :
    ouvrir le grimoire, choisir le personnage, les actions manuelles, et « ⋯ ». */
 #fq-card-engine-container.fq-layout-focus .fq-hand-sidebar {
@@ -234,7 +331,6 @@
     left: var(--fq-anchor-left, 16px);
     bottom: calc(var(--fq-anchor-top, 180px) + 9px + var(--fq-mini-rank, 0) * var(--fq-mini-step));
     z-index: 2;
-    padding-bottom: 11px;
     cursor: pointer;
     animation: fq-hand-to-mini 180ms ease-out;
 }
@@ -247,8 +343,13 @@
     display: none;
 }
 
+/* Une miniature n'a pas de plaque de boutons à qui garder une place. */
+#fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-plates {
+    margin: -14px 0 0 9px;
+    padding-right: 0;
+}
+
 #fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-plate {
-    left: 9px;
     gap: 6px;
     height: 22px;
     padding-right: 5px;
@@ -325,6 +426,31 @@
     min-width: 100%;
 }
 
+/* Sous une main de peu de cartes, la rangée des plaques rend la barre plus
+   large que ses cartes : le bandeau, lui, ne les dépasse pas. Il quitte le
+   repère de la barre et se superpose à la zone des cartes, dans la même case
+   d'une grille, dont il déborde des marges du panel. Main tronquée en largeur,
+   il garde le repère de la barre, bornée à la fenêtre visible. */
+#fq-card-engine-container.fq-layout-focus:not(.fq-crop-w) .fq-hand--main .fq-hand-panel {
+    display: grid;
+}
+
+#fq-card-engine-container.fq-layout-focus:not(.fq-crop-w) .fq-hand--main .fq-card-zone,
+#fq-card-engine-container.fq-layout-focus:not(.fq-crop-w) .fq-hand--main .fq-hand-down {
+    grid-area: 1 / 1;
+}
+
+#fq-card-engine-container.fq-layout-focus:not(.fq-crop-w) .fq-hand--main .fq-hand-down {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    align-self: end;
+    justify-self: stretch;
+    width: auto;
+    min-width: 0;
+    margin: 0 -22px calc(10px * var(--fq-scale));
+}
+
 #fq-card-engine-container.fq-layout-focus .fq-hand--mini .fq-hand-down {
     bottom: 31px;
     padding: 1px 6px;
@@ -353,6 +479,19 @@
 
 #fq-card-engine-container.fq-layout-focus.fq-crop-w .fq-hand--main .fq-hand-sidebar {
     right: calc(var(--fq-fade) + 6px);
+}
+
+/* La rangée des plaques s'arrête alors avant la plaque de boutons, que la
+   troncature vient de ramener dans la fenêtre visible : une plaque de réserves
+   trop longue pour la place choisie est coupée net plutôt que de passer
+   dessous. La découpe ne touche pas à la boîte de la rangée, dont
+   `updateViewport` mesure la largeur naturelle pour juger de la troncature.
+   30px : le retrait de la rangée, celui de la plaque de boutons, et l'air
+   entre les deux. */
+#fq-card-engine-container.fq-layout-focus.fq-crop-w .fq-hand--main .fq-hand-plates {
+    --fq-plates-cut: calc(var(--fq-view-w) - var(--fq-fade) - var(--fq-tools-w, 140px) - 30px);
+    clip-path: polygon(-16px -16px, var(--fq-plates-cut) -16px,
+        var(--fq-plates-cut) calc(100% + 16px), -16px calc(100% + 16px));
 }
 
 @media (prefers-reduced-motion: reduce) {

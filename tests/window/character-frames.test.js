@@ -438,6 +438,62 @@ describe("model — ce que dit un cadre", () => {
     });
 });
 
+describe("model — les scores d'un cadre", () => {
+    /** Un acteur pourvu de scores et d'un bonus de portée. */
+    const scored = id => makeActor(id, {
+        fq: {
+            action: {value: 7, max: 10},
+            attributes: {critical: 12, evasion: 8},
+            bonus: {range: 2}
+        }
+    });
+
+    it("grand cadre : une ligne de scores — critique, esquive, puis les bonus qu'il a", () => {
+        const frame = CharacterFrames.model(scored("fox"), {mine: true});
+
+        expect(frame.scores.map(score => [score.key, score.value, score.split])).toEqual([
+            ["critical", 12, false], ["evasion", 8, false], ["range", 2, true]
+        ]);
+        expect(frame.scores[0].title).toBe("FQCARDENGINE.CriticalScore : 12");
+        expect(frame.scoresTip).toBe("");
+    });
+
+    it("cadre compact : pas la place d'une ligne, les scores sont donnés en infobulle", () => {
+        const frame = CharacterFrames.model(scored("cat"), {mine: false});
+
+        expect(frame.scores).toEqual([]);
+        expect(frame.scoresTip).toBe(
+            "FQCARDENGINE.CriticalScore : 12 · FQCARDENGINE.EvasionScore : 8 · FQCARDENGINE.RangeBonus : 2"
+        );
+    });
+
+    it("réglage décoché : ni ligne ni infobulle", () => {
+        settings[`fq-card-engine.${CharacterFrames.SCORES_SETTING}`] = false;
+
+        expect(CharacterFrames.model(scored("fox"), {mine: true}).scores).toEqual([]);
+        expect(CharacterFrames.model(scored("cat"), {mine: false}).scoresTip).toBe("");
+    });
+
+    it("scoresEnabled : actif par défaut, tant que le réglage n'a pas de valeur", () => {
+        expect(CharacterFrames.scoresEnabled()).toBe(true);
+
+        settings[`fq-card-engine.${CharacterFrames.SCORES_SETTING}`] = false;
+
+        expect(CharacterFrames.scoresEnabled()).toBe(false);
+    });
+
+    it("les scores partent au gabarit avec le reste du cadre", async () => {
+        givenActors([scored("fox")]);
+        givenBars({currentActor: world[0]});
+        CharacterFrames.mount();
+
+        await CharacterFrames.render();
+
+        const [, data] = foundry.applications.handlebars.renderTemplate.mock.calls[0];
+        expect(data.frames[0].scores.map(score => score.key)).toEqual(["critical", "evasion", "range"]);
+    });
+});
+
 describe("clampPosition — le panneau reste attrapable", () => {
     const viewport = {width: 1000, height: 600};
 

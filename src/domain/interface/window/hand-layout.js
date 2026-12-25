@@ -237,9 +237,14 @@ export default class HandLayout {
     /**
      * Mesure la liste des joueurs de Foundry et pose ses bords sur le conteneur
      * (`--fq-anchor-left`, `--fq-anchor-right`, `--fq-anchor-top`) : la main
-     * principale se place à sa droite, les miniatures au-dessus d'elle. Sans
-     * liste à mesurer, les variables sont retirées et le CSS retombe sur ses
-     * valeurs par défaut.
+     * principale se place à sa droite, les miniatures au-dessus d'elle.
+     *
+     * Mesure aussi la plaque de boutons de la main principale (`--fq-tools-w`) :
+     * elle est ancrée au bord droit de la barre, et la rangée des plaques de
+     * nom et de réserves lui garde cette place pour ne jamais passer dessous.
+     *
+     * Sans rien à mesurer, les variables sont retirées et le CSS retombe sur
+     * ses valeurs par défaut.
      *
      * @returns {void}
      */
@@ -248,16 +253,18 @@ export default class HandLayout {
         if (!container) {
             return;
         }
-        const rect = HandLayout.focused()
-            ? document.getElementById("players")?.getBoundingClientRect?.()
-            : null;
-        const anchors = rect?.width
-            ? {
-                "--fq-anchor-left": Math.round(rect.left),
-                "--fq-anchor-right": Math.round(rect.right),
-                "--fq-anchor-top": Math.round(window.innerHeight - rect.top)
-            }
-            : {"--fq-anchor-left": null, "--fq-anchor-right": null, "--fq-anchor-top": null};
+        const focused = HandLayout.focused();
+        const rect = focused ? document.getElementById("players")?.getBoundingClientRect?.() : null;
+        const listed = !!rect?.width;
+        const tools = focused
+            ? (container.querySelector(".fq-hand--main .fq-hand-sidebar")?.offsetWidth ?? 0)
+            : 0;
+        const anchors = {
+            "--fq-anchor-left": listed ? Math.round(rect.left) : null,
+            "--fq-anchor-right": listed ? Math.round(rect.right) : null,
+            "--fq-anchor-top": listed ? Math.round(window.innerHeight - rect.top) : null,
+            "--fq-tools-w": tools > 0 ? Math.ceil(tools) : null
+        };
 
         let moved = false;
         for (const [name, value] of Object.entries(anchors)) {
