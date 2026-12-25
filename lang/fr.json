@@ -633,6 +633,8 @@
   "FQCARDENGINE.CharacterFramesSetting": "Cadres de personnage",
   "FQCARDENGINE.CharacterFramesSettingHint": "Affiche, dans un panneau déplaçable, les points de vie et les réserves (points d’action, mana, zèle) des personnages que vous jouez, en grand, et ceux de vos alliés, en compact. Le cadre de celui dont c’est le tour est cerné d’or ; un personnage à terre y montre ses jets de sauvegarde contre la mort.",
   "FQCARDENGINE.FrameYourTurn": "À toi de jouer",
+  "FQCARDENGINE.TokenResourcesSetting": "Réserves sous les jetons",
+  "FQCARDENGINE.TokenResourcesSettingHint": "Dessine sous chaque jeton trois pastilles chiffrées : points d’action, mana et zèle ; une réserve à sec passe au rouge. Vous les voyez sous vos jetons et sous ceux des autres joueurs ; le MJ les voit sous tous les jetons.",
   "FQCARDENGINE.InfoMsgRemainingCharge": "La carte possède plusieurs charges et reste dans votre main: {remainingCharge} charge(s) restante(s)",
   "FQCARDENGINE.InfoMsgReplayableSpell": "Sort Rejouable: La carte reste dans votre main et peut être joué de nouveau",
   "FQCARDENGINE.InfoMsgPassiveSpell": "Sort Passif: La carte reste dans votre main et ne peut être rejoué le même tour de combat",

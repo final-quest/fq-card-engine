@@ -2,6 +2,7 @@ import {OPPORTUNITY_ATTACK_SETTING} from "../domain/engine/reaction/opportunity-
 import {DISCARD_FOR_ACTION_SETTING} from "../domain/engine/discard-for-action.js";
 import {LINE_OF_SIGHT_SETTING} from "../domain/engine/shared/line-of-sight.js";
 import CharacterFrames from "../domain/interface/window/character-frames.js";
+import TokenResources from "../domain/interface/token-resources.js";
 
 /**
  * Multiplicateurs de vitesse proposés pour la fenêtre de résultat. Une liste de
@@ -240,6 +241,17 @@ export function registerSettings() {
         default: true,
         onChange: () => {
             CharacterFrames.refresh();
+        },
+    });
+    game.settings.register(FqCardEngineModule.moduleName, TokenResources.SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.TokenResourcesSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.TokenResourcesSettingHint"),
+        scope: "client",
+        config: true,
+        type: Boolean,
+        default: true,
+        onChange: () => {
+            TokenResources.refreshAll();
         },
     });
     // Position du panneau des cadres, écrite quand le joueur le lâche après
