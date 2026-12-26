@@ -3,6 +3,7 @@ import {actorOf, actorsWithHand} from "../../trading/card-stacks.js";
 import HandBoard from "./hand-board.js";
 import {DEATH_SAVE_COUNT, downState} from "./down-banner.js";
 import HandLayout from "./hand-layout.js";
+import CostPreview from "./cost-preview.js";
 import {reservesOf, scoresSummary, shownScoresOf} from "./character-scores.js";
 
 const TEMPLATE = "modules/fq-card-engine/src/templates/board/character-frames.hbs";
@@ -503,6 +504,9 @@ export default class CharacterFrames {
             ...Object.fromEntries(frame.resources.map(reserve => [reserve.key, reserve.value]))
         }]));
         CharacterFrames.settleBars(list);
+        // Les cadres viennent d'être refaits : l'aperçu de coût de la carte
+        // survolée y est reposé.
+        CostPreview.paint();
     }
 
     /**

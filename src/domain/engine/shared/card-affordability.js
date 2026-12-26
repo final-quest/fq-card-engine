@@ -23,6 +23,10 @@ const DICE_PATTERN = /\d*d\d+/i;
  * Il ne dit rien des autres raisons de refus — portée, cible, tour, conditions
  * de la carte : celles-là dépendent de ce que le joueur fera au moment de jouer.
  *
+ * Il sait aussi dire ce que le jeu d'une carte DÉPLACERAIT dans les réserves
+ * de son porteur ({@link CardAffordability.costPreview}) : de quoi le lui
+ * montrer avant qu'il ne joue.
+ *
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class CardAffordability {
@@ -35,6 +39,15 @@ export default class CardAffordability {
 
     /** Les coûts dont dépend le verdict. */
     static COST_FIELDS = Object.freeze(["hp", "action", "mana", "zeal", CardAffordability.DROP]);
+
+    /** Les réserves dont l'aperçu de coût montre le mouvement, dans leur ordre d'affichage. */
+    static RESERVE_FIELDS = Object.freeze(["action", "mana", "zeal"]);
+
+    /** Mouvement d'un montant connu d'avance. */
+    static FIXED = "fixed";
+
+    /** Mouvement tiré aux dés : son montant ne se connaît qu'au jeu. */
+    static ROLLED = "rolled";
 
     /**
      * Les coûts d'un choix qui sont tirés aux dés — écrits avec des dés, ou
@@ -115,6 +128,64 @@ export default class CardAffordability {
         CardAffordability.randomCosts(choice).forEach(field => delete resolved[field]);
         return ResourceHandler.missingResource(resolved, Constants.actorCurrent)
             ?? (DiscardCost.canPay(resolved, card) ? null : CardAffordability.DROP);
+    }
+
+    /**
+     * Ce que le jeu d'une carte déplacerait dans les réserves de l'acteur
+     * courant — points d'action, de mana, de zèle : une dépense (signe négatif)
+     * ou un gain. Porte sur le PREMIER choix de la carte, celui que la main
+     * affiche, résolu comme au jeu.
+     *
+     * Un montant ne se chiffre que s'il est connu d'avance (`kind` :
+     * {@link CardAffordability.FIXED}). Tiré aux dés, il est
+     * {@link CardAffordability.ROLLED} ; dépendant d'une variable que le joueur
+     * saisira au moment de jouer, son `kind` est le nom de cette variable —
+     * « X » ou « Y ». Le signe d'un tel mouvement est celui qu'écrit la carte.
+     *
+     * `missing` nomme la réserve que ce choix ne peut pas payer (cf.
+     * {@link CardAffordability.missingCostOfChoice}), ou vaut null.
+     *
+     * Ne lève jamais : cet aperçu habille un affichage, et une carte dont un
+     * coût ne se laisse pas lire n'en a simplement pas.
+     *
+     * @param {Card} [card] - La carte.
+     *
+     * @returns {?{moves: {field: string, kind: string, sign: number, amount: number}[], missing: ?string}}
+     *     Les réserves qui bougeraient, ou null si aucune ne bouge.
+     */
+    static costPreview(card) {
+        const choice = card?.system?.fq?.choices?.[0];
+        if (!choice) {
+            return null;
+        }
+        try {
+            const resolved = CardAffordability.#resolveAtMinimum(choice);
+            const amounts = ResourceHandler.poolAmounts(resolved) ?? {};
+            const rolled = CardAffordability.randomCosts(choice);
+            const {hasXVariable, hasYVariable} = CardFqSystem.choiceVariables(choice);
+            const moves = [];
+            for (const field of CardAffordability.RESERVE_FIELDS) {
+                const raw = String(choice[field] ?? "");
+                let kind = CardAffordability.FIXED;
+                if (rolled.includes(field)) {
+                    kind = CardAffordability.ROLLED;
+                } else if (hasXVariable && raw.includes("XXX")) {
+                    kind = "X";
+                } else if (hasYVariable && raw.includes("YYY")) {
+                    kind = "Y";
+                }
+                const amount = kind === CardAffordability.FIXED ? (amounts[field] ?? 0) : 0;
+                if (kind === CardAffordability.FIXED && !amount) {
+                    continue;
+                }
+                const written = raw.trim().startsWith("-") ? -1 : 1;
+                moves.push({field, kind, amount, sign: kind === CardAffordability.FIXED ? Math.sign(amount) : written});
+            }
+            return moves.length ? {moves, missing: CardAffordability.missingCostOfChoice(choice, card)} : null;
+        } catch (error) {
+            console.error("fq-card-engine | Coût de la carte illisible, aucun aperçu", error);
+            return null;
+        }
     }
 
     /**

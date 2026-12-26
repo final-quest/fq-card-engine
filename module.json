@@ -44,6 +44,7 @@
     "src/hook/character-frames.hook.js",
     "src/hook/token-resources.hook.js",
     "src/hook/hand-layout.hook.js",
+    "src/hook/cost-preview.hook.js",
     "src/hook/item.hook.js"
   ],
   "styles": [
@@ -53,6 +54,7 @@
     "styles/card-engine/hand.css",
     "styles/card-engine/character-frames.css",
     "styles/card-engine/hand-layout.css",
+    "styles/card-engine/cost-preview.css",
     "styles/card-engine/card.css",
     "styles/card-engine/chat.css",
     "styles/card-engine/utilities.css",

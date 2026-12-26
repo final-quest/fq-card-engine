@@ -370,6 +370,215 @@ describe("CardAffordability — ce qui manque pour payer une carte", () => {
     });
 });
 
+describe("CardAffordability.costPreview — ce que le jeu d'une carte déplacerait dans les réserves", () => {
+    let consoleError;
+
+    beforeEach(() => {
+        consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        consoleError.mockRestore();
+    });
+
+    /** Un mouvement d'un montant connu d'avance. */
+    const fixed = (field, amount) => ({field, kind: CardAffordability.FIXED, amount, sign: Math.sign(amount)});
+
+    describe("montants connus d'avance", () => {
+        test("une dépense : la réserve et son montant, en négatif", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "-2"})))
+                .toEqual({moves: [fixed("action", -2)], missing: null});
+        });
+
+        test("plusieurs réserves : dans leur ordre d'affichage — action, mana, zèle", () => {
+            givenWorld({fq: {zeal: {value: 5}}});
+
+            expect(CardAffordability.costPreview(cardWith({zeal: "-1", mana: "-3", action: "-2"})).moves)
+                .toEqual([fixed("action", -2), fixed("mana", -3), fixed("zeal", -1)]);
+        });
+
+        test("un gain se lit en positif", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "-1", zeal: "2"})).moves)
+                .toEqual([fixed("action", -1), fixed("zeal", 2)]);
+        });
+
+        test("un coût qui suit une caractéristique est chiffré sur celle du personnage", () => {
+            // +3 en Force.
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "", mana: "-@str"})).moves)
+                .toEqual([fixed("mana", -3)]);
+        });
+
+        test("une carte qui ne touche à aucune réserve n'a pas d'aperçu", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "", mana: "", zeal: ""}))).toBeNull();
+            expect(CardAffordability.costPreview(cardWith({action: "0"}))).toBeNull();
+        });
+
+        test("les points de vie et la défausse ne sont pas des réserves de la plaque", () => {
+            givenWorld({inCombat: true});
+
+            expect(CardAffordability.costPreview(cardWith({action: "", hp: "-3", drop: "-1"}, []))).toBeNull();
+        });
+    });
+
+    describe("ce qui manque", () => {
+        test("une réserve qui ne peut pas payer est nommée", () => {
+            givenWorld({fq: {mana: {value: 1}}});
+
+            expect(CardAffordability.costPreview(cardWith({action: "-1", mana: "-2"})))
+                .toEqual({moves: [fixed("action", -1), fixed("mana", -2)], missing: "mana"});
+        });
+
+        test("tout juste de quoi payer : rien ne manque", () => {
+            givenWorld({fq: {action: {value: 3}}});
+
+            expect(CardAffordability.costPreview(cardWith({action: "-3"})).missing).toBeNull();
+        });
+
+        test("ce qui manque peut n'être aucune des réserves montrées", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "-1", hp: "-25"})))
+                .toEqual({moves: [fixed("action", -1)], missing: "hp"});
+        });
+
+        test("l'aperçu suit les réserves du personnage : il est recalculé à chaque appel", () => {
+            givenWorld({fq: {mana: {value: 1}}});
+            const card = cardWith({action: "", mana: "-2"});
+            expect(CardAffordability.costPreview(card).missing).toBe("mana");
+
+            game.user.character.system.fq.mana.value = 2;
+
+            expect(CardAffordability.costPreview(card).missing).toBeNull();
+        });
+    });
+
+    describe("montants qui ne se connaissent qu'au jeu", () => {
+        test("un coût en X que le joueur saisira : la variable est nommée, avec le signe qu'écrit la carte", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "-1", mana: "-XXX", damage: "XXXd6"})).moves)
+                .toEqual([fixed("action", -1), {field: "mana", kind: "X", amount: 0, sign: -1}]);
+        });
+
+        test("un gain en Y", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "", zeal: "YYY"})).moves)
+                .toEqual([{field: "zeal", kind: "Y", amount: 0, sign: 1}]);
+        });
+
+        test("un X que la carte calcule elle-même n'est pas saisi : son montant se lit sur le personnage", () => {
+            // « Dépense tout ton mana » : X vaut la réserve du moment.
+            givenWorld({fq: {mana: {value: 4}}});
+
+            expect(CardAffordability.costPreview(cardWith({action: "", mana: "-XXX", xvalue: "fq.mana.value"})))
+                .toEqual({moves: [fixed("mana", -4)], missing: null});
+        });
+
+        test("un coût à X impayable à sa valeur minimale est nommé comme manquant", () => {
+            givenWorld({fq: {mana: {value: 1}}});
+
+            expect(CardAffordability.costPreview(cardWith({action: "", mana: "-XXX", xmin: "2", xmax: "5"})))
+                .toEqual({moves: [{field: "mana", kind: "X", amount: 0, sign: -1}], missing: "mana"});
+        });
+
+        test("un montant tiré aux dés n'est pas chiffré", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "-6", zeal: "1d2"})).moves)
+                .toEqual([fixed("action", -6), {field: "zeal", kind: CardAffordability.ROLLED, amount: 0, sign: 1}]);
+            expect(CardAffordability.costPreview(cardWith({action: "", mana: "-1d4"})).moves)
+                .toEqual([{field: "mana", kind: CardAffordability.ROLLED, amount: 0, sign: -1}]);
+        });
+
+        test("un coût en X dont la valeur calculée est tirée aux dés est tiré aux dés, pas saisi", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(cardWith({action: "", mana: "-XXX", xvalue: "1d4"})).moves)
+                .toEqual([{field: "mana", kind: CardAffordability.ROLLED, amount: 0, sign: -1}]);
+        });
+    });
+
+    describe("carte à plusieurs choix", () => {
+        test("l'aperçu est celui du premier choix, celui que la main affiche", () => {
+            givenWorld({fq: {mana: {value: 0}}});
+
+            expect(CardAffordability.costPreview(cardWithChoices([{action: "", mana: "-2"}, {action: "-1", mana: ""}])))
+                .toEqual({moves: [fixed("mana", -2)], missing: "mana"});
+        });
+    });
+
+    describe("un aperçu silencieux et sans trace", () => {
+        test("il ne publie rien, ne prélève rien, ne modifie pas la carte", () => {
+            givenWorld({fq: {mana: {value: 1}}});
+            const card = cardWith({action: "-1", mana: "-@str"});
+            const before = JSON.stringify(card.system.fq.choices);
+
+            CardAffordability.costPreview(card);
+
+            expect(ChatMessage.create).not.toHaveBeenCalled();
+            expect(game.user.character.update).not.toHaveBeenCalled();
+            expect(JSON.stringify(card.system.fq.choices)).toBe(before);
+        });
+
+        test("carte absente ou sans choix : pas d'aperçu", () => {
+            givenWorld();
+
+            expect(CardAffordability.costPreview(undefined)).toBeNull();
+            expect(CardAffordability.costPreview({system: {fq: {choices: []}}})).toBeNull();
+            expect(CardAffordability.costPreview({system: {}})).toBeNull();
+        });
+
+        test("un coût illisible ne lève rien : la carte n'a simplement pas d'aperçu", () => {
+            givenWorld();
+            vi.spyOn(CardEffect, "resolveForSilentCheck").mockImplementation(() => {
+                throw new Error("coût illisible");
+            });
+
+            expect(CardAffordability.costPreview(cardWith({action: "-1"}))).toBeNull();
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            vi.restoreAllMocks();
+        });
+    });
+
+    describe("cartes réelles du dépôt", () => {
+        const cards = fs.readdirSync(DECKS_DIR)
+            .filter(file => file.endsWith(".json"))
+            .flatMap(file => JSON.parse(fs.readFileSync(path.join(DECKS_DIR, file), "utf-8")).cards ?? []);
+
+        test("aucune ne fait lever l'aperçu, et chaque mouvement est bien formé", () => {
+            givenWorld();
+            const kinds = [CardAffordability.FIXED, CardAffordability.ROLLED, "X", "Y"];
+            let previewed = 0;
+
+            for (const card of cards) {
+                const preview = CardAffordability.costPreview(wrapCard(card));
+                for (const move of preview?.moves ?? []) {
+                    previewed++;
+                    expect(CardAffordability.RESERVE_FIELDS, card.name).toContain(move.field);
+                    expect(kinds, card.name).toContain(move.kind);
+                    expect([-1, 1], card.name).toContain(move.sign);
+                    if (move.kind === CardAffordability.FIXED) {
+                        expect(move.amount, card.name).not.toBe(0);
+                        expect(Number.isFinite(move.amount), card.name).toBe(true);
+                    }
+                }
+            }
+
+            expect(previewed).toBeGreaterThan(0);
+            expect(consoleError).not.toHaveBeenCalled();
+        });
+    });
+});
+
 describe("CardAffordability — porteur à terre (0 point de vie)", () => {
     let consoleError;
 

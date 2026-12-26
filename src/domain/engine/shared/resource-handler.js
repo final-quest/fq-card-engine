@@ -41,7 +41,9 @@ export default class ResourceHandler {
     /**
      * Vérifie que l'acteur dispose de suffisamment de ressources pour payer les
      * coûts indiqués (hp, action, mana, zeal, défausse). Affiche un message
-     * d'avertissement pour la première ressource insuffisante.
+     * d'avertissement pour la première ressource insuffisante, et l'annonce
+     * ({@link ResourceHandler.COST_REFUSED_HOOK}) : l'interface du joueur fait
+     * alors trembler la réserve qui lui a manqué.
      *
      * Le mode `silent` rend le même verdict sans rien publier : il sert aux
      * évaluations répétées et automatiques (déclenchement d'une carte réactive
@@ -72,9 +74,17 @@ export default class ResourceHandler {
         }
         if (!silent) {
             ResourceHandler.createUserWarningMessage(game.i18n.localize(missing.warningKey), actor);
+            Hooks.callAll(ResourceHandler.COST_REFUSED_HOOK, actor, missing.field);
         }
         return false;
     }
+
+    /**
+     * Hook émis, chez le joueur dont le geste vient d'être refusé, quand une
+     * réserve manque pour payer un jeu : l'acteur, puis le champ du coût
+     * impayable (`hp`, `action`, `mana`, `zeal`).
+     */
+    static COST_REFUSED_HOOK = "fq-card-engine.costRefused";
 
     /**
      * Indique si un acteur est à terre : ses points de vie sont à 0 ou en

@@ -1,0 +1,178 @@
+/* ============================================================
+   APERÇU DE COÛT — cost-preview.js
+   Survoler une carte de la main montre ce que son jeu déplacerait dans
+   les réserves de son porteur, là où elles se lisent déjà : la plaque de
+   réserves de la main principale (`.fq-hand-stat`) ou, mains empilées, les
+   jauges de la barre (`.fq-cg-bar`), et le cadre du personnage — grand
+   (`.fq-frame-res`) ou compact (`.fq-frame-mini-res`).
+   Le module y pose un écart
+   (`.fq-cost-delta`), un ton (`fq-cost--spend`, `--gain`, `--short`) et,
+   sur le cadre, marque les pions que le jeu éteindrait ou allumerait.
+   Un jeu refusé faute de réserve la fait trembler (`fq-cost--refused`).
+   ============================================================ */
+
+/* ── L'écart ── une petite pastille dans la couleur de ce qui attend la
+   réserve : ambre pour une dépense, vert pour un gain, rouge quand la réserve
+   ne peut pas payer. */
+.fq-cost-delta {
+    flex: none;
+    align-self: center;
+    padding: 2px 5px;
+    border-radius: 8px;
+    font: 700 11px/1 Signika, system-ui, sans-serif;
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    text-shadow: none;
+    white-space: nowrap;
+    animation: fq-cost-delta-in 0.16s ease-out;
+}
+
+.fq-cost--spend .fq-cost-delta {
+    color: #ffd27a;
+    background: rgba(255, 210, 122, 0.17);
+}
+
+.fq-cost--gain .fq-cost-delta {
+    color: #a6ee93;
+    background: rgba(166, 238, 147, 0.17);
+}
+
+.fq-cost--short .fq-cost-delta {
+    color: #fff;
+    background: #c23a3a;
+}
+
+@keyframes fq-cost-delta-in {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* Une réserve qui ne peut pas payer : son chiffre passe au rouge, comme une
+   réserve à sec. */
+.fq-hand-stat.fq-cost--short b,
+.fq-cg-bar.fq-cost--short .fq-cg-val,
+.fq-frame-res.fq-cost--short .fq-frame-res-count b,
+.fq-frame-mini-res.fq-cost--short {
+    color: #ff6b6b;
+    text-shadow: none;
+}
+
+/* ── Sur le grand cadre ── l'écart se pose dans le coin de la réserve, hors
+   du flux : les chiffres ne bougent pas. */
+.fq-frame-res {
+    position: relative;
+}
+
+.fq-frame-res .fq-cost-delta {
+    position: absolute;
+    top: -3px;
+    right: 5px;
+}
+
+/* ── Sur une jauge de la barre ── l'écart suit la valeur, à l'échelle des
+   jauges. */
+.fq-cg-bar .fq-cost-delta {
+    padding: calc(2px * var(--fq-stat-scale, 1)) calc(4px * var(--fq-stat-scale, 1));
+    font-size: calc(10px * var(--fq-stat-scale, 1));
+}
+
+/* ── Sur un cadre compact ── l'écart suit la réserve, en plus petit. */
+.fq-frame-mini-res .fq-cost-delta {
+    margin-left: 3px;
+    padding: 1px 4px;
+    font-size: 10px;
+}
+
+/* Les pions que le jeu éteindrait battent ; ceux qu'il allumerait se
+   dessinent en creux, dans la couleur de la réserve. */
+.fq-frame-pip--leaving {
+    animation: fq-cost-pip-leaving 0.75s ease-in-out infinite alternate;
+}
+
+.fq-cost--short .fq-frame-pip--leaving {
+    background: #ff6b6b;
+    box-shadow: 0 0 4px #ff6b6b;
+}
+
+.fq-frame-pip--coming {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--fq-frame-res), 0 0 4px var(--fq-frame-res);
+    animation: fq-cost-pip-coming 0.75s ease-in-out infinite alternate;
+}
+
+@keyframes fq-cost-pip-leaving {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0.22;
+    }
+}
+
+@keyframes fq-cost-pip-coming {
+    from {
+        opacity: 0.45;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+/* ── Jeu refusé ── la réserve qui a manqué tremble et rougit un instant.
+   La durée suit `CostPreview.REFUSED_MS`. */
+.fq-cost--refused {
+    animation: fq-cost-refused 0.5s ease-in-out;
+}
+
+.fq-hand-stat.fq-cost--refused b,
+.fq-hand-stat.fq-cost--refused small,
+.fq-cg-bar.fq-cost--refused .fq-cg-val,
+.fq-frame-res.fq-cost--refused .fq-frame-res-count b,
+.fq-frame-mini-res.fq-cost--refused {
+    color: #ff6b6b;
+    text-shadow: 0 0 8px rgba(255, 80, 80, 0.9);
+}
+
+.fq-frame-hp.fq-cost--refused {
+    box-shadow: 0 0 0 2px #ff6b6b, 0 0 10px rgba(255, 80, 80, 0.9);
+}
+
+@keyframes fq-cost-refused {
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+    18% {
+        transform: translateX(-5px);
+    }
+    38% {
+        transform: translateX(5px);
+    }
+    58% {
+        transform: translateX(-3px);
+    }
+    78% {
+        transform: translateX(2px);
+    }
+}
+
+/* Animations réduites : les marques restent, plus rien ne bat ni ne tremble. */
+@media (prefers-reduced-motion: reduce) {
+    .fq-cost-delta,
+    .fq-frame-pip--leaving,
+    .fq-frame-pip--coming,
+    .fq-cost--refused {
+        animation: none;
+    }
+
+    .fq-frame-pip--leaving {
+        opacity: 0.35;
+    }
+}

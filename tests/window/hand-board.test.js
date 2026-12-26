@@ -7,6 +7,7 @@ import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 import CardAffordability from "../../src/domain/engine/shared/card-affordability.js";
 import CardCondition from "../../src/domain/engine/shared/card-condition.js";
 import Constants from "../../src/domain/constants.js";
+import CostPreview from "../../src/domain/interface/window/cost-preview.js";
 
 /**
  * Couvre la logique pure de `HandBoard` testable sans DOM/jQuery (voir
@@ -1559,6 +1560,186 @@ describe("renderStats — la plaque de réserves de la disposition « main princ
     });
 });
 
+describe("renderStats — la plaque refaite retrouve l'aperçu de coût de la carte survolée", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("l'aperçu est repeint après la plaque, pas avant", () => {
+        const root = document.createElement("div");
+        root.innerHTML = "<div class='fq-hand-stats' data-hand='stats'></div>";
+        const order = [];
+        const stats = root.querySelector("[data-hand='stats']");
+        vi.spyOn(CostPreview, "paint").mockImplementation(() => order.push(stats.childElementCount > 0 ? "plaque peinte" : "plaque vide"));
+        game.settings.get = vi.fn(() => true);
+
+        HandBoard.prototype.renderStats.call({html: [root], currentActor: {
+            id: "cat", system: {fq: {action: {value: 6, max: 10}, attributes: {critical: 12, evasion: 8}}}
+        }});
+
+        expect(order).toEqual(["plaque peinte"]);
+    });
+
+    it("barre sans acteur ou pas encore rendue : l'aperçu est repeint quand même, sans lever", () => {
+        const paint = vi.spyOn(CostPreview, "paint").mockImplementation(() => {});
+
+        expect(() => HandBoard.prototype.renderStats.call({html: undefined, currentActor: undefined})).not.toThrow();
+
+        expect(paint).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("previewCost — la carte survolée dit ce qu'elle coûterait à l'acteur de la barre", () => {
+    let show;
+    let clear;
+    let shownId;
+    let zone;
+
+    const actor = {id: "cat"};
+    const cards = [{id: "c1", face: 0}, {id: "c2", face: 0}, {id: "caché", face: null}];
+
+    /**
+     * Construit une barre et sa zone de cartes : trois cartes, dont une face cachée.
+     *
+     * @param {object} [overrides] - Les membres de la barre à surcharger.
+     *
+     * @returns {object} La barre.
+     */
+    function makeBar(overrides = {}) {
+        return {currentActor: actor, currentCards: {cards: {contents: cards}}, ...overrides};
+    }
+
+    /** Un survol dont la cible est la carte donnée, ou un élément posé dessus. */
+    const over = (id, inner = false) => {
+        const card = zone.querySelector(`[data-card-id="${id}"]`);
+        return {target: inner ? card.firstElementChild : card};
+    };
+
+    const hover = (bar, event) => HandBoard.prototype.previewCost.call(bar, event);
+
+    beforeEach(() => {
+        zone = document.createElement("div");
+        zone.innerHTML = cards.map(card => `<div class="fq-card" data-card-id="${card.id}"><img></div>`).join("")
+            + "<div class='fq-hand-footer'></div>";
+        document.body.append(zone);
+        shownId = null;
+        show = vi.spyOn(CostPreview, "show").mockImplementation((_actor, card) => {
+            shownId = card?.id ?? null;
+        });
+        clear = vi.spyOn(CostPreview, "clear").mockImplementation(() => {
+            shownId = null;
+        });
+        vi.spyOn(CostPreview, "cardId", "get").mockImplementation(() => shownId);
+    });
+
+    afterEach(() => {
+        zone.remove();
+        vi.restoreAllMocks();
+    });
+
+    it("la souris entre sur une carte : son coût est montré pour l'acteur de la barre", () => {
+        const bar = makeBar();
+
+        hover(bar, over("c1"));
+
+        expect(show).toHaveBeenCalledExactlyOnceWith(actor, cards[0]);
+    });
+
+    it("la cible est un élément de la carte — son image : c'est bien cette carte", () => {
+        const bar = makeBar();
+
+        hover(bar, over("c2", true));
+
+        expect(show).toHaveBeenCalledExactlyOnceWith(actor, cards[1]);
+    });
+
+    it("la souris se promène sur la même carte : rien n'est recalculé", () => {
+        const bar = makeBar();
+
+        hover(bar, over("c1"));
+        hover(bar, over("c1", true));
+        hover(bar, over("c1"));
+
+        expect(show).toHaveBeenCalledTimes(1);
+        expect(clear).not.toHaveBeenCalled();
+    });
+
+    it("d'une carte à sa voisine : l'aperçu passe à la voisine, sans s'effacer entre les deux", () => {
+        const bar = makeBar();
+
+        hover(bar, over("c1"));
+        hover(bar, over("c2"));
+
+        expect(show).toHaveBeenLastCalledWith(actor, cards[1]);
+        expect(clear).not.toHaveBeenCalled();
+    });
+
+    it("la souris passe de la carte au reste de la barre : l'aperçu s'efface", () => {
+        const bar = makeBar();
+        hover(bar, over("c1"));
+
+        hover(bar, {target: zone.querySelector(".fq-hand-footer")});
+
+        expect(clear).toHaveBeenCalledTimes(1);
+    });
+
+    it("la souris quitte la barre : l'aperçu s'efface", () => {
+        const bar = makeBar();
+        hover(bar, over("c1"));
+
+        hover(bar, null);
+
+        expect(clear).toHaveBeenCalledTimes(1);
+        expect(bar._hoveredCardId).toBeNull();
+    });
+
+    it("une carte face cachée ne dit rien de son coût, et efface l'aperçu de la précédente", () => {
+        const bar = makeBar();
+
+        hover(bar, over("caché"));
+        expect(show).not.toHaveBeenCalled();
+
+        hover(bar, over("c1"));
+        hover(bar, over("caché"));
+        expect(clear).toHaveBeenCalledTimes(1);
+    });
+
+    it("barre sans acteur, ou sans main : pas d'aperçu", () => {
+        hover(makeBar({currentActor: undefined}), over("c1"));
+        hover(makeBar({currentCards: undefined}), over("c1"));
+
+        expect(show).not.toHaveBeenCalled();
+    });
+
+    it("carte survolée absente de la main — retirée entre-temps : pas d'aperçu", () => {
+        const bar = makeBar({currentCards: {cards: {contents: [cards[1]]}}});
+
+        hover(bar, over("c1"));
+
+        expect(show).not.toHaveBeenCalled();
+    });
+
+    it("la souris quitte une barre qui ne montrait rien : l'aperçu d'une autre barre n'est pas effacé", () => {
+        // Une autre barre montre l'aperçu d'une de ses cartes.
+        shownId = "ailleurs";
+        const bar = makeBar();
+        hover(bar, over("caché"));
+
+        hover(bar, null);
+
+        expect(clear).not.toHaveBeenCalled();
+        expect(shownId).toBe("ailleurs");
+    });
+
+    it("événement sans cible exploitable : traité comme une sortie", () => {
+        const bar = makeBar();
+        hover(bar, over("c1"));
+
+        expect(() => hover(bar, {target: null})).not.toThrow();
+        expect(clear).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe("renderPlate — la plaque de nom de la disposition « main principale »", () => {
     let previousFormat;
 
@@ -1949,6 +2130,23 @@ describe("la pioche rejoint la main — les cartes tenues cachées le temps de l
 
             expect(zone.querySelectorAll(".fq-card--incoming")).toHaveLength(0);
             expect(zone.querySelectorAll(".fq-card")).toHaveLength(3);
+        });
+
+        it("la carte survolée a quitté la main — jouée, défaussée : son aperçu de coût part avec elle", async () => {
+            const previewCost = vi.fn();
+
+            await render({_hoveredCardId: "partie", previewCost});
+
+            expect(previewCost).toHaveBeenCalledExactlyOnceWith(null);
+        });
+
+        it("la carte survolée est toujours en main : son aperçu reste", async () => {
+            const previewCost = vi.fn();
+
+            await render({_hoveredCardId: "c2", previewCost});
+            await render({previewCost});
+
+            expect(previewCost).not.toHaveBeenCalled();
         });
     });
 

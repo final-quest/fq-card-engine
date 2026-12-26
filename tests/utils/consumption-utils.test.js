@@ -73,6 +73,41 @@ describe("ResourceHandler", () => {
         expect(result).toEqual(true);
     });
 
+    describe("un jeu refusé faute de réserve s'annonce à l'interface", () => {
+        test.each([
+            ["hp", {hp: -7}, {system: {attributes: {hp: {value: 6}}}}],
+            ["action", {action: -7}, {system: {fq: {action: {value: 6}}}}],
+            ["mana", {mana: -7}, {system: {fq: {mana: {value: 6}}}}],
+            ["zeal", {zeal: -7}, {system: {fq: {zeal: {value: 6}}}}]
+        ])("réserve « %s » insuffisante : le hook nomme l'acteur et la réserve", (field, costs, poor) => {
+            ResourceHandler.checkResources(costs, poor);
+
+            expect(Hooks.callAll).toHaveBeenCalledExactlyOnceWith(ResourceHandler.COST_REFUSED_HOOK, poor, field);
+        });
+
+        test("plusieurs réserves insuffisantes : seule la première contrôlée est annoncée, comme l'avertissement", () => {
+            const poor = {system: {fq: {action: {value: 0}, mana: {value: 0}}}};
+
+            ResourceHandler.checkResources({mana: -1, action: -1}, poor);
+
+            expect(Hooks.callAll).toHaveBeenCalledExactlyOnceWith(ResourceHandler.COST_REFUSED_HOOK, poor, "action");
+        });
+
+        test("vérification silencieuse : rien n'est annoncé — personne n'a rien tenté", () => {
+            const result = ResourceHandler.checkResources({action: -7}, {system: {fq: {action: {value: 6}}}}, {silent: true});
+
+            expect(result).toBe(false);
+            expect(Hooks.callAll).not.toHaveBeenCalled();
+        });
+
+        test("jeu payable, ou sans acteur : rien n'est annoncé", () => {
+            ResourceHandler.checkResources(resources, actor);
+            ResourceHandler.checkResources({action: -7}, null);
+
+            expect(Hooks.callAll).not.toHaveBeenCalled();
+        });
+    });
+
     test("checkResources silencieux : même verdict, sans rien publier", () => {
         const result = ResourceHandler.checkResources({mana: -7}, actor, {silent: true});
         expect(ChatMessage.create).not.toHaveBeenCalled();

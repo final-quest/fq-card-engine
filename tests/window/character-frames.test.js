@@ -3,6 +3,7 @@ import CharacterFrames from "../../src/domain/interface/window/character-frames.
 import HandBoard from "../../src/domain/interface/window/hand-board.js";
 import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
+import CostPreview from "../../src/domain/interface/window/cost-preview.js";
 
 /**
  * Couvre les cadres de personnage : qui le panneau affiche (`roster`), ce que
@@ -590,6 +591,20 @@ describe("le panneau dans la page", () => {
         const [template, data] = foundry.applications.handlebars.renderTemplate.mock.calls[0];
         expect(template).toBe("modules/fq-card-engine/src/templates/board/character-frames.hbs");
         expect(data.frames.map(frame => frame.mine)).toEqual([true, false]);
+    });
+
+    it("render : les cadres refaits retrouvent l'aperçu de coût de la carte survolée", async () => {
+        CharacterFrames.mount();
+        const seen = [];
+        const paint = vi.spyOn(CostPreview, "paint").mockImplementation(() => {
+            seen.push(document.querySelectorAll(".fq-frame").length);
+        });
+
+        await CharacterFrames.render();
+
+        // Repeint une fois, les cadres déjà dans la page.
+        expect(seen).toEqual([2]);
+        paint.mockRestore();
     });
 
     it("render : sans panneau dans la page, rien n'est rendu", async () => {
