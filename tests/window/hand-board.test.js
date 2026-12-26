@@ -4,6 +4,7 @@ import ActorContext from "../../src/domain/actor-context.js";
 import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
 import DrawReveal from "../../src/domain/interface/window/draw-reveal.js";
 import HandLayout from "../../src/domain/interface/window/hand-layout.js";
+import HandMotion from "../../src/domain/interface/window/hand-motion.js";
 import CardAffordability from "../../src/domain/engine/shared/card-affordability.js";
 import CardCondition from "../../src/domain/engine/shared/card-condition.js";
 import Constants from "../../src/domain/constants.js";
@@ -935,6 +936,70 @@ describe("renderGauges / renderDownBanner — la barre annonce son acteur à ter
         expect(root.querySelector(".fq-hand-gauges").style.display).toBe("none");
         expect(root.classList.contains("fq-has-gauges")).toBe(false);
         expect(banner.style.display).toBe("flex");
+    });
+
+    describe("le personnage se relève : sa main se réveille", () => {
+        let wake;
+
+        beforeEach(() => {
+            wake = vi.spyOn(HandMotion, "wake").mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it("à terre puis relevé : la main se réveille, une fois", () => {
+            const {bar} = barWith(actorAt(0));
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            bar.currentActor = actorAt(6);
+            HandBoard.prototype.renderDownBanner.call(bar);
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            expect(wake).toHaveBeenCalledExactlyOnceWith(bar);
+        });
+
+        it("personnage debout : chaque rendu des jauges ne réveille rien", () => {
+            const {bar} = barWith(actorAt(12));
+
+            HandBoard.prototype.renderDownBanner.call(bar);
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            expect(wake).not.toHaveBeenCalled();
+        });
+
+        it("personnage qui tombe, puis meurt : rien ne se réveille", () => {
+            const {bar} = barWith(actorAt(12));
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            bar.currentActor = actorAt(0);
+            HandBoard.prototype.renderDownBanner.call(bar);
+            bar.currentActor = actorAt(0, {failure: 3});
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            expect(wake).not.toHaveBeenCalled();
+        });
+
+        it("la barre passe d'un personnage à terre à un autre, debout : rien ne se réveille", () => {
+            const {bar} = barWith(actorAt(0));
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            bar.currentActor = {...actorAt(9), id: "autre"};
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            expect(wake).not.toHaveBeenCalled();
+        });
+
+        it("la barre perd son personnage à terre : rien ne se réveille", () => {
+            const {bar} = barWith(actorAt(0));
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            bar.currentActor = undefined;
+            HandBoard.prototype.renderDownBanner.call(bar);
+
+            expect(wake).not.toHaveBeenCalled();
+        });
     });
 });
 
@@ -2185,6 +2250,82 @@ describe("la pioche rejoint la main — les cartes tenues cachées le temps de l
             await render({previewCard});
 
             expect(previewCard).not.toHaveBeenCalled();
+        });
+
+        describe("transitions de jouabilité", () => {
+            /**
+             * Une barre dont on choisit les cartes hors jeu, rendue à la demande.
+             *
+             * @param {string[]} unplayable - Les cartes hors jeu au premier rendu.
+             *
+             * @returns {{out: Set<string>, draw: Function}} Les cartes hors jeu, à modifier, et le rendu.
+             */
+            function givenHand(unplayable) {
+                const out = new Set(unplayable);
+                const bar = givenBar({
+                    currentCards: {cards: {contents: [{id: "c1", face: 0}, {id: "c2", face: 0}, {id: "c3", face: 0}]}},
+                    buildCardRenderData: card => ({id: card.id, isUnplayable: out.has(card.id)}),
+                    updateTitle: vi.fn(),
+                    updateActorColor: vi.fn(),
+                    renderGauges: vi.fn()
+                });
+                return {out, draw: () => new Promise(resolve => HandBoard.prototype.renderCards.call(bar, resolve))};
+            }
+
+            it("premier rendu de la main : aucune carte ne joue de transition", async () => {
+                const {draw} = givenHand(["c2"]);
+
+                await draw();
+
+                expect(zone.querySelectorAll(".fq-card--dim, .fq-card--wake, .fq-card--shine")).toHaveLength(0);
+            });
+
+            it("une carte sort du jeu entre deux rendus : elle seule fond vers le gris", async () => {
+                const {out, draw} = givenHand([]);
+                await draw();
+
+                out.add("c2");
+                await draw();
+
+                expect(cardOf("c2").classList.contains("fq-card--dim")).toBe(true);
+                expect(zone.querySelectorAll(".fq-card--dim, .fq-card--wake")).toHaveLength(1);
+            });
+
+            it("une carte revient en jeu entre deux rendus : elle seule se rallume", async () => {
+                const {out, draw} = givenHand(["c1", "c3"]);
+                await draw();
+
+                out.delete("c3");
+                await draw();
+
+                expect(cardOf("c3").classList.contains("fq-card--wake")).toBe(true);
+                expect(zone.querySelectorAll(".fq-card--dim, .fq-card--wake")).toHaveLength(1);
+            });
+
+            it("la main redessinée pendant la transition : la carte la reprend en route", async () => {
+                const {out, draw} = givenHand([]);
+                await draw();
+                out.add("c1");
+                await draw();
+
+                vi.advanceTimersByTime(100);
+                await draw();
+
+                expect(cardOf("c1").classList.contains("fq-card--dim")).toBe(true);
+                expect(cardOf("c1").style.getPropertyValue(HandMotion.DELAY_VAR)).toBe("-100ms");
+            });
+
+            it("la main redessinée après la transition : la carte ne la rejoue pas", async () => {
+                const {out, draw} = givenHand([]);
+                await draw();
+                out.add("c1");
+                await draw();
+
+                vi.advanceTimersByTime(HandMotion.DURATION_MS.dim);
+                await draw();
+
+                expect(cardOf("c1").classList.contains("fq-card--dim")).toBe(false);
+            });
         });
     });
 

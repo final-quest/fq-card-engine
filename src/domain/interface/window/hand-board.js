@@ -11,6 +11,7 @@ import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
 import DrawReveal from "./draw-reveal.js";
 import HandLayout from "./hand-layout.js";
+import HandMotion from "./hand-motion.js";
 import CostPreview from "./cost-preview.js";
 import ReachPreview from "../targeting/reach-preview.js";
 import {renderGauges} from "./char-gauges.js";
@@ -463,14 +464,19 @@ export default class HandBoard {
                     }
                 }
             }
+            // L'état de chaque carte est relevé avant le dessin : celles qui
+            // viennent de sortir du jeu, ou d'y revenir, joueront leur transition.
+            const rendered = sorted.map(c => t.buildCardRenderData(c));
+            HandMotion.track(t, sorted.map((c, i) => ({id: c.id, unplayable: rendered[i].isUnplayable})));
             // Rendus en parallèle puis append groupé : garantit l'ordre des cartes
             // et une seule passe de mesure/mise en page pour toute la main.
-            Promise.all(sorted.map(c => foundry.applications.handlebars.renderTemplate(
-                "modules/fq-card-engine/src/templates/board/card.hbs", t.buildCardRenderData(c)
+            Promise.all(rendered.map(data => foundry.applications.handlebars.renderTemplate(
+                "modules/fq-card-engine/src/templates/board/card.hbs", data
             ))).then(contents => {
                 const held = t.heldCards();
                 contents.forEach((raw, i) => {
                     const content = $(raw);
+                    HandMotion.dress(t, content[0], sorted[i].id);
                     // Une carte dont la révélation n'est pas finie garde sa
                     // place, cachée : la carte révélée viendra s'y poser.
                     if (held.has(sorted[i].id)) {
@@ -667,6 +673,10 @@ export default class HandBoard {
      * (`fq-hand--down`, `fq-hand--dead`). Il ne dépend pas du réglage des
      * jauges : à 0 point de vie, il s'affiche même quand elles sont masquées.
      *
+     * Un personnage qui SE RELÈVE réveille sa main, comme à son tour : ses
+     * cartes, grisées tant qu'il était à terre, se rallument en vague. Une barre
+     * qui change de personnage ne réveille rien.
+     *
      * @returns {void}
      */
     renderDownBanner() {
@@ -674,6 +684,11 @@ export default class HandBoard {
         const state = renderDownBanner(root?.querySelector("[data-hand='down']"), this.currentActor);
         root?.classList.toggle("fq-hand--down", !!state);
         root?.classList.toggle("fq-hand--dead", state?.dead === true);
+        const actorId = this.currentActor?.id ?? null;
+        if (!state && this._downActorId && this._downActorId === actorId) {
+            HandMotion.wake(this);
+        }
+        this._downActorId = state ? actorId : null;
     }
 
     /**

@@ -291,7 +291,9 @@
         rgba(var(--fq-black-rgb), 0) 100%);
     border-top: 1px solid rgba(var(--fq-danger-b-rgb), 0.7);
     border-bottom: 1px solid rgba(var(--fq-danger-b-rgb), 0.7);
-    animation: fq-hand-down-pulse 2.4s ease-in-out infinite;
+    /* Le bandeau glisse en place quand il paraît, puis bat lentement. */
+    animation: fq-hand-down-in 0.4s cubic-bezier(0.22, 0.68, 0, 1.25) backwards,
+        fq-hand-down-pulse 2.4s ease-in-out 0.4s infinite;
 }
 
 .fq-hand-down-title {
@@ -360,7 +362,7 @@
 
 /* Mort : le bandeau s'éteint, plus rien ne bat. */
 .fq-hand-down.fq-hand-down--dead {
-    animation: none;
+    animation: fq-hand-down-in 0.4s cubic-bezier(0.22, 0.68, 0, 1.25) backwards;
     background: linear-gradient(90deg,
         rgba(var(--fq-black-rgb), 0) 0%,
         rgba(var(--fq-black-rgb), 0.94) 12%,
@@ -374,6 +376,15 @@
     text-shadow: 0 1px 3px rgba(var(--fq-black-rgb), 0.95);
 }
 
+/* Entrée du bandeau : il monte de sous les cartes en s'élargissant. */
+@keyframes fq-hand-down-in {
+    from {
+        opacity: 0;
+        translate: 0 calc(16px * var(--fq-scale, 1));
+        scale: 0.7 1;
+    }
+}
+
 /* Battement lent : la lueur du bandeau enfle et retombe. */
 @keyframes fq-hand-down-pulse {
     0%, 100% {
@@ -385,7 +396,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .fq-hand-down {
+    .fq-hand-down,
+    .fq-hand-down.fq-hand-down--dead {
         animation: none;
     }
 }

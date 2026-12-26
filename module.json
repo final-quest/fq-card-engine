@@ -46,6 +46,7 @@
     "src/hook/hand-layout.hook.js",
     "src/hook/cost-preview.hook.js",
     "src/hook/reach-preview.hook.js",
+    "src/hook/hand-motion.hook.js",
     "src/hook/item.hook.js"
   ],
   "styles": [

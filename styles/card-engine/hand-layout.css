@@ -214,6 +214,27 @@
     border-color: var(--fq-plate-turn);
 }
 
+/* La main se réveille — son personnage prend son tour ou se relève : la plaque
+   bat une fois, le temps que la vague parcoure les cartes (cf. `HandMotion`). */
+#fq-card-engine-container.fq-layout-focus .fq-hand--woken .fq-hand-plate {
+    animation: fq-hand-plate-wake 0.9s ease-out 1;
+}
+
+@keyframes fq-hand-plate-wake {
+    0% {
+        box-shadow: 0 3px 10px rgba(var(--fq-black-rgb), 0.6), 0 0 0 0 var(--fq-plate-turn);
+        scale: 1;
+    }
+    30% {
+        box-shadow: 0 3px 10px rgba(var(--fq-black-rgb), 0.6), 0 0 16px 4px var(--fq-plate-turn);
+        scale: 1.06;
+    }
+    100% {
+        box-shadow: 0 3px 10px rgba(var(--fq-black-rgb), 0.6), 0 0 22px 10px transparent;
+        scale: 1;
+    }
+}
+
 /* ── Plaque de réserves ── sur la seule main principale, à la suite du nom :
    points d'action, de mana et de zèle, puis critique et esquive, puis les
    bonus que le personnage a. Peinte par `renderHandStats`, qui marque la barre
@@ -503,7 +524,8 @@
 
 @media (prefers-reduced-motion: reduce) {
     #fq-card-engine-container.fq-layout-focus .fq-hand--main,
-    #fq-card-engine-container.fq-layout-focus .fq-hand--mini {
+    #fq-card-engine-container.fq-layout-focus .fq-hand--mini,
+    #fq-card-engine-container.fq-layout-focus .fq-hand--woken .fq-hand-plate {
         animation: none;
     }
 }
