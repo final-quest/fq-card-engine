@@ -250,6 +250,16 @@ export function registerSettings() {
             HandLayout.onSettingChanged();
         },
     });
+    // Par joueur, hors du menu : la main que le joueur a fait passer devant
+    // d'un clic sur sa miniature (`HandLayout.pick`), avec le tour et le monde
+    // où il l'a fait. Un réglage client est gardé dans le stockage local du
+    // navigateur : le choix survit à un rechargement de la page.
+    game.settings.register(FqCardEngineModule.moduleName, HandLayout.PICK_SETTING, {
+        scope: "client",
+        config: false,
+        type: Object,
+        default: {},
+    });
     // Par joueur, hors du menu : les cadres de personnage se masquent et se
     // rendent par le bouton de leur poignée (`CharacterFrames.toggle`). Un
     // réglage client est gardé dans le stockage local du navigateur.

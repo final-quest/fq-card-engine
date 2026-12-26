@@ -7,7 +7,11 @@
  * La main principale est celle que la pile de barres mettait déjà tout en bas
  * (cf. `sortHandBars`) : en combat, celle du personnage dont le tour est le plus
  * proche. Un clic sur une miniature la fait passer devant, jusqu'au prochain
- * changement de tour.
+ * changement de tour ; ce choix est retenu par joueur dans le stockage local du
+ * navigateur, et survit donc à un rechargement de la page.
+ *
+ * Une main principale trop large pour la place que l'écran lui laisse resserre
+ * ses cartes (cf. {@link HandLayout.fitMain}) au lieu de sortir de l'écran.
  *
  * Ce module ne fait que DÉSIGNER et MARQUER les barres (classes, variables CSS)
  * et mesurer la liste des joueurs ; tout le dessin vit dans
@@ -22,6 +26,9 @@ export default class HandLayout {
 
     /** Valeur du réglage : une barre par main, empilées. */
     static STACK = "stack";
+
+    /** Nom du réglage client, hors du menu, qui retient la main passée devant au clic. */
+    static PICK_SETTING = "MainHandPick";
 
     /** Hook émis quand la main principale change de barre ou d'acteur. */
     static MAIN_CHANGED_HOOK = "fq-card-engine.mainHandChanged";
@@ -38,6 +45,19 @@ export default class HandLayout {
     /** Part d'une carte laissée visible par sa voisine de droite (cf. `card.css`). */
     static CARD_PITCH = 0.76;
 
+    /**
+     * Part d'une carte que sa voisine de droite laisse visible quand la main
+     * principale est resserrée au plus fort : ses pastilles de coût et le début
+     * de son illustration. En deçà, la main déborde et glisse sous la souris.
+     */
+    static MAIN_MIN_PITCH = 0.4;
+
+    /**
+     * Marge gardée entre la dernière carte d'une main et le bord droit de ce
+     * qui se voit, en pixels : elle y reste entière, agrandie au survol comprise.
+     */
+    static RIGHT_MARGIN = 44;
+
     /** Éventail d'une miniature : bien plus plat que celui d'une main en grand. */
     static MINI_FAN = Object.freeze({tilt: 3, lift: 4});
 
@@ -49,6 +69,9 @@ export default class HandLayout {
 
     /** Ce que le dernier hook a annoncé : « indice de barre : id d'acteur ». */
     static #announced = null;
+
+    /** True une fois le choix retenu relu dans le stockage local. */
+    static #recalled = false;
 
     /**
      * Indique si la disposition « main principale » est celle du joueur.
@@ -121,7 +144,8 @@ export default class HandLayout {
 
     /**
      * Fait passer une barre devant. Le choix tient jusqu'au prochain changement
-     * de tour, qui rend la main à la pile.
+     * de tour, qui rend la main à la pile, et il est retenu d'un rechargement
+     * de la page à l'autre.
      *
      * @param {object} bar - La barre choisie.
      *
@@ -130,6 +154,7 @@ export default class HandLayout {
     static pick(bar) {
         HandLayout.#pickedId = bar?.id ?? null;
         HandLayout.apply();
+        HandLayout.#remember();
     }
 
     /**
@@ -142,8 +167,57 @@ export default class HandLayout {
         const actorId = HandLayout.turnActorId();
         if (actorId !== HandLayout.#turnActorId) {
             HandLayout.#turnActorId = actorId;
-            HandLayout.#pickedId = null;
+            HandLayout.#forget();
         }
+    }
+
+    /**
+     * Oublie la main que l'utilisateur avait fait passer devant, jusque dans le
+     * stockage local. Sans choix en cours, rien n'est écrit.
+     *
+     * @returns {void}
+     */
+    static #forget() {
+        if (HandLayout.#pickedId !== null) {
+            HandLayout.#pickedId = null;
+            HandLayout.#remember();
+        }
+    }
+
+    /**
+     * Écrit le choix de l'utilisateur dans le stockage local du navigateur (un
+     * réglage client) : la barre passée devant, le tour pendant lequel elle
+     * l'a été — le choix ne vaut que pour lui — et le monde, ce stockage étant
+     * commun à tous les mondes ouverts dans ce navigateur.
+     *
+     * @returns {void}
+     */
+    static #remember() {
+        const pick = HandLayout.#pickedId === null
+            ? {}
+            : {world: game.world?.id ?? null, bar: HandLayout.#pickedId, turn: HandLayout.#turnActorId};
+        game.settings.set(FqCardEngineModule.moduleName, HandLayout.PICK_SETTING, pick);
+    }
+
+    /**
+     * Relit, une seule fois, le choix retenu avant le rechargement de la page :
+     * la barre repasse devant comme si la session ne s'était pas interrompue.
+     * {@link HandLayout.followTurn} l'oubliera aussitôt si le tour a changé de
+     * mains entre-temps. Un choix fait dans un autre monde est ignoré.
+     *
+     * @returns {void}
+     */
+    static #recall() {
+        if (HandLayout.#recalled) {
+            return;
+        }
+        HandLayout.#recalled = true;
+        const stored = game.settings.get(FqCardEngineModule.moduleName, HandLayout.PICK_SETTING);
+        if (!Number.isInteger(stored?.bar) || stored.world !== (game.world?.id ?? null)) {
+            return;
+        }
+        HandLayout.#pickedId = stored.bar;
+        HandLayout.#turnActorId = stored.turn ?? null;
     }
 
     /**
@@ -165,6 +239,81 @@ export default class HandLayout {
     }
 
     /**
+     * La marge négative qui sépare deux cartes de la main principale quand
+     * elle ne tient pas dans sa place : juste assez de recouvrement pour y
+     * tenir, sans jamais montrer moins de {@link HandLayout.MAIN_MIN_PITCH}
+     * d'une carte. Arrondie vers le bas : la main tient toujours, au dixième
+     * de pixel près, dans la place donnée.
+     *
+     * @param {number} count     - Le nombre de cartes de la main.
+     * @param {number} room      - La place offerte aux cartes, en pixels.
+     * @param {number} [scale=1] - L'échelle des cartes (cf. `--fq-scale`).
+     *
+     * @returns {?number} La marge gauche d'une carte, en pixels (négative), ou
+     *     null quand le recouvrement ordinaire suffit.
+     */
+    static mainGap(count, room, scale = 1) {
+        const width = HandLayout.CARD_WIDTH * scale;
+        if (count < 2 || !(room > 0) || !(width > 0)) {
+            return null;
+        }
+        const fitting = (room - width) / (count - 1);
+        if (fitting >= width * HandLayout.CARD_PITCH) {
+            return null;
+        }
+        const pitch = Math.max(width * HandLayout.MAIN_MIN_PITCH, fitting);
+        return Math.floor((pitch - width) * 10) / 10;
+    }
+
+    /**
+     * Resserre les cartes de la main principale quand elle est trop large pour
+     * sa place (`--fq-main-gap`, lu par `hand-layout.css`), et rend aux autres
+     * mains leur recouvrement ordinaire. Sa place va du bord gauche de ses
+     * cartes au bord droit de l'écran, marge de survol déduite ; le curseur de
+     * largeur, quand il borne la pile, la réduit d'autant : la main se resserre
+     * d'abord, et n'est tronquée que si cela ne suffit pas.
+     *
+     * Une main repliée n'a rien à mesurer : son recouvrement reste ce qu'il
+     * était, et sera recalculé quand elle reparaîtra.
+     *
+     * @param {?number} [cap] - La largeur que le curseur de largeur laisse à la
+     *     pile, en pixels ; null quand il ne borne rien.
+     *
+     * @returns {void}
+     */
+    static fitMain(cap = null) {
+        const container = document.getElementById("fq-card-engine-container");
+        if (!container) {
+            return;
+        }
+        const zone = HandLayout.focused() ? container.querySelector(".fq-hand--main .fq-card-zone") : null;
+        for (const other of container.querySelectorAll(".fq-card-zone")) {
+            if (other !== zone) {
+                other.style.removeProperty("--fq-main-gap");
+            }
+        }
+        const panel = zone?.closest(".fq-hand-panel");
+        const box = panel?.getBoundingClientRect();
+        if (!box?.width) {
+            return;
+        }
+        // Les cartes commencent en retrait du panel : de sa marge intérieure,
+        // puis de celle de la zone de cartes.
+        const pads = [getComputedStyle(panel), getComputedStyle(zone)];
+        const inset = pads.reduce((sum, style) => sum + (parseFloat(style.paddingLeft) || 0), 0);
+        const outset = pads.reduce((sum, style) => sum + (parseFloat(style.paddingRight) || 0), 0);
+        const screen = window.innerWidth - HandLayout.RIGHT_MARGIN - box.left - inset;
+        const room = cap === null ? screen : Math.min(screen, cap - inset - outset);
+        const scale = parseFloat(container.style.getPropertyValue("--fq-scale")) || 1;
+        const gap = HandLayout.mainGap(zone.querySelectorAll(".fq-card, .fq-card-engine-card").length, room, scale);
+        if (gap === null) {
+            zone.style.removeProperty("--fq-main-gap");
+        } else {
+            zone.style.setProperty("--fq-main-gap", `${gap}px`);
+        }
+    }
+
+    /**
      * Met la disposition en place : marque le corps de page et le conteneur,
      * désigne la main principale et les miniatures, range ces dernières du bas
      * vers le haut, puis mesure la liste des joueurs. Les barres empilées
@@ -176,6 +325,7 @@ export default class HandLayout {
      * @returns {void}
      */
     static apply() {
+        HandLayout.#recall();
         const container = document.getElementById("fq-card-engine-container");
         const focused = HandLayout.focused();
         document.body?.classList.toggle("fq-hand-focus", focused);
@@ -321,7 +471,7 @@ export default class HandLayout {
      * @returns {void}
      */
     static onSettingChanged() {
-        HandLayout.#pickedId = null;
+        HandLayout.#forget();
         HandLayout.apply();
         for (const bar of FqCardEngineModule.handBarList ?? []) {
             bar.refitCardDescriptions?.();
@@ -330,8 +480,9 @@ export default class HandLayout {
     }
 
     /**
-     * Remet le module à zéro : choix de l'utilisateur, tour suivi et dernière
-     * annonce. Sert aux tests, qui partagent l'état statique de la classe.
+     * Remet le module à zéro : choix de l'utilisateur, tour suivi, dernière
+     * annonce et relecture du choix retenu. Sert aux tests, qui partagent
+     * l'état statique de la classe.
      *
      * @returns {void}
      */
@@ -339,5 +490,6 @@ export default class HandLayout {
         HandLayout.#pickedId = null;
         HandLayout.#turnActorId = null;
         HandLayout.#announced = null;
+        HandLayout.#recalled = false;
     }
 }

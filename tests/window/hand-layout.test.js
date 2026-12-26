@@ -4,9 +4,10 @@ import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 /**
  * Couvre la disposition « main principale » : qui passe devant (la dernière
  * barre de la pile, ou celle que l'utilisateur a choisie jusqu'au prochain
- * changement de tour), comment les autres se rangent en miniature, ce que les
- * barres empilées en gardent (rien), la mesure de la liste des joueurs et le
- * recouvrement des cartes d'une miniature.
+ * changement de tour — choix retenu d'un rechargement à l'autre), comment les
+ * autres se rangent en miniature, ce que les barres empilées en gardent (rien),
+ * la mesure de la liste des joueurs, le recouvrement des cartes d'une
+ * miniature et celui d'une main principale trop large pour sa place.
  */
 
 const MODULE_NAME = "fq-card-engine";
@@ -49,14 +50,26 @@ function mount(bars) {
 }
 
 /**
- * Règle la disposition du joueur.
+ * Règle la disposition du joueur, et ce que son navigateur a retenu de la main
+ * qu'il avait fait passer devant.
  *
  * @param {string} [layout] - La valeur du réglage `HandLayout`.
+ * @param {object} [pick]   - La valeur du réglage `MainHandPick`.
  *
  * @returns {void}
  */
-function givenLayout(layout) {
-    game.settings.get = vi.fn((module, key) => key === HandLayout.SETTING ? layout : undefined);
+function givenLayout(layout, pick) {
+    game.settings.get = vi.fn((module, key) => ({[HandLayout.SETTING]: layout, [HandLayout.PICK_SETTING]: pick})[key]);
+}
+
+/**
+ * Ce que le navigateur retient de la main passée devant : la dernière valeur
+ * écrite dans le réglage `MainHandPick`.
+ *
+ * @returns {object|undefined} La valeur écrite, ou undefined si rien ne l'a été.
+ */
+function remembered() {
+    return game.settings.set.mock.calls.filter(call => call[1] === HandLayout.PICK_SETTING).at(-1)?.[2];
 }
 
 /**
@@ -102,6 +115,8 @@ beforeEach(() => {
     container.appendChild(stack);
     document.body.appendChild(container);
     game.combat = null;
+    game.world = {id: "monde"};
+    game.settings.set = vi.fn();
     givenLayout(HandLayout.FOCUS);
     HandLayout.reset();
     vi.spyOn(Hooks, "callAll");
@@ -110,6 +125,7 @@ beforeEach(() => {
 afterEach(() => {
     globalThis.FqCardEngineModule = previousModule;
     game.combat = null;
+    delete game.world;
     vi.restoreAllMocks();
 });
 
@@ -296,6 +312,145 @@ describe("pick — un clic sur une miniature la fait passer devant", () => {
     });
 });
 
+describe("la main choisie est retenue d'un rechargement de la page à l'autre", () => {
+    it("le clic est écrit dans le stockage local : la barre, le tour et le monde où il a été fait", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        givenTurn("b");
+        HandLayout.apply();
+
+        HandLayout.pick(bars[0]);
+
+        expect(game.settings.set).toHaveBeenCalledExactlyOnceWith(
+            MODULE_NAME, HandLayout.PICK_SETTING, {world: "monde", bar: 0, turn: "b"});
+    });
+
+    it("hors combat, le choix est retenu sans tour", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        HandLayout.apply();
+
+        HandLayout.pick(bars[0]);
+
+        expect(remembered()).toEqual({world: "monde", bar: 0, turn: null});
+    });
+
+    it("le changement de tour qui rend la main à la pile efface aussi ce qui était retenu", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        givenTurn("b");
+        HandLayout.apply();
+        HandLayout.pick(bars[0]);
+
+        givenTurn("ennemi");
+        HandLayout.apply();
+
+        expect(remembered()).toEqual({});
+    });
+
+    it("sans main choisie, un changement de tour n'écrit rien", () => {
+        mount([makeBar(0, "a"), makeBar(1, "b")]);
+        givenTurn("b");
+        HandLayout.apply();
+
+        givenTurn("a");
+        HandLayout.apply();
+
+        expect(game.settings.set).not.toHaveBeenCalled();
+    });
+
+    it("changer de disposition efface ce qui était retenu", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        HandLayout.apply();
+        HandLayout.pick(bars[0]);
+
+        HandLayout.onSettingChanged();
+
+        expect(remembered()).toEqual({});
+    });
+
+    it("page rechargée pendant le même tour : la barre choisie repasse devant", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")]);
+        givenLayout(HandLayout.FOCUS, {world: "monde", bar: 0, turn: "c"});
+        givenTurn("c");
+
+        HandLayout.apply();
+
+        expect(roles(bars)).toEqual(["main", "mini", "mini"]);
+        expect(game.settings.set).not.toHaveBeenCalled();
+    });
+
+    it("page rechargée hors combat : le choix fait hors combat tient toujours", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        givenLayout(HandLayout.FOCUS, {world: "monde", bar: 0, turn: null});
+
+        HandLayout.apply();
+
+        expect(roles(bars)).toEqual(["main", "mini"]);
+    });
+
+    it("le tour a changé de mains pendant l'absence : le choix est oublié, et effacé", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        givenLayout(HandLayout.FOCUS, {world: "monde", bar: 0, turn: "a"});
+        givenTurn("b");
+
+        HandLayout.apply();
+
+        expect(roles(bars)).toEqual(["mini", "main"]);
+        expect(remembered()).toEqual({});
+    });
+
+    it("le combat s'est terminé pendant l'absence : le choix est oublié", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        givenLayout(HandLayout.FOCUS, {world: "monde", bar: 0, turn: "a"});
+
+        HandLayout.apply();
+
+        expect(roles(bars)).toEqual(["mini", "main"]);
+    });
+
+    it("un choix fait dans un autre monde — le stockage local est commun à tous — est ignoré, sans être effacé", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        givenLayout(HandLayout.FOCUS, {world: "ailleurs", bar: 0, turn: null});
+
+        HandLayout.apply();
+
+        expect(roles(bars)).toEqual(["mini", "main"]);
+        expect(game.settings.set).not.toHaveBeenCalled();
+    });
+
+    it("rien de retenu, ou une valeur qui n'est pas un choix : la pile décide", () => {
+        for (const stored of [undefined, null, {}, {world: "monde", bar: "0", turn: null}, "0"]) {
+            document.querySelectorAll(".fq-hand").forEach(element => element.remove());
+            HandLayout.reset();
+            const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+            givenLayout(HandLayout.FOCUS, stored);
+
+            HandLayout.apply();
+
+            expect(roles(bars), JSON.stringify(stored)).toEqual(["mini", "main"]);
+        }
+    });
+
+    it("le choix retenu n'est relu qu'une fois : ce que le joueur fait ensuite prime", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b"), makeBar(2, "c")]);
+        givenLayout(HandLayout.FOCUS, {world: "monde", bar: 0, turn: null});
+        HandLayout.apply();
+
+        HandLayout.pick(bars[1]);
+        HandLayout.apply();
+
+        expect(roles(bars)).toEqual(["mini", "main", "mini"]);
+        expect(game.settings.get.mock.calls.filter(call => call[1] === HandLayout.PICK_SETTING)).toHaveLength(1);
+    });
+
+    it("la barre retenue n'est plus affichée : la dernière de la pile passe devant", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        givenLayout(HandLayout.FOCUS, {world: "monde", bar: 7, turn: null});
+
+        HandLayout.apply();
+
+        expect(roles(bars)).toEqual(["mini", "main"]);
+    });
+});
+
 describe("mainActorId — le personnage que les cadres montrent en grand", () => {
     it("l'acteur de la main posée devant", () => {
         mount([makeBar(0, "a"), makeBar(1, "b")]);
@@ -472,6 +627,210 @@ describe("miniGap — le recouvrement des cartes d'une miniature", () => {
     it("une seule carte, ou aucune : pas de division par zéro", () => {
         expect(Number.isFinite(HandLayout.miniGap(1))).toBe(true);
         expect(Number.isFinite(HandLayout.miniGap(0))).toBe(true);
+    });
+});
+
+describe("mainGap — le recouvrement des cartes d'une main principale à l'étroit", () => {
+    const WIDTH = HandLayout.CARD_WIDTH;
+
+    /** La largeur que prennent `count` cartes avec la marge calculée. */
+    function handWidth(count, room, scale = 1) {
+        const width = WIDTH * scale;
+        const gap = HandLayout.mainGap(count, room, scale) ?? -width * (1 - HandLayout.CARD_PITCH);
+        return width + (count - 1) * (width + gap);
+    }
+
+    it("une main qui tient dans sa place garde le recouvrement ordinaire", () => {
+        // 11 cartes : 94 + 10 × 71,44 = 808,4 px.
+        expect(HandLayout.mainGap(11, 900)).toBeNull();
+        expect(HandLayout.mainGap(11, 808.4)).toBeNull();
+    });
+
+    it("une main trop large se resserre juste assez pour tenir", () => {
+        for (const [count, room] of [[11, 700], [14, 800], [20, 1100]]) {
+            expect(HandLayout.mainGap(count, room), `${count} cartes`).toBeLessThan(-WIDTH * (1 - HandLayout.CARD_PITCH));
+            expect(handWidth(count, room), `${count} cartes`).toBeLessThanOrEqual(room);
+            expect(handWidth(count, room), `${count} cartes`).toBeGreaterThan(room - count * 0.1);
+        }
+    });
+
+    it("elle ne montre jamais moins que la part minimale d'une carte : au-delà, la main déborde", () => {
+        const tightest = -WIDTH * (1 - HandLayout.MAIN_MIN_PITCH);
+
+        expect(HandLayout.mainGap(20, 300)).toBeCloseTo(tightest, 1);
+        expect(HandLayout.mainGap(40, 300)).toBeCloseTo(tightest, 1);
+        expect(handWidth(20, 300)).toBeGreaterThan(300);
+    });
+
+    it("l'échelle des cartes compte : de grandes cartes se resserrent là où de petites tiennent", () => {
+        expect(HandLayout.mainGap(11, 700, 0.8)).toBeNull();
+        expect(HandLayout.mainGap(11, 700, 1.4)).not.toBeNull();
+        expect(handWidth(11, 1000, 1.4)).toBeLessThanOrEqual(1000);
+    });
+
+    it("une seule carte, aucune, ou une place qui ne se mesure pas : rien à resserrer", () => {
+        expect(HandLayout.mainGap(1, 10)).toBeNull();
+        expect(HandLayout.mainGap(0, 10)).toBeNull();
+        expect(HandLayout.mainGap(11, 0)).toBeNull();
+        expect(HandLayout.mainGap(11, -50)).toBeNull();
+        expect(HandLayout.mainGap(11, NaN)).toBeNull();
+        expect(HandLayout.mainGap(11, 700, 0)).toBeNull();
+    });
+});
+
+describe("fitMain — la main principale se resserre pour tenir à l'écran", () => {
+    let previousWidth;
+
+    /**
+     * Garnit une barre d'un panel et d'une zone de cartes, à la place que le
+     * navigateur leur trouverait : le panel à 300 px du bord, large de 600,
+     * 22 px de marge intérieure de chaque côté, la zone en retrait de 28.
+     *
+     * @param {object} bar           - La barre.
+     * @param {number} count         - Le nombre de ses cartes.
+     * @param {object} [rect]        - Le rectangle de son panel.
+     *
+     * @returns {HTMLElement} La zone de cartes.
+     */
+    function fill(bar, count, rect = {left: 300, width: 600}) {
+        const panel = document.createElement("div");
+        panel.className = "fq-hand-panel";
+        panel.style.paddingLeft = "22px";
+        panel.style.paddingRight = "22px";
+        panel.getBoundingClientRect = () => rect;
+        const zone = document.createElement("div");
+        zone.className = "fq-card-zone";
+        zone.style.paddingLeft = "28px";
+        for (let i = 0; i < count; i++) {
+            const card = document.createElement("div");
+            card.className = "fq-card";
+            zone.appendChild(card);
+        }
+        panel.appendChild(zone);
+        bar.html[0].appendChild(panel);
+        return zone;
+    }
+
+    const gapOf = zone => zone.style.getPropertyValue("--fq-main-gap");
+
+    beforeEach(() => {
+        previousWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+        Object.defineProperty(window, "innerWidth", {value: 1200, configurable: true});
+    });
+
+    afterEach(() => {
+        Object.defineProperty(window, "innerWidth", previousWidth);
+    });
+
+    it("sa place va du début de ses cartes au bord de l'écran, marge de survol déduite", () => {
+        const bars = mount([makeBar(0, "a")]);
+        const zone = fill(bars[0], 11);
+        HandLayout.apply();
+
+        // Place : 1200 − 44 − 300 − 22 − 28 = 806 px ; 11 cartes en demandent 808,4.
+        HandLayout.fitMain();
+        expect(gapOf(zone)).toBe(`${HandLayout.mainGap(11, 806)}px`);
+
+        // Trois pixels d'écran de plus : elles tiennent, le recouvrement ordinaire revient.
+        Object.defineProperty(window, "innerWidth", {value: 1203, configurable: true});
+        HandLayout.fitMain();
+        expect(gapOf(zone)).toBe("");
+    });
+
+    it("trop large pour l'écran, elle reçoit le recouvrement qui la fait tenir", () => {
+        const bars = mount([makeBar(0, "a")]);
+        const zone = fill(bars[0], 14);
+        HandLayout.apply();
+
+        HandLayout.fitMain();
+
+        expect(gapOf(zone)).toBe(`${HandLayout.mainGap(14, 806)}px`);
+    });
+
+    it("le curseur de largeur réduit sa place : elle se resserre pour tenir dans la fenêtre choisie", () => {
+        const bars = mount([makeBar(0, "a")]);
+        const zone = fill(bars[0], 11);
+        HandLayout.apply();
+
+        HandLayout.fitMain(700);
+
+        // 700 px de fenêtre, moins les marges du panel et le retrait de la zone.
+        expect(gapOf(zone)).toBe(`${HandLayout.mainGap(11, 700 - 22 - 22 - 28)}px`);
+    });
+
+    it("une fenêtre choisie plus large que l'écran ne donne pas plus de place que lui", () => {
+        const bars = mount([makeBar(0, "a")]);
+        const zone = fill(bars[0], 14);
+        HandLayout.apply();
+
+        HandLayout.fitMain(5000);
+
+        expect(gapOf(zone)).toBe(`${HandLayout.mainGap(14, 806)}px`);
+    });
+
+    it("l'échelle des cartes est celle du conteneur", () => {
+        const bars = mount([makeBar(0, "a")]);
+        const zone = fill(bars[0], 8);
+        container.style.setProperty("--fq-scale", "1.5");
+        HandLayout.apply();
+
+        HandLayout.fitMain();
+
+        expect(gapOf(zone)).toBe(`${HandLayout.mainGap(8, 806, 1.5)}px`);
+        expect(HandLayout.mainGap(8, 806)).toBeNull();
+    });
+
+    it("les miniatures ne sont jamais resserrées par cette voie, et une main qui se range perd son recouvrement", () => {
+        const bars = mount([makeBar(0, "a"), makeBar(1, "b")]);
+        const first = fill(bars[0], 14);
+        const second = fill(bars[1], 14);
+        HandLayout.apply();
+        HandLayout.fitMain();
+        expect(gapOf(first)).toBe("");
+        expect(gapOf(second)).not.toBe("");
+
+        HandLayout.pick(bars[0]);
+        HandLayout.fitMain();
+
+        expect(gapOf(first)).not.toBe("");
+        expect(gapOf(second)).toBe("");
+    });
+
+    it("barres empilées : aucune main n'est resserrée", () => {
+        const bars = mount([makeBar(0, "a")]);
+        const zone = fill(bars[0], 14);
+        HandLayout.apply();
+        HandLayout.fitMain();
+        expect(gapOf(zone)).not.toBe("");
+
+        givenLayout(HandLayout.STACK);
+        HandLayout.apply();
+        HandLayout.fitMain();
+
+        expect(gapOf(zone)).toBe("");
+    });
+
+    it("main repliée : rien à mesurer, son recouvrement reste ce qu'il était", () => {
+        const bars = mount([makeBar(0, "a")]);
+        const rect = {left: 300, width: 600};
+        const zone = fill(bars[0], 14, rect);
+        HandLayout.apply();
+        HandLayout.fitMain();
+        const before = gapOf(zone);
+
+        rect.left = 0;
+        rect.width = 0;
+        HandLayout.fitMain();
+
+        expect(gapOf(zone)).toBe(before);
+    });
+
+    it("sans conteneur, ou sans main principale : rien ne se passe", () => {
+        mount([]);
+        expect(() => HandLayout.fitMain()).not.toThrow();
+
+        container.remove();
+        expect(() => HandLayout.fitMain(400)).not.toThrow();
     });
 });
 

@@ -122,6 +122,13 @@
     padding: 8px 22px 30px;
 }
 
+/* Recouvrement des cartes de la main principale : resserré par
+   `HandLayout.fitMain` quand la main ne tient pas dans la place que l'écran,
+   ou le curseur de largeur, lui laisse. */
+#fq-card-engine-container.fq-layout-focus .fq-hand--main .fq-card {
+    margin-left: var(--fq-main-gap, calc(-1 * var(--fq-card-w) * var(--fq-scale) * 0.24));
+}
+
 /* ── Rangée des plaques ── la plaque de nom, puis sur la main principale la
    plaque de réserves. À cheval sur le bord bas du panel : elle le remonte de
    19px et le dépasse de 15. Elle est dans le flux de la barre et lui donne sa

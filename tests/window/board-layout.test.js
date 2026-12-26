@@ -1,12 +1,14 @@
-import {afterEach, beforeEach, describe, expect, it} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import BoardLayout from "../../src/domain/interface/window/board-layout.js";
 import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 
 /**
  * Couvre ce que la mise en page des mains doit à la disposition « main
  * principale » : l'éventail aplati et le recouvrement resserré d'une miniature
- * (`applyFan`), et la troncature en largeur, qui se juge sur la main principale
- * seule (`updateViewport`).
+ * (`applyFan`), la largeur que le curseur de largeur laisse à la pile
+ * (`viewCap`), la troncature en largeur, qui se juge sur la main principale
+ * seule (`updateViewport`), et le resserrement de cette main, recalculé à
+ * chacun de ces moments.
  */
 
 let previousModule;
@@ -99,6 +101,132 @@ describe("applyFan — l'éventail d'une miniature", () => {
         BoardLayout.applyFan();
 
         expect(cards.map(card => card.style.getPropertyValue("--fan-z"))).toEqual(["10", "11", "12"]);
+    });
+});
+
+describe("la main principale se resserre à chaque fois que sa place ou ses cartes changent", () => {
+    let fitMain;
+
+    beforeEach(() => {
+        fitMain = vi.spyOn(HandLayout, "fitMain").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        fitMain.mockRestore();
+        document.body.innerHTML = "";
+    });
+
+    /**
+     * Pose la pile de barres, visible et à 100 px du bord d'un écran de 1108 px,
+     * et le curseur de largeur à la valeur donnée.
+     *
+     * @param {string} [width] - La valeur du curseur ; sans elle, pas de curseur.
+     *
+     * @returns {void}
+     */
+    function givenStack(width) {
+        const container = document.createElement("div");
+        container.id = "fq-card-engine-container";
+        const stack = document.createElement("div");
+        stack.id = "fq-card-engine-hands-container";
+        Object.defineProperty(stack, "offsetParent", {value: container, configurable: true});
+        stack.getBoundingClientRect = () => ({left: 100});
+        container.appendChild(stack);
+        if (width !== undefined) {
+            const slider = document.createElement("input");
+            slider.id = "fq-width-slider";
+            slider.value = width;
+            container.appendChild(slider);
+        }
+        document.body.appendChild(container);
+        Object.defineProperty(window, "innerWidth", {value: 1108, configurable: true});
+    }
+
+    it("viewCap : la part de la place que l'écran laisse à la pile", () => {
+        givenStack("0.5");
+
+        // (1108 − 100 − 8) × 0,5
+        expect(BoardLayout.viewCap()).toBe(500);
+    });
+
+    it("viewCap : curseur à fond de course, curseur absent ou pile absente — rien n'est borné", () => {
+        givenStack("1");
+        expect(BoardLayout.viewCap()).toBeNull();
+
+        document.body.innerHTML = "";
+        givenStack();
+        expect(BoardLayout.viewCap()).toBeNull();
+
+        document.body.innerHTML = "";
+        expect(BoardLayout.viewCap()).toBeNull();
+    });
+
+    it("viewCap : une valeur de curseur illisible ne borne rien, une valeur minuscule garde 5 % de la place", () => {
+        givenStack("n'importe quoi");
+        expect(BoardLayout.viewCap()).toBeNull();
+
+        document.body.innerHTML = "";
+        givenStack("0.01");
+        expect(BoardLayout.viewCap()).toBe(50);
+    });
+
+    it("applyFan : les cartes d'une main viennent de changer, elle se resserre selon la fenêtre choisie", () => {
+        givenStack("0.5");
+
+        BoardLayout.applyFan();
+
+        expect(fitMain).toHaveBeenCalledExactlyOnceWith(500);
+    });
+
+    it("applyFan : sans curseur de largeur, seule la place à l'écran compte", () => {
+        BoardLayout.applyFan();
+
+        expect(fitMain).toHaveBeenCalledExactlyOnceWith(null);
+    });
+
+    it("updateViewport : la main se resserre AVANT que la troncature soit jugée", () => {
+        givenStack("0.5");
+        const container = document.getElementById("fq-card-engine-container");
+        const stack = document.getElementById("fq-card-engine-hands-container");
+        const bar = document.createElement("div");
+        bar.className = "fq-hand fq-hand--main";
+        const panel = document.createElement("div");
+        panel.className = "fq-hand-panel";
+        // Large de 880 px tant qu'elle n'est pas resserrée, de 480 ensuite.
+        let width = 880;
+        Object.defineProperty(panel, "offsetWidth", {get: () => width});
+        bar.appendChild(panel);
+        stack.appendChild(bar);
+        fitMain.mockImplementation(() => {
+            width = 480;
+        });
+
+        BoardLayout.updateViewport();
+
+        expect(fitMain).toHaveBeenCalledExactlyOnceWith(500);
+        expect(container.classList.contains("fq-crop-w")).toBe(false);
+    });
+
+    it("updateViewport : curseur à fond de course, la main se resserre encore pour tenir à l'écran", () => {
+        givenStack("1");
+        const container = document.getElementById("fq-card-engine-container");
+        container.classList.add("fq-crop-w");
+
+        BoardLayout.updateViewport();
+
+        expect(fitMain).toHaveBeenCalledExactlyOnceWith(null);
+        expect(container.style.getPropertyValue("--fq-view-w")).toBe("none");
+        expect(container.classList.contains("fq-crop-w")).toBe(false);
+    });
+
+    it("updateViewport : pile repliée, rien n'est mesuré ni resserré", () => {
+        givenStack("0.5");
+        const stack = document.getElementById("fq-card-engine-hands-container");
+        Object.defineProperty(stack, "offsetParent", {value: null});
+
+        BoardLayout.updateViewport();
+
+        expect(fitMain).not.toHaveBeenCalled();
     });
 });
 

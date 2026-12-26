@@ -29,13 +29,39 @@ export default {
         FqCardEngineModule.updateViewport();
     },
     /**
-     * Applique la largeur visible de la pile de barres.
+     * La largeur que le curseur de largeur laisse à la pile de barres.
      *
      * Le curseur donne une part de la place que l'écran laisse à la pile — et
-     * non de l'écran entier : à fond de course, rien n'est borné et la pile se
-     * comporte comme avant. En deçà, les barres plus larges que la fenêtre
-     * s'effacent en dégradé sur son bord droit (cf. `.fq-crop-w` dans
+     * non de l'écran entier —, mesurée au bord gauche de la pile : une
+     * référence stable, que ni la hauteur des barres ni la troncature elle-même
+     * ne déplacent.
+     *
+     * @returns {?number} La largeur en pixels, ou null quand rien n'est borné :
+     *     curseur à fond de course, ou pile absente.
+     */
+    viewCap: function () {
+        const stack = document.getElementById("fq-card-engine-hands-container");
+        const slider = document.getElementById("fq-width-slider");
+        const raw = slider ? parseFloat(slider.value) : 1;
+        const part = Number.isFinite(raw) ? Math.min(1, Math.max(0.05, raw)) : 1;
+        if (!stack || part >= 1) return null;
+
+        const EDGE = 8;
+        const MIN_W = 160;
+        const left = stack.getBoundingClientRect().left;
+        return Math.max(MIN_W, window.innerWidth - left - EDGE) * part;
+    },
+    /**
+     * Applique la largeur visible de la pile de barres.
+     *
+     * À fond de course du curseur, rien n'est borné et la pile se comporte
+     * comme avant. En deçà (cf. {@link viewCap}), les barres plus larges que la
+     * fenêtre s'effacent en dégradé sur son bord droit (cf. `.fq-crop-w` dans
      * `root.css`), le masque n'étant posé que si elles débordent réellement.
+     *
+     * La main principale resserre d'abord ses cartes pour tenir dans sa place
+     * (cf. `HandLayout.fitMain`) : la troncature ne se juge qu'ensuite, sur ce
+     * qui déborde encore.
      *
      * @returns {void}
      */
@@ -46,24 +72,14 @@ export default {
         // disposition fausserait la borne.
         if (!container || !stack || stack.offsetParent === null) return;
 
-        const slider = document.getElementById("fq-width-slider");
-        const raw = slider ? parseFloat(slider.value) : 1;
-        const part = Number.isFinite(raw) ? Math.min(1, Math.max(0.05, raw)) : 1;
+        const cap = FqCardEngineModule.viewCap();
+        HandLayout.fitMain(cap);
 
-        if (part >= 1) {
+        if (cap === null) {
             container.style.setProperty("--fq-view-w", "none");
             container.classList.remove("fq-crop-w");
             return;
         }
-
-        // Place laissée par l'écran, mesurée au bord gauche de la pile : une
-        // référence stable, que ni la hauteur des barres ni la troncature elle-
-        // même ne déplacent.
-        const EDGE = 8;
-        const MIN_W = 160;
-        const left = stack.getBoundingClientRect().left;
-        const room = Math.max(MIN_W, window.innerWidth - left - EDGE);
-        const cap = room * part;
         container.style.setProperty("--fq-view-w", `${cap.toFixed(0)}px`);
 
         // Largeur naturelle de la pile : celle de sa barre la plus large, la
@@ -90,7 +106,9 @@ export default {
      *
      * Une main rangée en miniature (cf. `HandLayout`) reçoit un éventail bien
      * plus plat, et un recouvrement resserré quand elle est fournie, pour ne
-     * jamais s'allonger au-delà de sa place.
+     * jamais s'allonger au-delà de sa place. La main principale, elle, se
+     * resserre quand l'écran ne lui laisse pas la place de ses cartes (cf.
+     * `HandLayout.fitMain`).
      *
      * @returns {void}
      */
@@ -98,6 +116,8 @@ export default {
         const TILT_MAX = 10;   // degrés max (courbure 67)
         const LIFT_MAX = 19;   // px lift latéral (courbure 67)
         const Z_BASE = 10;     // socle de l'empilement gauche → droite
+
+        HandLayout.fitMain(FqCardEngineModule.viewCap?.() ?? null);
 
         document.querySelectorAll(".fq-card-zone, .fq-card-engine-card-container").forEach(function (zone) {
             const cards = Array.from(zone.querySelectorAll(".fq-card, .fq-card-engine-card"));
@@ -172,7 +192,7 @@ export default {
 
         // Marge gardée à droite : la dernière carte reste entièrement visible,
         // agrandissement au survol compris.
-        const RIGHT_MARGIN = 44;
+        const RIGHT_MARGIN = HandLayout.RIGHT_MARGIN;
         // Part de la largeur visible parcourue avant que le glissement démarre.
         const SLIDE_START = 0.35;
 
