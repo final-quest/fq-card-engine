@@ -20,12 +20,31 @@ const MULTI_OVERLAP = 0.12;
 // Décalage d'entrée et de retournement entre deux cartes d'une même rangée.
 const STAGGER_MS = 90;
 
+// Sortie « chaque carte à sa place » : la durée du vol d'une carte vers sa
+// place en main, et le décalage entre deux départs d'une même rangée. La
+// première doit rester calée sur l'animation `fq-draw-reveal-glide`
+// (styles/card-engine/draw-reveal.css).
+const GLIDE_MS = 560;
+const GLIDE_STAGGER_MS = 70;
+
+// Le temps laissé à la dernière carte posée avant que le voile quitte l'écran.
+const LANDING_REST_MS = 80;
+
+// Sortie « aspirée d'un bloc » : l'éclat à l'arrivée dans la main, puis la fin.
+const SUCTION_BURST_MS = 430;
+const SUCTION_MS = 900;
+
+// Classes de la sortie « chaque carte à sa place » : sur la rangée, qui ne
+// bouge plus, et sur chacune de ses cartes, qui porte son propre trajet.
+const GLIDE_GROUP_CLASS = "fq-draw-reveal-group--glide";
+const GLIDE_CARD_CLASS = "fq-draw-reveal-card--glide";
+
 /**
  * Ce qu'une barre de main fournit pour faire révéler ses cartes piochées.
  *
  * @typedef {object} RevealSource
  * @property {number|string} id           - L'identifiant de la barre : ses cartes forment une
- *                                          rangée, aspirée vers elle à la fin.
+ *                                          rangée, qui la rejoint à la fin.
  * @property {string}        [label]      - Le nom de son personnage, affiché au-dessus de sa
  *                                          rangée quand plusieurs mains sont révélées ensemble.
  * @property {Function}      renderCard   - `async card => Element` : la carte rendue face avant.
@@ -34,14 +53,34 @@ const STAGGER_MS = 90;
  *                                          cartes à l'écran.
  * @property {Function}      [takeBanner] - `() => ?{title: string, detail: ?string}` : la bannière
  *                                          de remélange en attente, consommée par l'appel.
+ * @property {Function}      [slot]       - `card => ?Element` : la carte telle qu'elle est posée
+ *                                          dans la main, ou null si elle n'y est pas visible.
+ *                                          Quand toutes les cartes d'une rangée en ont une, chacune
+ *                                          va se poser sur la sienne au lieu d'être aspirée.
+ * @property {Function}      [settle]     - `(cards, landed) => void` : ces cartes n'attendent plus
+ *                                          leur révélation. La barre, qui les tenait cachées dans
+ *                                          sa main, les y montre ; `landed` est vrai quand elles
+ *                                          viennent de s'y poser.
  */
 
 /**
  * RÉVÉLATION DE PIOCHE — la mise en scène des cartes qu'un joueur vient de
  * piocher : un voile noir plein écran, les cartes arrivent DOS VISIBLE, se
- * retournent d'elles-mêmes, restent lisibles un instant puis sont « aspirées »
- * vers leur barre de main. Purement locale et cosmétique : aucun effet sur le
- * moteur, aucun socket. Un clic n'importe où accélère ou passe l'animation.
+ * retournent d'elles-mêmes, restent lisibles un instant puis rejoignent leur
+ * barre de main. Purement locale et cosmétique : aucun effet sur le moteur,
+ * aucun socket. Un clic n'importe où accélère ou passe l'animation.
+ *
+ * DEUX SORTIES, choisies rangée par rangée. Quand la barre sait où chacune de
+ * ses cartes est posée dans sa main (`RevealSource.slot`), chaque carte GLISSE
+ * jusqu'à sa place, à la taille et à l'inclinaison qu'elle y a. Sinon — main
+ * repliée, tronquée, hors de l'écran — la rangée entière est ASPIRÉE vers le
+ * centre de la barre, dans un éclat.
+ *
+ * Les cartes piochées sont en main dès la pioche. La barre les y tient
+ * cachées le temps de leur révélation, et c'est la révélation qui les lui
+ * rend (`RevealSource.settle`) : à l'atterrissage de chacune, à l'aspiration
+ * de sa rangée, et QUOI QU'IL ARRIVE quand le voile quitte l'écran — coupé,
+ * dépassé ou en échec, il ne laisse aucune carte cachée derrière lui.
  *
  * UNE SEULE révélation occupe l'écran. Quand plusieurs mains piochent coup sur
  * coup — l'ouverture d'un combat, où chaque personnage reçoit sa main —, elles
@@ -86,6 +125,52 @@ export default class DrawReveal {
      * @type {Function|null}
      */
     static join = null;
+
+    /**
+     * Indique si une révélation est en cours : en préparation, ou à l'écran.
+     * Hors de là, plus aucune carte n'attend d'être rendue à sa main.
+     *
+     * @returns {boolean} True tant qu'une révélation n'a pas quitté l'écran.
+     */
+    static get busy() {
+        return DrawReveal.join !== null || DrawReveal.cancel !== null;
+    }
+
+    /**
+     * Calcule le déplacement qui pose une carte révélée sur sa place en main.
+     *
+     * La carte tourne et change de taille autour de son point d'ancrage
+     * (`transform-origin`), pas autour de son centre : `pivot` est l'écart qui
+     * va de cet ancrage au centre de la carte, mesuré sur la carte droite et à
+     * sa taille de révélation. Le déplacement rattrape ce que l'inclinaison de
+     * départ, celle d'arrivée et le changement de taille font parcourir au
+     * centre.
+     *
+     * @param {object} options
+     * @param {{x: number, y: number}} options.from          - Le centre de la carte, à l'écran.
+     * @param {{x: number, y: number}} options.to            - Le centre de sa place en main.
+     * @param {{x: number, y: number}} [options.pivot]       - De l'ancrage au centre de la carte.
+     * @param {number}                 [options.tilt=0]        - Son inclinaison de départ, en degrés.
+     * @param {number}                 [options.landingTilt=0] - Son inclinaison en main, en degrés.
+     * @param {number}                 [options.scale=1]       - Sa taille en main, rapportée à sa taille révélée.
+     *
+     * @returns {{x: number, y: number}} Le déplacement, en pixels.
+     */
+    static flight({from, to, pivot = {x: 0, y: 0}, tilt = 0, landingTilt = 0, scale = 1}) {
+        const turned = degrees => {
+            const angle = degrees * Math.PI / 180;
+            return {
+                x: pivot.x * Math.cos(angle) - pivot.y * Math.sin(angle),
+                y: pivot.x * Math.sin(angle) + pivot.y * Math.cos(angle)
+            };
+        };
+        const leaving = turned(tilt);
+        const landing = turned(landingTilt);
+        return {
+            x: to.x - from.x + leaving.x - scale * landing.x,
+            y: to.y - from.y + leaving.y - scale * landing.y
+        };
+    }
 
     /**
      * Calcule l'échelle des cartes et le nombre de colonnes de rangées qui
@@ -173,7 +258,9 @@ export default class DrawReveal {
      *
      * @param {RevealSource} source - La barre.
      *
-     * @returns {{id: *, el: Element, row: Element, cards: Element[]}} La rangée.
+     * @returns {{id: *, source: RevealSource, el: Element, row: Element, cards: Element[], drawn: object[]}}
+     *          La rangée : sa barre, ses éléments, et pour chaque carte affichée (`cards`) la carte
+     *          piochée qu'elle montre (`drawn`, dans le même ordre).
      */
     static #buildGroup(source) {
         const el = document.createElement("div");
@@ -184,7 +271,7 @@ export default class DrawReveal {
         const row = document.createElement("div");
         row.className = "fq-draw-reveal-row";
         el.append(label, row);
-        return {id: source.id, el, row, cards: []};
+        return {id: source.id, source, el, row, cards: [], drawn: []};
     }
 
     /**
@@ -231,6 +318,97 @@ export default class DrawReveal {
         group.el.style.setProperty("--fq-reveal-out-x", (hx - cx) + "px");
         group.el.style.setProperty("--fq-reveal-out-y", (hy - cy) + "px");
         return {hx, hy};
+    }
+
+    /**
+     * Mesure une carte à l'écran : son centre et sa taille de mise en page. Le
+     * rectangle englobant d'une carte inclinée a le même centre qu'elle.
+     *
+     * @param {?Element} element - La carte.
+     *
+     * @returns {?{x: number, y: number, width: number, height: number}} Ses mesures, ou null
+     *          si elle n'occupe aucune place à l'écran.
+     */
+    static #measure(element) {
+        const rect = element?.getBoundingClientRect?.();
+        if (!rect?.width || !rect.height) {
+            return null;
+        }
+        return {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+            width: element.offsetWidth || rect.width,
+            height: element.offsetHeight || rect.height
+        };
+    }
+
+    /**
+     * L'inclinaison que l'éventail de la main donne à une carte, en degrés.
+     *
+     * @param {Element} element - La carte de la main.
+     *
+     * @returns {number} L'angle, 0 pour une carte droite.
+     */
+    static #fanTiltOf(element) {
+        const match = /rotate\((-?\d+(?:\.\d+)?)deg\)/.exec(element.style?.transform ?? "");
+        return match ? Number(match[1]) : 0;
+    }
+
+    /**
+     * L'écart qui va du point d'ancrage d'une carte (`transform-origin`) à son
+     * centre. Nul quand l'ancrage ne se lit pas : la carte tourne alors autour
+     * de son centre.
+     *
+     * @param {Element} element                               - La carte.
+     * @param {{width: number, height: number}} size          - Sa taille de mise en page.
+     *
+     * @returns {{x: number, y: number}} L'écart, en pixels.
+     */
+    static #pivotOf(element, {width, height}) {
+        const [x, y] = String(getComputedStyle(element).transformOrigin ?? "").split(" ").map(parseFloat);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+            return {x: 0, y: 0};
+        }
+        return {x: width / 2 - x, y: height / 2 - y};
+    }
+
+    /**
+     * Vise, pour chaque carte d'une rangée, sa place dans la main : pose sur
+     * elle le trajet qui l'y mène, à la taille et à l'inclinaison qu'elle y a,
+     * et son rang de départ. Tout ou rien : une seule carte sans place visible,
+     * et la rangée n'est pas touchée — elle sera aspirée d'un bloc.
+     *
+     * @param {{source: RevealSource, el: Element, cards: Element[], drawn: object[]}} group - La rangée.
+     *
+     * @returns {boolean} True si chaque carte de la rangée a reçu son trajet.
+     */
+    static #aimAtSlots(group) {
+        if (group.cards.length === 0 || typeof group.source.slot !== "function") {
+            return false;
+        }
+        const slots = group.drawn.map(card => group.source.slot(card));
+        const landings = slots.map(slot => DrawReveal.#measure(slot));
+        if (landings.some(landing => landing === null)) {
+            return false;
+        }
+        group.el.classList.add(GLIDE_GROUP_CLASS);
+        group.cards.forEach((el, index) => {
+            const landing = landings[index];
+            const landingTilt = DrawReveal.#fanTiltOf(slots[index]);
+            const here = DrawReveal.#measure(el) ?? {x: landing.x, y: landing.y, width: landing.width, height: landing.height};
+            const tilt = parseFloat(el.style.getPropertyValue("--fq-reveal-rot")) || 0;
+            const scale = landing.width / here.width;
+            const travel = DrawReveal.flight({
+                from: here, to: landing, pivot: DrawReveal.#pivotOf(el, here), tilt, landingTilt, scale
+            });
+            el.style.setProperty("--fq-reveal-glide-x", travel.x.toFixed(1) + "px");
+            el.style.setProperty("--fq-reveal-glide-y", travel.y.toFixed(1) + "px");
+            el.style.setProperty("--fq-reveal-glide-rot", landingTilt + "deg");
+            el.style.setProperty("--fq-reveal-glide-scale", scale.toFixed(4));
+            el.style.setProperty("--fq-reveal-glide-delay", (index * GLIDE_STAGGER_MS) + "ms");
+            el.classList.add(GLIDE_CARD_CLASS);
+        });
+        return true;
     }
 
     /**
@@ -283,10 +461,20 @@ export default class DrawReveal {
             }));
         };
 
+        // Rend à leur main les cartes que cette révélation tient encore : sans
+        // effet pour celles qui s'y sont déjà posées.
+        const settleAll = () => groups.forEach(group => group.source.settle?.(group.drawn, false));
+
         // Rend les cartes d'une barre et les pose dans SA rangée, créée au besoin.
         const add = async (from, batch) => {
             const fresh = batch.filter(card => !shown.has(keyOf(card)));
             fresh.forEach(card => shown.add(keyOf(card)));
+            // Une carte qu'une autre barre montre déjà ne sera pas révélée par
+            // celle-ci : dans sa main, elle n'attend rien.
+            const repeated = batch.filter(card => !fresh.includes(card));
+            if (repeated.length > 0) {
+                from.settle?.(repeated, false);
+            }
             const banner = from.takeBanner?.();
             if (banner && !overlay.querySelector(".fq-draw-reveal-banner")) {
                 overlay.appendChild(DrawReveal.#buildBanner(banner));
@@ -297,23 +485,36 @@ export default class DrawReveal {
             // Face avant rendue par la barre, à l'identique de sa main ; la
             // structure de retournement montre le dos d'abord, la face
             // n'arrive qu'au demi-tour.
-            const elements = await Promise.all(fresh.map(async card => {
-                const el = await from.renderCard(card);
-                el.classList.add("fq-draw-reveal-card");
-                wrapCardFaces(el, {flipClass: FLIP_CLASS, backClass: BACK_CLASS, backImg: from.backImage?.(card)});
-                return el;
-            }));
+            let elements;
+            try {
+                elements = await Promise.all(fresh.map(async card => {
+                    const el = await from.renderCard(card);
+                    el.classList.add("fq-draw-reveal-card");
+                    wrapCardFaces(el, {flipClass: FLIP_CLASS, backClass: BACK_CLASS, backImg: from.backImage?.(card)});
+                    return el;
+                }));
+            } catch (e) {
+                from.settle?.(fresh, false);
+                throw e;
+            }
+            // Le voile a quitté l'écran pendant le rendu : ces cartes n'y
+            // monteront plus.
+            if (phase === "done") {
+                from.settle?.(fresh, false);
+                return;
+            }
             let group = groups.find(candidate => candidate.id === from.id);
             if (!group) {
                 group = DrawReveal.#buildGroup(from);
                 groups.push(group);
                 stage.appendChild(group.el);
             }
-            elements.forEach(el => {
+            elements.forEach((el, index) => {
                 // Les cartes d'une rangée entrent et se retournent l'une après l'autre.
                 el.style.setProperty("--fq-reveal-delay", (group.cards.length * STAGGER_MS) + "ms");
                 group.row.appendChild(el);
                 group.cards.push(el);
+                group.drawn.push(fresh[index]);
             });
             arrange();
             if (overlay.isConnected) {
@@ -321,12 +522,14 @@ export default class DrawReveal {
             }
         };
 
-        // Dernière étape, d'où qu'on vienne : le voile quitte l'écran. L'écran
-        // n'est libéré que si c'est bien cette révélation qui l'occupe encore.
+        // Dernière étape, d'où qu'on vienne : le voile quitte l'écran, et plus
+        // aucune carte ne reste cachée dans sa main. L'écran n'est libéré que
+        // si c'est bien cette révélation qui l'occupe encore.
         const close = () => {
             phase = "done";
             clearTimeout(guard);
             overlay.remove();
+            settleAll();
             release();
             if (DrawReveal.cancel === cancel) {
                 DrawReveal.cancel = null;
@@ -350,21 +553,44 @@ export default class DrawReveal {
             setTimeout(() => burst.remove(), 700);
         };
 
-        // Phase finale : chaque rangée accélère vers SA main, puis éclat + nettoyage.
+        // Une carte se pose : sa place en main se montre, elle s'efface. Elle
+        // garde sa place dans la rangée — la retirer déplacerait ses voisines
+        // encore en vol.
+        const land = (group, index) => {
+            group.cards[index].style.visibility = "hidden";
+            group.source.settle?.([group.drawn[index]], true);
+        };
+
+        // Phase finale : chaque rangée rejoint SA main. Ses cartes glissent
+        // chacune à leur place quand la barre les y voit toutes ; sinon la
+        // rangée est aspirée d'un bloc, dans un éclat.
         const finish = () => {
             if (phase === "out" || phase === "done") {
                 return;
             }
             phase = "out";
             clearTimers();
-            const landings = new Map();
+            const bursts = new Map();
+            let closeMs = 0;
             groups.forEach(group => {
-                const landing = DrawReveal.#aimAtHand(group);
-                landings.set(landing.hx + ":" + landing.hy, landing);
+                if (DrawReveal.#aimAtSlots(group)) {
+                    group.cards.forEach((el, index) => {
+                        const landsMs = index * GLIDE_STAGGER_MS + GLIDE_MS;
+                        timers.push(setTimeout(() => land(group, index), landsMs));
+                        closeMs = Math.max(closeMs, landsMs + LANDING_REST_MS);
+                    });
+                    return;
+                }
+                // Aspirée d'un bloc : ses cartes, déjà en main, s'y montrent
+                // pendant que le voile se lève.
+                group.source.settle?.(group.drawn, false);
+                const burst = DrawReveal.#aimAtHand(group);
+                bursts.set(burst.hx + ":" + burst.hy, burst);
+                closeMs = Math.max(closeMs, SUCTION_MS);
             });
             overlay.classList.add("fq-draw-reveal-out");
-            timers.push(setTimeout(() => landings.forEach(burstAt), 430));
-            timers.push(setTimeout(close, 900));
+            timers.push(setTimeout(() => bursts.forEach(burstAt), SUCTION_BURST_MS));
+            timers.push(setTimeout(close, closeMs || SUCTION_MS));
         };
 
         // Retournement : les cartes, jusque-là dos visible, dévoilent leur face.
@@ -440,12 +666,16 @@ export default class DrawReveal {
             await queue;
         } catch (e) {
             release();
+            settleAll();
             throw e;
         }
         // Le rendu des cartes est asynchrone : une révélation ouverte entre-temps
-        // a pris la main, et monter ce voile-ci le superposerait au sien.
+        // a pris la main, et monter ce voile-ci le superposerait au sien. Ses
+        // cartes ne seront pas montrées : elles retrouvent leur main.
         if (token !== DrawReveal.token) {
+            phase = "done";
             release();
+            settleAll();
             return;
         }
 

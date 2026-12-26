@@ -19,6 +19,34 @@ import Constants, {PREPARED_FLAG} from "../../constants.js";
 
 const GENERATED_GLOW_DURATION_MS = 24000;
 
+// Classe d'une carte piochée que la main tient cachée le temps de sa
+// révélation (`fq-card--incoming`, styles/card-engine/draw-reveal.css) : elle
+// y garde sa place, où la carte révélée viendra se poser.
+const INCOMING_CLASS = "fq-card--incoming";
+
+// Classe d'une carte qui vient de se poser dans la main, le temps de son éclat
+// d'atterrissage. La durée dépasse un peu celle de l'animation.
+const LANDED_CLASS = "fq-card--landed";
+const LANDED_GLOW_DURATION_MS = 600;
+
+// Ce que `checkVisibility` doit regarder en plus de `display` : une main
+// rendue invisible par `visibility`. L'option a changé de nom au fil des
+// versions du navigateur ; les deux sont données, l'inconnue est ignorée.
+const VISIBILITY_CHECK = Object.freeze({visibilityProperty: true, checkVisibilityCSS: true});
+
+/**
+ * Les cartes d'une zone de main dont l'identifiant est dans un ensemble.
+ *
+ * @param {?Element}    zone - La zone de cartes d'une barre.
+ * @param {Set<string>} ids  - Les identifiants cherchés.
+ *
+ * @returns {Element[]} Les éléments de carte trouvés.
+ */
+function cardElementsIn(zone, ids) {
+    return Array.from(zone?.querySelectorAll("[data-card-id]") ?? [])
+        .filter(element => ids.has(element.dataset.cardId));
+}
+
 // Fenêtre pendant laquelle une carte tout juste armée joue son éclat
 // d'armement (`fq-card--arming`, styles/card-engine/card.css) : un peu plus que
 // la durée de l'animation, pour qu'un rendu parti en retard la joue en entier.
@@ -112,6 +140,9 @@ export default class HandBoard {
         // Regroupement des cartes d'une même pioche pour l'animation de révélation.
         this._drawRevealBuffer = [];
         this._drawRevealTimer = null;
+        // Identifiants des cartes piochées tenues cachées dans la main le
+        // temps de leur révélation (cf. `heldCards`).
+        this._incomingCards = new Set();
         // Ids des hooks de synchronisation, retirés dans remove() pour éviter que
         // les barres détruites (ex. réduction du nombre de barres joueur) laissent
         // des hooks orphelins agir sur un DOM disparu.
@@ -426,8 +457,14 @@ export default class HandBoard {
             Promise.all(sorted.map(c => foundry.applications.handlebars.renderTemplate(
                 "modules/fq-card-engine/src/templates/board/card.hbs", t.buildCardRenderData(c)
             ))).then(contents => {
+                const held = t.heldCards();
                 contents.forEach((raw, i) => {
                     const content = $(raw);
+                    // Une carte dont la révélation n'est pas finie garde sa
+                    // place, cachée : la carte révélée viendra s'y poser.
+                    if (held.has(sorted[i].id)) {
+                        content.addClass(INCOMING_CLASS);
+                    }
                     content.click(function (e) {
                         t.cardClicked(e);
                     });
@@ -832,6 +869,9 @@ export default class HandBoard {
     bufferDrawReveal(card) {
         const t = this;
         t._drawRevealBuffer.push(card);
+        // Tenue cachée dès maintenant : le rendu de la main, déjà demandé,
+        // ne la montrera pas avant que sa révélation la lui rende.
+        t._incomingCards.add(card.id);
         clearTimeout(t._drawRevealTimer);
         t._drawRevealTimer = setTimeout(function () {
             t._drawRevealTimer = null;
@@ -854,14 +894,99 @@ export default class HandBoard {
             return;
         }
         DrawReveal.show(this.drawRevealSource(), cards)
-            .catch(e => console.error("fq-card-engine | Révélation de pioche impossible", e));
+            .catch(e => {
+                console.error("fq-card-engine | Révélation de pioche impossible", e);
+                // Sans révélation pour les lui rendre, la main montre ses cartes.
+                this.settleDrawn(cards);
+            });
+    }
+
+    /**
+     * Les cartes piochées que la main tient cachées le temps de leur
+     * révélation. C'est la révélation qui les rend ({@link settleDrawn}) ; par
+     * sécurité, plus rien n'est tenu dès qu'aucune révélation n'est en vue —
+     * ni regroupement de pioche en attente, ni voile en préparation ou à
+     * l'écran : une carte ne reste jamais cachée au-delà.
+     *
+     * @returns {Set<string>} Les identifiants des cartes tenues cachées.
+     */
+    heldCards() {
+        if (this._incomingCards.size > 0 && !this._drawRevealTimer && !DrawReveal.busy) {
+            this._incomingCards.clear();
+        }
+        return this._incomingCards;
+    }
+
+    /**
+     * La place d'une carte piochée dans la main de cette barre : l'élément sur
+     * lequel sa carte révélée viendra se poser. Null quand cette place ne se
+     * voit pas — main repliée, carte hors de l'écran ou dans la partie
+     * tronquée de la main : la révélation aspire alors la rangée d'un bloc.
+     *
+     * @param {Card} card - La carte piochée.
+     *
+     * @returns {?Element} L'élément de la carte dans la main, ou null.
+     */
+    revealSlot(card) {
+        const zone = document.getElementById("fq-card-engine-card-container-" + this.id);
+        const [element] = cardElementsIn(zone, new Set([card.id]));
+        if (!element) {
+            return null;
+        }
+        const rect = element.getBoundingClientRect();
+        if (!rect.width || !rect.height || zone.checkVisibility?.(VISIBILITY_CHECK) === false) {
+            return null;
+        }
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) {
+            return null;
+        }
+        // Main tronquée en largeur : ce qui dépasse la fenêtre visible s'efface
+        // en dégradé (`.fq-crop-w`, root.css et hand-layout.css). Les miniatures
+        // ne sont jamais tronquées.
+        const container = element.closest("#fq-card-engine-container.fq-crop-w");
+        if (container) {
+            const clipped = container.classList.contains("fq-layout-focus")
+                ? element.closest(".fq-hand--main")
+                : container.querySelector("#fq-card-engine-hands-container");
+            const fade = parseFloat(getComputedStyle(container).getPropertyValue("--fq-fade")) || 0;
+            if (clipped && x > clipped.getBoundingClientRect().right - fade) {
+                return null;
+            }
+        }
+        return element;
+    }
+
+    /**
+     * Rend à la main des cartes piochées dont la révélation est finie : elles
+     * ne sont plus tenues cachées. Celles qui viennent de s'y poser jouent leur
+     * éclat d'atterrissage.
+     *
+     * @param {Card[]}  cards          - Les cartes rendues.
+     * @param {boolean} [landed=false] - True si leur carte révélée vient de se poser sur elles.
+     *
+     * @returns {void}
+     */
+    settleDrawn(cards, landed = false) {
+        const ids = new Set(cards.map(card => card.id));
+        ids.forEach(id => this._incomingCards.delete(id));
+        const zone = document.getElementById("fq-card-engine-card-container-" + this.id);
+        for (const element of cardElementsIn(zone, ids)) {
+            element.classList.remove(INCOMING_CLASS);
+            if (landed) {
+                element.classList.add(LANDED_CLASS);
+                setTimeout(() => element.classList.remove(LANDED_CLASS), LANDED_GLOW_DURATION_MS);
+            }
+        }
     }
 
     /**
      * Ce que cette barre fournit à la révélation de ses cartes piochées : son
-     * identifiant (c'est vers elle que ses cartes sont aspirées), le nom de son
-     * personnage (affiché quand plusieurs mains sont révélées ensemble), et de
-     * quoi rendre ses cartes à l'identique de sa main.
+     * identifiant (c'est elle que ses cartes rejoignent), le nom de son
+     * personnage (affiché quand plusieurs mains sont révélées ensemble), de
+     * quoi rendre ses cartes à l'identique de sa main, la place de chacune
+     * dans cette main, et de quoi les lui rendre une fois révélées.
      *
      * @returns {object} La source de révélation (cf. `RevealSource`, draw-reveal.js).
      */
@@ -873,7 +998,9 @@ export default class HandBoard {
             renderCard: card => t.renderRevealCard(card),
             backImage: card => DisplayCard.getImgFromCard(card, null),
             fit: root => DisplayCard.fitDescriptionSize(root),
-            takeBanner: () => HandBoard.takeShuffleBanner()
+            takeBanner: () => HandBoard.takeShuffleBanner(),
+            slot: card => t.revealSlot(card),
+            settle: (cards, landed) => t.settleDrawn(cards, landed)
         };
     }
 
@@ -1256,6 +1383,7 @@ export default class HandBoard {
             this._drawRevealTimer = null;
         }
         this._drawRevealBuffer = [];
+        this._incomingCards.clear();
         this._removed = true;
         if (this.html) {
             this.html.remove();

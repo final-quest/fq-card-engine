@@ -7,6 +7,10 @@ import UiSound from "../../src/domain/interface/ui-sound.js";
  * qui piochent coup sur coup (l'ouverture d'un combat) la partagent, chacune
  * dans sa rangée ; passé le retournement, une nouvelle pioche chasse la
  * révélation en cours au lieu de s'y glisser.
+ *
+ * À la fin, chaque carte glisse jusqu'à sa place dans la main quand la barre
+ * les y voit toutes ; sinon la rangée est aspirée d'un bloc. Dans tous les
+ * cas, les cartes que la main tenait cachées lui sont rendues.
  */
 
 const overlays = () => [...document.querySelectorAll(".fq-draw-reveal-overlay")];
@@ -124,6 +128,57 @@ describe("DrawReveal.durations — le temps de chaque phase", () => {
     it("plusieurs mains : chaque main de plus relève le plafond du maintien", () => {
         expect(DrawReveal.durations([4, 4, 5, 4]).holdMs).toBe(3800 + 3 * 600);
         expect(DrawReveal.durations([1, 1]).holdMs).toBe(1500 + 2 * 400);
+    });
+});
+
+describe("DrawReveal.flight — le trajet d'une carte révélée vers sa place en main", () => {
+    it("carte ancrée en son centre : le trajet est l'écart entre les deux centres", () => {
+        expect(DrawReveal.flight({from: {x: 500, y: 300}, to: {x: 820, y: 700}, tilt: 5, landingTilt: -8, scale: 0.4}))
+            .toEqual({x: 320, y: 400});
+    });
+
+    it("carte ancrée par le bas : rapetisser fait descendre son centre, le trajet le rattrape", () => {
+        // Ancrage en bas au centre d'une carte haute de 300 : son centre est 150 px au-dessus.
+        const travel = DrawReveal.flight({
+            from: {x: 500, y: 300}, to: {x: 820, y: 700}, pivot: {x: 0, y: -150}, scale: 0.4
+        });
+
+        expect(travel.x).toBeCloseTo(320, 6);
+        expect(travel.y).toBeCloseTo(400 - 150 + 0.4 * 150, 6);
+    });
+
+    it("l'inclinaison de départ et celle d'arrivée déplacent aussi le centre", () => {
+        // Un quart de tour au départ : le centre, 100 px au-dessus de l'ancrage, est passé 100 px à sa droite.
+        const travel = DrawReveal.flight({
+            from: {x: 0, y: 0}, to: {x: 0, y: 0}, pivot: {x: 0, y: -100}, tilt: 90
+        });
+
+        expect(travel.x).toBeCloseTo(100, 6);
+        expect(travel.y).toBeCloseTo(100, 6);
+    });
+
+    it("quels que soient l'ancrage, les inclinaisons et la taille, le centre arrive sur sa place", () => {
+        const turned = (vector, degrees) => {
+            const angle = degrees * Math.PI / 180;
+            return {
+                x: vector.x * Math.cos(angle) - vector.y * Math.sin(angle),
+                y: vector.x * Math.sin(angle) + vector.y * Math.cos(angle)
+            };
+        };
+        for (const [pivot, tilt, landingTilt, scale] of [
+            [{x: 0, y: -156}, -5, 7.5, 0.42], [{x: 30, y: -40}, 10, -10, 0.16], [{x: 0, y: 0}, 3, 0, 1], [{x: -12, y: 80}, 0, 0, 2.2]
+        ]) {
+            const from = {x: 640, y: 380};
+            const to = {x: 1010, y: 905};
+            const travel = DrawReveal.flight({from, to, pivot, tilt, landingTilt, scale});
+
+            // L'ancrage ne bouge que du trajet ; le centre s'en écarte de `pivot`, tourné et mis à l'échelle.
+            const leaving = turned(pivot, tilt);
+            const anchor = {x: from.x - leaving.x, y: from.y - leaving.y};
+            const landing = turned(pivot, landingTilt);
+            expect(anchor.x + travel.x + scale * landing.x, JSON.stringify(pivot)).toBeCloseTo(to.x, 6);
+            expect(anchor.y + travel.y + scale * landing.y, JSON.stringify(pivot)).toBeCloseTo(to.y, 6);
+        }
     });
 });
 
@@ -451,6 +506,333 @@ describe("DrawReveal.show", () => {
 
             expect(late).toHaveBeenCalledTimes(1);
             expect(overlays()[0].querySelectorAll(".fq-draw-reveal-banner")).toHaveLength(1);
+        });
+    });
+
+    describe("la sortie : chaque carte rejoint sa place en main", () => {
+        /**
+         * Une place dans la main : un élément à l'écran, incliné comme l'éventail le veut.
+         *
+         * @param {number} left      - Son bord gauche.
+         * @param {number} top       - Son bord haut.
+         * @param {object} [options]
+         * @param {number} [options.width=94]   - Sa largeur.
+         * @param {number} [options.height=130] - Sa hauteur.
+         * @param {number} [options.tilt=0]     - Son inclinaison dans l'éventail, en degrés.
+         *
+         * @returns {Element} La place.
+         */
+        function slotAt(left, top, {width = 94, height = 130, tilt = 0} = {}) {
+            const el = document.createElement("div");
+            el.getBoundingClientRect = () => ({left, top, width, height});
+            if (tilt) {
+                el.style.transform = `rotate(${tilt}deg) translateY(-4.0px)`;
+            }
+            return el;
+        }
+
+        /**
+         * Une barre qui voit ses cartes dans sa main, et les reprend une fois révélées.
+         *
+         * @param {number} id            - Son identifiant.
+         * @param {object} slots         - La place de chaque carte, par identifiant.
+         * @param {object} [overrides]   - Les membres de la source à surcharger.
+         *
+         * @returns {object} La source de révélation.
+         */
+        function seeingSource(id, slots, overrides = {}) {
+            return sourceOf(id, `Perso ${id}`, {slot: vi.fn(card => slots[card.id] ?? null), settle: vi.fn(), ...overrides});
+        }
+
+        /**
+         * Mène la révélation à l'écran jusqu'au départ de ses cartes.
+         *
+         * @param {number[]} counts - Le nombre de cartes de chaque rangée.
+         *
+         * @returns {Promise<void>}
+         */
+        async function untilOut(counts) {
+            const {enterMs, flipMs, holdMs} = DrawReveal.durations(counts);
+            await vi.advanceTimersByTimeAsync(enterMs + flipMs + holdMs + 400);
+        }
+
+        it("toutes les places se voient : la rangée ne bouge pas, chaque carte reçoit son trajet", async () => {
+            const source = seeingSource(0, {a1: slotAt(600, 600), a2: slotAt(680, 596, {tilt: 4})});
+            await DrawReveal.show(source, cards("a1", "a2"));
+            const overlay = overlays()[0];
+            const [group] = groupsOf(overlay);
+
+            await untilOut([2]);
+
+            expect(overlay.classList.contains("fq-draw-reveal-out")).toBe(true);
+            expect(group.classList.contains("fq-draw-reveal-group--glide")).toBe(true);
+            expect(group.style.getPropertyValue("--fq-reveal-out-x")).toBe("");
+            const [first, second] = group.querySelectorAll(".fq-draw-reveal-card");
+            expect(first.classList.contains("fq-draw-reveal-card--glide")).toBe(true);
+            expect(second.classList.contains("fq-draw-reveal-card--glide")).toBe(true);
+            expect(first.style.getPropertyValue("--fq-reveal-glide-delay")).toBe("0ms");
+            expect(second.style.getPropertyValue("--fq-reveal-glide-delay")).toBe("70ms");
+            expect(first.style.getPropertyValue("--fq-reveal-glide-rot")).toBe("0deg");
+            expect(second.style.getPropertyValue("--fq-reveal-glide-rot")).toBe("4deg");
+            expect(source.slot).toHaveBeenCalledTimes(2);
+        });
+
+        it("le trajet mène la carte sur sa place, à la taille qu'elle a en main", async () => {
+            // Carte révélée : 200 × 300, centre en (300, 250), ancrée en bas au centre.
+            // Sa place : 94 × 130, centre en (847, 665).
+            const source = seeingSource(0, {a1: slotAt(800, 600)}, {
+                renderCard: vi.fn(async card => {
+                    const el = document.createElement("div");
+                    el.className = "fq-card-engine-card";
+                    el.dataset.cardId = card.id;
+                    el.innerHTML = "<div class=\"fq-card-inner\"></div>";
+                    el.getBoundingClientRect = () => ({left: 200, top: 100, width: 200, height: 300});
+                    el.style.transformOrigin = "100px 300px";
+                    return el;
+                })
+            });
+            await DrawReveal.show(source, cards("a1"));
+
+            await untilOut([1]);
+
+            const card = overlays()[0].querySelector(".fq-draw-reveal-card");
+            expect(card.style.getPropertyValue("--fq-reveal-glide-scale")).toBe("0.4700");
+            expect(card.style.getPropertyValue("--fq-reveal-glide-x")).toBe("547.0px");
+            // 665 − 250, moins ce que rapetisser autour du bas fait descendre le centre : 150 × (1 − 0,47).
+            expect(card.style.getPropertyValue("--fq-reveal-glide-y")).toBe("335.5px");
+        });
+
+        it("pas d'éclat : les cartes restent tenues cachées dans la main jusqu'à leur atterrissage", async () => {
+            const source = seeingSource(0, {a1: slotAt(600, 600), a2: slotAt(680, 596)});
+            await DrawReveal.show(source, cards("a1", "a2"));
+
+            await untilOut([2]);
+            await vi.advanceTimersByTimeAsync(559);
+
+            expect(source.settle).not.toHaveBeenCalled();
+            expect(overlays()[0].querySelector(".fq-draw-reveal-burst")).toBeNull();
+        });
+
+        it("chaque carte se pose à son tour : sa place se montre, elle s'efface sans quitter sa rangée", async () => {
+            const source = seeingSource(0, {a1: slotAt(600, 600), a2: slotAt(680, 596)});
+            await DrawReveal.show(source, cards("a1", "a2"));
+            const [first, second] = overlays()[0].querySelectorAll(".fq-draw-reveal-card");
+
+            await untilOut([2]);
+            await vi.advanceTimersByTimeAsync(560);
+
+            expect(source.settle).toHaveBeenCalledExactlyOnceWith([{id: "a1"}], true);
+            expect(first.style.visibility).toBe("hidden");
+            expect(first.isConnected).toBe(true);
+            expect(second.style.visibility).toBe("");
+
+            await vi.advanceTimersByTimeAsync(70);
+
+            expect(source.settle).toHaveBeenLastCalledWith([{id: "a2"}], true);
+            expect(second.style.visibility).toBe("hidden");
+        });
+
+        it("la dernière carte posée, le voile quitte l'écran et rend la place", async () => {
+            const source = seeingSource(0, {a1: slotAt(600, 600), a2: slotAt(680, 596)});
+            await DrawReveal.show(source, cards("a1", "a2"));
+
+            await untilOut([2]);
+            await vi.advanceTimersByTimeAsync(560 + 70 + 79);
+            expect(overlays()).toHaveLength(1);
+
+            await vi.advanceTimersByTimeAsync(1);
+
+            expect(overlays()).toHaveLength(0);
+            expect(DrawReveal.cancel).toBeNull();
+            expect(DrawReveal.busy).toBe(false);
+        });
+
+        it("une seule place qui ne se voit pas : la rangée entière est aspirée, comme avant", async () => {
+            const bar = document.createElement("div");
+            bar.id = "fq-card-engine-card-container-0";
+            bar.getBoundingClientRect = () => ({left: 100, top: 800, width: 200, height: 60});
+            document.body.appendChild(bar);
+            const source = seeingSource(0, {a1: slotAt(600, 600)});
+            await DrawReveal.show(source, cards("a1", "a2"));
+            const overlay = overlays()[0];
+            const [group] = groupsOf(overlay);
+
+            await untilOut([2]);
+
+            expect(group.classList.contains("fq-draw-reveal-group--glide")).toBe(false);
+            expect(overlay.querySelectorAll(".fq-draw-reveal-card--glide")).toHaveLength(0);
+            expect(group.style.getPropertyValue("--fq-reveal-out-x")).toBe((200 - window.innerWidth / 2) + "px");
+            // Ses cartes, déjà en main, s'y montrent pendant que le voile se lève.
+            expect(source.settle).toHaveBeenCalledExactlyOnceWith([{id: "a1"}, {id: "a2"}], false);
+
+            await vi.advanceTimersByTimeAsync(430);
+            expect(overlay.querySelector(".fq-draw-reveal-burst")).not.toBeNull();
+
+            await vi.advanceTimersByTimeAsync(469);
+            expect(overlays()).toHaveLength(1);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(overlays()).toHaveLength(0);
+            bar.remove();
+        });
+
+        it("une place sans dimensions — main repliée — ne compte pas", async () => {
+            const source = seeingSource(0, {a1: slotAt(0, 0, {width: 0, height: 0})});
+            await DrawReveal.show(source, cards("a1"));
+
+            await untilOut([1]);
+
+            expect(overlays()[0].querySelectorAll(".fq-draw-reveal-card--glide")).toHaveLength(0);
+            expect(source.settle).toHaveBeenCalledExactlyOnceWith([{id: "a1"}], false);
+        });
+
+        it("deux mains : l'une glisse, l'autre est aspirée — le voile attend la plus longue", async () => {
+            const gliding = seeingSource(0, {a1: slotAt(600, 600)});
+            const sucked = seeingSource(1, {});
+            await DrawReveal.show(gliding, cards("a1"));
+            await DrawReveal.show(sucked, cards("b1"));
+            await vi.advanceTimersByTimeAsync(0);
+            const [first, second] = groupsOf(overlays()[0]);
+
+            await untilOut([1, 1]);
+
+            expect(first.classList.contains("fq-draw-reveal-group--glide")).toBe(true);
+            expect(second.classList.contains("fq-draw-reveal-group--glide")).toBe(false);
+            expect(sucked.settle).toHaveBeenCalledExactlyOnceWith([{id: "b1"}], false);
+            expect(gliding.settle).not.toHaveBeenCalled();
+
+            await vi.advanceTimersByTimeAsync(560);
+            expect(gliding.settle).toHaveBeenCalledExactlyOnceWith([{id: "a1"}], true);
+            expect(overlays()).toHaveLength(1);
+
+            await vi.advanceTimersByTimeAsync(340);
+            expect(overlays()).toHaveLength(0);
+        });
+
+        it("un clic pendant le vol : le voile part aussitôt, plus aucune carte ne se pose après lui", async () => {
+            const source = seeingSource(0, {a1: slotAt(600, 600), a2: slotAt(680, 596)});
+            await DrawReveal.show(source, cards("a1", "a2"));
+            const overlay = overlays()[0];
+
+            await untilOut([2]);
+            overlay.click();
+
+            expect(overlays()).toHaveLength(0);
+            expect(source.settle).toHaveBeenCalledExactlyOnceWith([{id: "a1"}, {id: "a2"}], false);
+
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(source.settle).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe("les cartes tenues cachées dans la main lui sont toujours rendues", () => {
+        const holding = (id, overrides = {}) => sourceOf(id, `Perso ${id}`, {settle: vi.fn(), ...overrides});
+
+        it("chassée par une nouvelle pioche", async () => {
+            const chased = holding(0);
+            await DrawReveal.show(chased, cards("a1", "a2"));
+            await vi.advanceTimersByTimeAsync(DrawReveal.durations([2]).enterMs);
+
+            await DrawReveal.show(holding(1), cards("b1"));
+
+            expect(chased.settle).toHaveBeenCalledExactlyOnceWith([{id: "a1"}, {id: "a2"}], false);
+        });
+
+        it("sortie par le garde-fou", async () => {
+            const source = holding(0);
+            await DrawReveal.show(source, cards("a1"));
+
+            await vi.advanceTimersByTimeAsync(60000);
+
+            expect(overlays()).toHaveLength(0);
+            expect(source.settle).toHaveBeenLastCalledWith([{id: "a1"}], false);
+        });
+
+        it("deux barres ouvertes sur la même main : celle qui ne révèle pas reprend aussitôt ses cartes", async () => {
+            const second = holding(1);
+            await DrawReveal.show(holding(0), cards("a1", "a2"));
+
+            await DrawReveal.show(second, cards("a1", "a2"));
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(second.settle).toHaveBeenCalledExactlyOnceWith([{id: "a1"}, {id: "a2"}], false);
+        });
+
+        it("rendu en échec à l'ouverture", async () => {
+            const source = holding(0, {renderCard: vi.fn(async () => {
+                throw new Error("gabarit cassé");
+            })});
+
+            await expect(DrawReveal.show(source, cards("a1"))).rejects.toThrow("gabarit cassé");
+
+            expect(source.settle).toHaveBeenCalledWith([{id: "a1"}], false);
+            expect(DrawReveal.busy).toBe(false);
+        });
+
+        it("rendu en échec en rejoignant une révélation", async () => {
+            const source = holding(1, {renderCard: vi.fn(async () => {
+                throw new Error("gabarit cassé");
+            })});
+            await DrawReveal.show(holding(0), cards("a1"));
+
+            await DrawReveal.show(source, cards("b1"));
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(source.settle).toHaveBeenCalledExactlyOnceWith([{id: "b1"}], false);
+        });
+
+        it("dépassée pendant son rendu par une révélation plus récente", async () => {
+            const source = holding(0);
+            const pending = DrawReveal.show(source, cards("a1"));
+            DrawReveal.token++;
+
+            await pending;
+
+            expect(source.settle).toHaveBeenCalledExactlyOnceWith([{id: "a1"}], false);
+        });
+
+        it("le voile parti pendant le rendu de cartes venues le rejoindre", async () => {
+            let finishRender;
+            const late = holding(1, {renderCard: vi.fn(() => new Promise(resolve => {
+                finishRender = resolve;
+            }))});
+            await DrawReveal.show(holding(0), cards("a1"));
+            await DrawReveal.show(late, cards("b1"));
+            await vi.advanceTimersByTimeAsync(0);
+
+            DrawReveal.cancel();
+            const el = document.createElement("div");
+            el.innerHTML = "<div class=\"fq-card-inner\"></div>";
+            finishRender(el);
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(late.settle).toHaveBeenCalledExactlyOnceWith([{id: "b1"}], false);
+            expect(overlays()).toHaveLength(0);
+        });
+    });
+
+    describe("DrawReveal.busy — une révélation est-elle en cours ?", () => {
+        it("au repos : non", () => {
+            expect(DrawReveal.busy).toBe(false);
+        });
+
+        it("dès la préparation, avant que le voile monte : oui", async () => {
+            const pending = DrawReveal.show(sourceOf(0), cards("a1"));
+
+            expect(overlays()).toHaveLength(0);
+            expect(DrawReveal.busy).toBe(true);
+            await pending;
+        });
+
+        it("à l'écran, cartes retournées comprises, puis plus rien une fois le voile parti", async () => {
+            await DrawReveal.show(sourceOf(0), cards("a1"));
+            expect(DrawReveal.busy).toBe(true);
+
+            await vi.advanceTimersByTimeAsync(DrawReveal.durations([1]).enterMs);
+            expect(DrawReveal.join).toBeNull();
+            expect(DrawReveal.busy).toBe(true);
+
+            DrawReveal.cancel();
+            expect(DrawReveal.busy).toBe(false);
         });
     });
 

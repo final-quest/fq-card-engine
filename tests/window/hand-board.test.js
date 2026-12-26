@@ -986,7 +986,7 @@ describe("announceActor — la barre dit quand elle change d'acteur", () => {
     });
 
     it("barre retirée alors qu'elle tenait un acteur : elle l'annonce", () => {
-        const bar = {currentActor: {id: "fox"}, _hookIds: {}, _drawRevealBuffer: []};
+        const bar = {currentActor: {id: "fox"}, _hookIds: {}, _drawRevealBuffer: [], _incomingCards: new Set()};
         announce(bar);
         Hooks.callAll.mockClear();
 
@@ -997,7 +997,7 @@ describe("announceActor — la barre dit quand elle change d'acteur", () => {
     });
 
     it("barre retirée sans avoir tenu d'acteur : rien à annoncer", () => {
-        const bar = {currentActor: undefined, _hookIds: {}, _drawRevealBuffer: []};
+        const bar = {currentActor: undefined, _hookIds: {}, _drawRevealBuffer: [], _incomingCards: new Set()};
         announce(bar);
         Hooks.callAll.mockClear();
 
@@ -1292,8 +1292,10 @@ describe("flushDrawReveal", () => {
             currentActor: {name: "Aldric"},
             _drawRevealBuffer: [...cards],
             _drawRevealTimer: null,
+            _incomingCards: new Set(cards.map(card => card.id)),
             flushDrawReveal: HandBoard.prototype.flushDrawReveal,
-            drawRevealSource: HandBoard.prototype.drawRevealSource
+            drawRevealSource: HandBoard.prototype.drawRevealSource,
+            settleDrawn: HandBoard.prototype.settleDrawn
         };
     }
 
@@ -1330,6 +1332,19 @@ describe("flushDrawReveal", () => {
         await Promise.resolve();
 
         expect(consoleError).toHaveBeenCalledTimes(1);
+        consoleError.mockRestore();
+    });
+
+    it("une révélation impossible ne laisse aucune carte cachée dans la main", async () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        show.mockRejectedValue(new Error("gabarit cassé"));
+        const bar = givenBar([{id: "c1"}, {id: "c2"}]);
+
+        bar.flushDrawReveal();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(bar._incomingCards.size).toBe(0);
         consoleError.mockRestore();
     });
 });
@@ -1405,6 +1420,24 @@ describe("drawRevealSource — ce que la barre fournit à la révélation de ses
         const source = givenBar().drawRevealSource();
 
         expect(() => source.fit(document.createElement("div"))).not.toThrow();
+    });
+
+    it("elle dit où chaque carte est posée dans sa main", () => {
+        const slot = document.createElement("div");
+        const bar = givenBar({revealSlot: vi.fn(() => slot)});
+        const card = {id: "c1"};
+
+        expect(bar.drawRevealSource().slot(card)).toBe(slot);
+        expect(bar.revealSlot).toHaveBeenCalledExactlyOnceWith(card);
+    });
+
+    it("elle reprend ses cartes une fois révélées, posées ou non", () => {
+        const bar = givenBar({settleDrawn: vi.fn()});
+        const cards = [{id: "c1"}];
+
+        bar.drawRevealSource().settle(cards, true);
+
+        expect(bar.settleDrawn).toHaveBeenCalledExactlyOnceWith(cards, true);
     });
 
     describe("bannière de remélange", () => {
@@ -1689,5 +1722,410 @@ describe("interceptMiniPointer — une miniature ne se joue pas, elle passe deva
         expect(pick).toHaveBeenCalledWith(bar);
         expect(ActorContext.focusedId).toBe("owl");
         pick.mockRestore();
+    });
+});
+
+describe("la pioche rejoint la main — les cartes tenues cachées le temps de leur révélation", () => {
+    let zone;
+
+    /**
+     * Pose dans la page la zone de cartes d'une barre, garnie de cartes.
+     *
+     * @param {number}   id    - L'identifiant de la barre.
+     * @param {string[]} cards - Les identifiants de ses cartes.
+     *
+     * @returns {Element} La zone.
+     */
+    function givenZone(id, cards) {
+        const element = document.createElement("div");
+        element.id = "fq-card-engine-card-container-" + id;
+        element.className = "fq-card-zone";
+        for (const cardId of cards) {
+            const card = document.createElement("div");
+            card.className = "fq-card";
+            card.dataset.cardId = cardId;
+            element.append(card);
+        }
+        document.body.append(element);
+        return element;
+    }
+
+    const cardOf = id => zone.querySelector(`[data-card-id="${id}"]`);
+
+    /**
+     * Donne à un élément la place qu'il occuperait à l'écran.
+     *
+     * @param {Element} element - L'élément.
+     * @param {object}  rect    - Son rectangle englobant.
+     *
+     * @returns {Element} L'élément.
+     */
+    function placed(element, rect) {
+        element.getBoundingClientRect = () => ({right: rect.left + rect.width, bottom: rect.top + rect.height, ...rect});
+        return element;
+    }
+
+    /**
+     * Une barre minimale, apte à tenir et rendre ses cartes piochées.
+     *
+     * @param {object} [overrides] - Les membres à surcharger.
+     *
+     * @returns {object} La barre.
+     */
+    function givenBar(overrides = {}) {
+        return {
+            id: 5,
+            _drawRevealBuffer: [],
+            _drawRevealTimer: null,
+            _incomingCards: new Set(),
+            bufferDrawReveal: HandBoard.prototype.bufferDrawReveal,
+            flushDrawReveal: vi.fn(),
+            heldCards: HandBoard.prototype.heldCards,
+            revealSlot: HandBoard.prototype.revealSlot,
+            settleDrawn: HandBoard.prototype.settleDrawn,
+            ...overrides
+        };
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        DrawReveal.cancel = null;
+        DrawReveal.join = null;
+        zone = givenZone(5, ["c1", "c2", "c3"]);
+    });
+
+    afterEach(() => {
+        vi.runOnlyPendingTimers();
+        vi.useRealTimers();
+        DrawReveal.cancel = null;
+        DrawReveal.join = null;
+        document.body.innerHTML = "";
+    });
+
+    describe("bufferDrawReveal", () => {
+        it("la carte piochée est tenue cachée dès la pioche, avant même sa révélation", () => {
+            const bar = givenBar();
+
+            bar.bufferDrawReveal({id: "c2"});
+
+            expect([...bar._incomingCards]).toEqual(["c2"]);
+            expect(bar._drawRevealBuffer).toEqual([{id: "c2"}]);
+            expect(bar.flushDrawReveal).not.toHaveBeenCalled();
+        });
+
+        it("les cartes d'une même pioche sont révélées ensemble, un instant plus tard", () => {
+            const bar = givenBar();
+
+            bar.bufferDrawReveal({id: "c1"});
+            vi.advanceTimersByTime(50);
+            bar.bufferDrawReveal({id: "c2"});
+            vi.advanceTimersByTime(79);
+            expect(bar.flushDrawReveal).not.toHaveBeenCalled();
+
+            vi.advanceTimersByTime(1);
+
+            expect(bar.flushDrawReveal).toHaveBeenCalledTimes(1);
+            expect(bar._drawRevealTimer).toBeNull();
+            expect([...bar._incomingCards]).toEqual(["c1", "c2"]);
+        });
+    });
+
+    describe("heldCards", () => {
+        it("pioche en cours de regroupement : ses cartes restent tenues", () => {
+            const bar = givenBar({_incomingCards: new Set(["c1"]), _drawRevealTimer: 12});
+
+            expect([...bar.heldCards()]).toEqual(["c1"]);
+        });
+
+        it("révélation en préparation ou à l'écran : ses cartes restent tenues", () => {
+            const bar = givenBar({_incomingCards: new Set(["c1"])});
+
+            DrawReveal.join = () => true;
+            expect([...bar.heldCards()]).toEqual(["c1"]);
+
+            DrawReveal.join = null;
+            DrawReveal.cancel = () => {};
+            expect([...bar.heldCards()]).toEqual(["c1"]);
+        });
+
+        it("plus aucune révélation en vue : plus rien n'est tenu — une carte ne reste jamais cachée", () => {
+            const bar = givenBar({_incomingCards: new Set(["c1", "c2"])});
+
+            expect(bar.heldCards().size).toBe(0);
+            expect(bar._incomingCards.size).toBe(0);
+        });
+
+        it("rien de tenu : rien à faire", () => {
+            expect(givenBar().heldCards().size).toBe(0);
+        });
+    });
+
+    describe("renderCards", () => {
+        let previousJQuery;
+        let previousFacade;
+        let previousRender;
+
+        /**
+         * Ce que `renderCards` demande à jQuery, et rien de plus.
+         *
+         * @returns {Function} Le remplaçant de `$`.
+         */
+        function jQueryStandIn() {
+            const wrap = element => Object.assign([element], {
+                empty() {
+                    element.replaceChildren();
+                    return this;
+                },
+                append(child) {
+                    element.append(child[0]);
+                    return this;
+                },
+                click() {
+                    return this;
+                },
+                contextmenu() {
+                    return this;
+                },
+                addClass(name) {
+                    element.classList.add(name);
+                    return this;
+                }
+            });
+            return input => {
+                if (String(input).trim().startsWith("<")) {
+                    const holder = document.createElement("div");
+                    holder.innerHTML = String(input).trim();
+                    return wrap(holder.firstElementChild);
+                }
+                return wrap(document.querySelector(input));
+            };
+        }
+
+        /**
+         * Rend la main d'une barre dont certaines cartes sont tenues cachées.
+         *
+         * @param {object} overrides - Les membres de la barre à surcharger.
+         *
+         * @returns {Promise<void>} Résolue une fois les cartes dans la page.
+         */
+        async function render(overrides) {
+            const bar = givenBar({
+                currentCards: {cards: {contents: [{id: "c1", face: 0}, {id: "c2", face: 0}, {id: "c3", face: 0}]}},
+                buildCardRenderData: card => ({id: card.id}),
+                updateTitle: vi.fn(),
+                updateActorColor: vi.fn(),
+                renderGauges: vi.fn(),
+                ...overrides
+            });
+            await new Promise(resolve => HandBoard.prototype.renderCards.call(bar, resolve));
+        }
+
+        beforeEach(() => {
+            previousJQuery = globalThis.$;
+            previousFacade = globalThis.FqCardEngineModule;
+            previousRender = foundry.applications.handlebars.renderTemplate;
+            globalThis.$ = jQueryStandIn();
+            globalThis.FqCardEngineModule = {cardSort: () => 0, updateSize: vi.fn()};
+            foundry.applications.handlebars.renderTemplate = async (template, data) =>
+                `<div class="fq-card" data-card-id="${data.id}"></div>`;
+        });
+
+        afterEach(() => {
+            globalThis.$ = previousJQuery;
+            globalThis.FqCardEngineModule = previousFacade;
+            foundry.applications.handlebars.renderTemplate = previousRender;
+        });
+
+        it("une carte dont la révélation n'est pas finie garde sa place, cachée", async () => {
+            await render({_incomingCards: new Set(["c2"]), _drawRevealTimer: 12});
+
+            expect(cardOf("c2").classList.contains("fq-card--incoming")).toBe(true);
+            expect(cardOf("c1").classList.contains("fq-card--incoming")).toBe(false);
+            expect(cardOf("c3").classList.contains("fq-card--incoming")).toBe(false);
+        });
+
+        it("la main redessinée sans révélation en vue montre toutes ses cartes", async () => {
+            await render({_incomingCards: new Set(["c2"])});
+
+            expect(zone.querySelectorAll(".fq-card--incoming")).toHaveLength(0);
+            expect(zone.querySelectorAll(".fq-card")).toHaveLength(3);
+        });
+    });
+
+    describe("revealSlot — la place d'une carte piochée dans la main", () => {
+        const onScreen = {left: 400, top: 600, width: 94, height: 130};
+
+        it("carte posée et visible : c'est sa place", () => {
+            placed(cardOf("c2"), onScreen);
+
+            expect(givenBar().revealSlot({id: "c2"})).toBe(cardOf("c2"));
+        });
+
+        it("tenue cachée, elle garde sa place", () => {
+            placed(cardOf("c2"), onScreen).classList.add("fq-card--incoming");
+
+            expect(givenBar().revealSlot({id: "c2"})).toBe(cardOf("c2"));
+        });
+
+        it("carte absente de la main, ou barre sans zone : pas de place", () => {
+            expect(givenBar().revealSlot({id: "inconnue"})).toBeNull();
+            expect(givenBar({id: 99}).revealSlot({id: "c2"})).toBeNull();
+        });
+
+        it("main repliée : la carte n'occupe aucune place", () => {
+            placed(cardOf("c2"), {left: 0, top: 0, width: 0, height: 0});
+
+            expect(givenBar().revealSlot({id: "c2"})).toBeNull();
+        });
+
+        it("main rendue invisible : pas de place", () => {
+            placed(cardOf("c2"), onScreen);
+            zone.checkVisibility = vi.fn(() => false);
+
+            expect(givenBar().revealSlot({id: "c2"})).toBeNull();
+            expect(zone.checkVisibility).toHaveBeenCalledWith({visibilityProperty: true, checkVisibilityCSS: true});
+        });
+
+        it("carte hors de l'écran : pas de place", () => {
+            for (const rect of [
+                {left: window.innerWidth + 10, top: 600, width: 94, height: 130},
+                {left: -200, top: 600, width: 94, height: 130},
+                {left: 400, top: window.innerHeight + 10, width: 94, height: 130},
+                {left: 400, top: -300, width: 94, height: 130}
+            ]) {
+                placed(cardOf("c2"), rect);
+
+                expect(givenBar().revealSlot({id: "c2"}), JSON.stringify(rect)).toBeNull();
+            }
+        });
+
+        describe("main tronquée en largeur", () => {
+            let container;
+            let stack;
+
+            /**
+             * Range la zone dans la pile des barres, tronquée, dont la fenêtre
+             * visible s'arrête à 500 px et s'efface sur ses 48 derniers.
+             *
+             * @param {string} [layout] - La classe de disposition du conteneur.
+             * @param {string} [hand]   - La classe de la barre qui porte la zone.
+             *
+             * @returns {void}
+             */
+            function givenCrop(layout = "", hand = "fq-hand") {
+                container = document.createElement("div");
+                container.id = "fq-card-engine-container";
+                container.className = ("fq-crop-w " + layout).trim();
+                container.style.setProperty("--fq-fade", "48px");
+                stack = document.createElement("div");
+                stack.id = "fq-card-engine-hands-container";
+                const bar = document.createElement("div");
+                bar.className = hand;
+                bar.append(zone);
+                stack.append(bar);
+                container.append(stack);
+                document.body.append(container);
+                placed(stack, {left: 100, top: 500, width: 400, height: 200});
+                placed(bar, {left: 100, top: 500, width: 400, height: 200});
+            }
+
+            it("barres empilées : une carte dans la partie effacée de la pile n'a pas de place", () => {
+                givenCrop();
+                placed(cardOf("c1"), {left: 300, top: 600, width: 94, height: 130});
+                placed(cardOf("c2"), {left: 420, top: 600, width: 94, height: 130});
+
+                expect(givenBar().revealSlot({id: "c1"})).toBe(cardOf("c1"));
+                expect(givenBar().revealSlot({id: "c2"})).toBeNull();
+            });
+
+            it("main principale devant : c'est elle qui est tronquée", () => {
+                givenCrop("fq-layout-focus", "fq-hand fq-hand--main");
+                placed(stack, {left: 100, top: 500, width: 1200, height: 200});
+                placed(cardOf("c1"), {left: 300, top: 600, width: 94, height: 130});
+                placed(cardOf("c2"), {left: 420, top: 600, width: 94, height: 130});
+
+                expect(givenBar().revealSlot({id: "c1"})).toBe(cardOf("c1"));
+                expect(givenBar().revealSlot({id: "c2"})).toBeNull();
+            });
+
+            it("main principale devant : une miniature n'est jamais tronquée", () => {
+                givenCrop("fq-layout-focus", "fq-hand fq-hand--mini");
+                placed(cardOf("c2"), {left: 420, top: 600, width: 36, height: 50});
+
+                expect(givenBar().revealSlot({id: "c2"})).toBe(cardOf("c2"));
+            });
+
+            it("main non tronquée : toute carte à l'écran a sa place", () => {
+                givenCrop();
+                container.classList.remove("fq-crop-w");
+                placed(cardOf("c2"), {left: 420, top: 600, width: 94, height: 130});
+
+                expect(givenBar().revealSlot({id: "c2"})).toBe(cardOf("c2"));
+            });
+        });
+    });
+
+    describe("settleDrawn — la révélation rend ses cartes à la main", () => {
+        beforeEach(() => {
+            zone.querySelectorAll(".fq-card").forEach(card => card.classList.add("fq-card--incoming"));
+        });
+
+        it("les cartes rendues se montrent, les autres restent tenues", () => {
+            const bar = givenBar({_incomingCards: new Set(["c1", "c2", "c3"])});
+
+            bar.settleDrawn([{id: "c1"}, {id: "c3"}]);
+
+            expect([...bar._incomingCards]).toEqual(["c2"]);
+            expect(cardOf("c1").classList.contains("fq-card--incoming")).toBe(false);
+            expect(cardOf("c3").classList.contains("fq-card--incoming")).toBe(false);
+            expect(cardOf("c2").classList.contains("fq-card--incoming")).toBe(true);
+            expect(zone.querySelectorAll(".fq-card--landed")).toHaveLength(0);
+        });
+
+        it("une carte qui vient de se poser joue son éclat d'atterrissage, puis le quitte", () => {
+            const bar = givenBar({_incomingCards: new Set(["c2"])});
+
+            bar.settleDrawn([{id: "c2"}], true);
+
+            expect(cardOf("c2").classList.contains("fq-card--incoming")).toBe(false);
+            expect(cardOf("c2").classList.contains("fq-card--landed")).toBe(true);
+
+            vi.advanceTimersByTime(599);
+            expect(cardOf("c2").classList.contains("fq-card--landed")).toBe(true);
+
+            vi.advanceTimersByTime(1);
+            expect(cardOf("c2").classList.contains("fq-card--landed")).toBe(false);
+        });
+
+        it("rendue une seconde fois, sans s'être posée : son éclat n'est pas touché", () => {
+            const bar = givenBar({_incomingCards: new Set(["c2"])});
+
+            bar.settleDrawn([{id: "c2"}], true);
+            bar.settleDrawn([{id: "c2"}], false);
+
+            expect(cardOf("c2").classList.contains("fq-card--landed")).toBe(true);
+        });
+
+        it("carte qui n'est plus dans la main, ou barre sans zone : elle n'est plus tenue, sans rien lever", () => {
+            const bar = givenBar({_incomingCards: new Set(["partie"])});
+            const elsewhere = givenBar({id: 99, _incomingCards: new Set(["c1"])});
+
+            expect(() => bar.settleDrawn([{id: "partie"}], true)).not.toThrow();
+            expect(() => elsewhere.settleDrawn([{id: "c1"}], true)).not.toThrow();
+
+            expect(bar._incomingCards.size).toBe(0);
+            expect(elsewhere._incomingCards.size).toBe(0);
+        });
+    });
+
+    it("remove : une barre retirée ne tient plus aucune carte", () => {
+        const bar = {
+            _hookIds: {}, _drawRevealBuffer: [{id: "c1"}], _drawRevealTimer: null,
+            _incomingCards: new Set(["c1"]), announceActor: vi.fn()
+        };
+
+        HandBoard.prototype.remove.call(bar);
+
+        expect(bar._incomingCards.size).toBe(0);
     });
 });

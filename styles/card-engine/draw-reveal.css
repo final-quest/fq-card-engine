@@ -5,7 +5,9 @@
 
 /* ══════════════════════════════════════════════════════════════════════════
    Animation de révélation à la pioche (cosmétique, locale)
-   Voile noir plein écran → cartes révélées face avant → aspiration vers la main.
+   Voile noir plein écran → cartes révélées face avant → retour à la main :
+   chaque carte glisse à sa place, ou la rangée est aspirée d'un bloc quand
+   ces places ne se voient pas (draw-reveal.js).
    ══════════════════════════════════════════════════════════════════════════ */
 .fq-draw-reveal-overlay {
     /* L'overlay est monté sur <body>, hors de #fq-card-engine-container :
@@ -152,7 +154,8 @@
 }
 
 /* La rangée d'une barre : le nom de son personnage, puis ses cartes. C'est
-   elle, et non la scène, qui est aspirée : chaque rangée file vers SA barre. */
+   elle, et non la scène, qui rejoint la main : chaque rangée file vers SA
+   barre. */
 .fq-draw-reveal-group {
     flex: 0 0 calc(100% / var(--fq-reveal-columns, 1));
     min-width: 0;
@@ -211,9 +214,14 @@
     opacity: 1;
 }
 
-/* Aspiration vers la barre de main (direction calculée en JS, par rangée). */
-.fq-draw-reveal-overlay.fq-draw-reveal-out .fq-draw-reveal-group {
+/* Aspiration vers la barre de main (direction calculée en JS, par rangée).
+   Une rangée dont les cartes glissent chacune à leur place ne bouge pas. */
+.fq-draw-reveal-overlay.fq-draw-reveal-out .fq-draw-reveal-group:not(.fq-draw-reveal-group--glide) {
     transform: translate(var(--fq-reveal-out-x, 0px), var(--fq-reveal-out-y, 40vh)) scale(0.08);
+    opacity: 0;
+}
+
+.fq-draw-reveal-overlay.fq-draw-reveal-out .fq-draw-reveal-group--glide .fq-draw-reveal-group-label {
     opacity: 0;
 }
 
@@ -235,6 +243,67 @@
             drop-shadow(0 0 46px var(--fq-gold-glow))
             brightness(1.7) saturate(1.15);
     transition: filter 0.5s ease-in;
+}
+
+/* ── Glissade : chaque carte rejoint SA place dans la main ──
+   Le trajet, la taille et l'inclinaison d'arrivée (`--fq-reveal-glide-*`) sont
+   posés en JS, carte par carte. La lueur retombe pendant le vol : la face reste
+   lisible jusqu'au bout. Durée calée sur GLIDE_MS (draw-reveal.js) ; `both`,
+   pour qu'une carte attende son départ là où elle est. */
+.fq-draw-reveal-overlay.fq-draw-reveal-out .fq-draw-reveal-card.fq-draw-reveal-card--glide {
+    animation: fq-draw-reveal-glide 0.56s cubic-bezier(0.5, 0, 0.15, 1) both;
+    animation-delay: var(--fq-reveal-glide-delay, 0ms);
+    filter: drop-shadow(0 0 14px rgba(var(--fq-gold-rgb), 0))
+            drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85))
+            brightness(1);
+    transition: filter 0.5s ease-out;
+}
+
+.fq-draw-reveal-overlay.fq-draw-reveal-out .fq-draw-reveal-card--glide .fq-card-inner {
+    transform: none;
+}
+
+@keyframes fq-draw-reveal-glide {
+    0% {
+        opacity: 1;
+        transform: translate(0, 0) rotate(var(--fq-reveal-rot, 0deg)) scale(1);
+    }
+    100% {
+        opacity: 1;
+        transform: translate(var(--fq-reveal-glide-x, 0px), var(--fq-reveal-glide-y, 0px))
+                   rotate(var(--fq-reveal-glide-rot, 0deg))
+                   scale(var(--fq-reveal-glide-scale, 1));
+    }
+}
+
+/* ── Dans la main ──
+   Une carte piochée y garde sa place, cachée, le temps de sa révélation
+   (hand-board.js) : c'est là que la carte révélée vient se poser. `opacity`,
+   comme pour une carte jouée (card-play.css) : la place reste mesurable. */
+.fq-card-engine-card.fq-card--incoming,
+.fq-card.fq-card--incoming {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* L'atterrissage : un liseré de lumière qui s'éteint pendant que la carte se
+   pose. Mesures à l'échelle de la main : une miniature garde un éclat à sa
+   taille. */
+.fq-card--landed .fq-card-inner {
+    animation: fq-card-landed 0.5s ease-out;
+}
+
+@keyframes fq-card-landed {
+    0% {
+        translate: 0 calc(-5px * var(--fq-scale, 1));
+        box-shadow: 0 0 0 calc(1.5px * var(--fq-scale, 1)) rgba(var(--fq-cream-rgb), 0.95),
+                    0 0 calc(18px * var(--fq-scale, 1)) calc(5px * var(--fq-scale, 1)) rgba(var(--fq-gold-rgb), 0.85);
+    }
+    100% {
+        translate: 0 0;
+        box-shadow: 0 0 0 calc(1.5px * var(--fq-scale, 1)) rgba(var(--fq-cream-rgb), 0),
+                    0 0 calc(18px * var(--fq-scale, 1)) calc(5px * var(--fq-scale, 1)) rgba(var(--fq-gold-rgb), 0);
+    }
 }
 
 /* ── Éclat lumineux à l'arrivée dans la main ── */
@@ -399,5 +468,15 @@
     .fq-draw-reveal-card {
         transition-duration: 0.01ms !important;
         animation-duration: 0.01ms !important;
+    }
+
+    /* Les cartes rejoignent leur place d'un coup, sans départs échelonnés ni
+       éclat d'atterrissage. */
+    .fq-draw-reveal-overlay.fq-draw-reveal-out .fq-draw-reveal-card.fq-draw-reveal-card--glide {
+        animation-delay: 0s !important;
+    }
+
+    .fq-card--landed .fq-card-inner {
+        animation: none;
     }
 }
