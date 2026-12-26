@@ -635,6 +635,8 @@
   "FQCARDENGINE.FrameYourTurn": "Your turn",
   "FQCARDENGINE.TokenResourcesSetting": "Reserves under tokens",
   "FQCARDENGINE.TokenResourcesSettingHint": "Draws three numbered pills under each token: action points, mana and zeal; an empty reserve turns red. You see them under your tokens and under those of other players; the GM sees them under every token.",
+  "FQCARDENGINE.ReachPreviewSetting": "Reach of the hovered card",
+  "FQCARDENGINE.ReachPreviewSettingHint": "Hovering a card of a hand tints, on the scene, the squares it reaches from its character’s token, and outlines the tokens it could aim at — in reach and in sight. Only you see it.",
   "FQCARDENGINE.HandLayoutSetting": "Hand layout",
   "FQCARDENGINE.HandLayoutSettingHint": "Main hand in front: a single hand is laid out at full size above the macros — in combat, the hand of the character whose turn is closest — and your other hands are tucked away as miniatures above the players list, which keeps its size. Click a miniature to bring it to the front. Stacked bars: one bar per hand, one above the other.",
   "FQCARDENGINE.HandLayoutFocus": "Main hand in front",

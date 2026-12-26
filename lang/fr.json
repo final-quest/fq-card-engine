@@ -635,6 +635,8 @@
   "FQCARDENGINE.FrameYourTurn": "À toi de jouer",
   "FQCARDENGINE.TokenResourcesSetting": "Réserves sous les jetons",
   "FQCARDENGINE.TokenResourcesSettingHint": "Dessine sous chaque jeton trois pastilles chiffrées : points d’action, mana et zèle ; une réserve à sec passe au rouge. Vous les voyez sous vos jetons et sous ceux des autres joueurs ; le MJ les voit sous tous les jetons.",
+  "FQCARDENGINE.ReachPreviewSetting": "Portée de la carte survolée",
+  "FQCARDENGINE.ReachPreviewSettingHint": "Survoler une carte d’une main teinte, sur la scène, les cases qu’elle atteint depuis le jeton de son personnage, et entoure les jetons qu’elle pourrait viser — à portée et en vue. Vous seul le voyez.",
   "FQCARDENGINE.HandLayoutSetting": "Disposition des mains",
   "FQCARDENGINE.HandLayoutSettingHint": "Main principale devant : une seule main est posée en grand au-dessus des macros — en combat, celle du personnage dont le tour est le plus proche — et vos autres mains se rangent en miniature au-dessus de la liste des joueurs, qui garde sa taille. Un clic sur une miniature la fait passer devant. Barres empilées : une barre par main, l’une sur l’autre.",
   "FQCARDENGINE.HandLayoutFocus": "Main principale devant",

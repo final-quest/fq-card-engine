@@ -266,10 +266,61 @@ export default class TargetingPredicates {
     static tokensWithinRange(casterToken, candidates, minReach, maxReach, fallbackMax = 1) {
         const min = minReach || 0;
         const max = CardBound.valueOf(maxReach || fallbackMax) + Constants.rangeBonus;
+        return TargetingPredicates.tokensInRing(casterToken, candidates, min, max);
+    }
+
+    /**
+     * Filtre des tokens candidats à ceux de l'anneau [min, max] (en cases)
+     * autour du lanceur et que le lanceur voit, à partir de bornes DÉFINITIVES
+     * — bonus de portée déjà compté. Le cœur de
+     * {@link TargetingPredicates.tokensWithinRange}, partagé avec l'aperçu de
+     * portée (`CardReach`), qui tient déjà ses bornes.
+     *
+     * @param {object}   casterToken - Le document token du lanceur.
+     * @param {object[]} candidates  - Les tokens à considérer.
+     * @param {number}   min         - La distance minimale, en cases.
+     * @param {number}   max         - La distance maximale, en cases (`Infinity` = sans limite).
+     *
+     * @returns {object[]} Les tokens candidats dans l'anneau et en vue.
+     */
+    static tokensInRing(casterToken, candidates, min, max) {
         return candidates.filter(token => {
             const dist = Geometry.distanceBetweenTokens(casterToken, token);
             return dist >= min && dist <= max && !LineOfSight.isBlocked(casterToken, token);
         });
+    }
+
+    /**
+     * Les tokens qu'un ciblage « Adjacent » peut acquérir : ceux de la scène
+     * qui portent un acteur — le décor est ignoré —, le lanceur exclu, ses
+     * autres jetons aussi.
+     *
+     * @param {object} casterToken - Le document token du lanceur.
+     *
+     * @returns {object[]} Les tokens candidats, avant tout filtre de portée.
+     */
+    static adjacentCandidates(casterToken) {
+        return [...(game.canvas?.scene?.tokens ?? [])]
+            .filter(token => token !== casterToken && token.actorId && token.actorId !== Constants.actorCurrent?.id);
+    }
+
+    /**
+     * Les tokens qu'un ciblage « Combat » peut acquérir : les combattants du
+     * combat actif, du camp voulu. Le camp se lit sur la disposition du token
+     * comparée à celle du lanceur — le lanceur est un allié comme un autre.
+     * Hors combat, personne.
+     *
+     * @param {string} targetType  - Le type de ciblage (« CombatEnemies » ou « CombatAllies »).
+     * @param {object} casterToken - Le document token du lanceur.
+     *
+     * @returns {object[]} Les tokens candidats, avant tout filtre de portée.
+     */
+    static combatCandidates(targetType, casterToken) {
+        const combatantTokenIds = Constants.combatantTokenIds;
+        const wantAllies = targetType === CardFqSystem.TARGET_TYPE_COMBAT_ALLIES;
+        return [...(game.canvas?.scene?.tokens ?? [])]
+            .filter(token => token.actorId && combatantTokenIds.includes(token.id))
+            .filter(token => wantAllies === TargetingPredicates.areAllies(token, casterToken));
     }
 
     /**

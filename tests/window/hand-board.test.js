@@ -8,6 +8,7 @@ import CardAffordability from "../../src/domain/engine/shared/card-affordability
 import CardCondition from "../../src/domain/engine/shared/card-condition.js";
 import Constants from "../../src/domain/constants.js";
 import CostPreview from "../../src/domain/interface/window/cost-preview.js";
+import ReachPreview from "../../src/domain/interface/targeting/reach-preview.js";
 
 /**
  * Couvre la logique pure de `HandBoard` testable sans DOM/jQuery (voir
@@ -1589,9 +1590,11 @@ describe("renderStats — la plaque refaite retrouve l'aperçu de coût de la ca
     });
 });
 
-describe("previewCost — la carte survolée dit ce qu'elle coûterait à l'acteur de la barre", () => {
+describe("previewCard — la carte survolée dit ce qu'elle coûterait à l'acteur de la barre, et jusqu'où elle porte", () => {
     let show;
     let clear;
+    let showReach;
+    let clearReach;
     let shownId;
     let zone;
 
@@ -1615,7 +1618,7 @@ describe("previewCost — la carte survolée dit ce qu'elle coûterait à l'acte
         return {target: inner ? card.firstElementChild : card};
     };
 
-    const hover = (bar, event) => HandBoard.prototype.previewCost.call(bar, event);
+    const hover = (bar, event) => HandBoard.prototype.previewCard.call(bar, event);
 
     beforeEach(() => {
         zone = document.createElement("div");
@@ -1630,6 +1633,9 @@ describe("previewCost — la carte survolée dit ce qu'elle coûterait à l'acte
             shownId = null;
         });
         vi.spyOn(CostPreview, "cardId", "get").mockImplementation(() => shownId);
+        showReach = vi.spyOn(ReachPreview, "show").mockImplementation(() => {});
+        clearReach = vi.spyOn(ReachPreview, "clear").mockImplementation(() => {});
+        vi.spyOn(ReachPreview, "cardId", "get").mockImplementation(() => shownId);
     });
 
     afterEach(() => {
@@ -1643,6 +1649,36 @@ describe("previewCost — la carte survolée dit ce qu'elle coûterait à l'acte
         hover(bar, over("c1"));
 
         expect(show).toHaveBeenCalledExactlyOnceWith(actor, cards[0]);
+    });
+
+    it("sa portée aussi, depuis le jeton de l'acteur de la barre", () => {
+        const bar = makeBar();
+
+        hover(bar, over("c1"));
+        hover(bar, over("c2"));
+
+        expect(showReach.mock.calls).toEqual([[actor, cards[0]], [actor, cards[1]]]);
+        expect(clearReach).not.toHaveBeenCalled();
+    });
+
+    it("les deux aperçus s'effacent ensemble", () => {
+        const bar = makeBar();
+        hover(bar, over("c1"));
+
+        hover(bar, null);
+
+        expect(clear).toHaveBeenCalledTimes(1);
+        expect(clearReach).toHaveBeenCalledTimes(1);
+    });
+
+    it("seul l'aperçu de portée est en cours — carte sans coût, autre aperçu repris ailleurs : il s'efface quand même", () => {
+        const bar = makeBar();
+        hover(bar, over("c1"));
+        vi.spyOn(CostPreview, "cardId", "get").mockImplementation(() => "ailleurs");
+
+        hover(bar, null);
+
+        expect(clearReach).toHaveBeenCalledTimes(1);
     });
 
     it("la cible est un élément de la carte — son image : c'est bien cette carte", () => {
@@ -1698,6 +1734,7 @@ describe("previewCost — la carte survolée dit ce qu'elle coûterait à l'acte
 
         hover(bar, over("caché"));
         expect(show).not.toHaveBeenCalled();
+        expect(showReach).not.toHaveBeenCalled();
 
         hover(bar, over("c1"));
         hover(bar, over("caché"));
@@ -1728,6 +1765,7 @@ describe("previewCost — la carte survolée dit ce qu'elle coûterait à l'acte
         hover(bar, null);
 
         expect(clear).not.toHaveBeenCalled();
+        expect(clearReach).not.toHaveBeenCalled();
         expect(shownId).toBe("ailleurs");
     });
 
@@ -2132,21 +2170,21 @@ describe("la pioche rejoint la main — les cartes tenues cachées le temps de l
             expect(zone.querySelectorAll(".fq-card")).toHaveLength(3);
         });
 
-        it("la carte survolée a quitté la main — jouée, défaussée : son aperçu de coût part avec elle", async () => {
-            const previewCost = vi.fn();
+        it("la carte survolée a quitté la main — jouée, défaussée : ses aperçus partent avec elle", async () => {
+            const previewCard = vi.fn();
 
-            await render({_hoveredCardId: "partie", previewCost});
+            await render({_hoveredCardId: "partie", previewCard});
 
-            expect(previewCost).toHaveBeenCalledExactlyOnceWith(null);
+            expect(previewCard).toHaveBeenCalledExactlyOnceWith(null);
         });
 
-        it("la carte survolée est toujours en main : son aperçu reste", async () => {
-            const previewCost = vi.fn();
+        it("la carte survolée est toujours en main : ses aperçus restent", async () => {
+            const previewCard = vi.fn();
 
-            await render({_hoveredCardId: "c2", previewCost});
-            await render({previewCost});
+            await render({_hoveredCardId: "c2", previewCard});
+            await render({previewCard});
 
-            expect(previewCost).not.toHaveBeenCalled();
+            expect(previewCard).not.toHaveBeenCalled();
         });
     });
 

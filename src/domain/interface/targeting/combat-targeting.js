@@ -2,7 +2,6 @@ import Constants from "../../constants.js";
 import RollService from "../../engine/roll/roll-service.js";
 import TargetingPredicates from "../../engine/shared/targeting-predicates.js";
 import ZoneTargeting from "./zone-targeting.js";
-import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 
 /**
  * Ciblage « Combat » (targetTypes « CombatEnemies »/« CombatAllies ») :
@@ -49,10 +48,7 @@ export default class CombatTargeting {
         if (!combatantTokenIds.length) {
             return {status: CombatTargeting.ACQUISITION.NO_COMBAT, count: 0};
         }
-        const wantAllies = targetType === CardFqSystem.TARGET_TYPE_COMBAT_ALLIES;
-        const candidates = [...(game.canvas?.scene?.tokens ?? [])]
-            .filter(token => token.actorId && combatantTokenIds.includes(token.id))
-            .filter(token => wantAllies === TargetingPredicates.areAllies(token, casterToken));
+        const candidates = TargetingPredicates.combatCandidates(targetType, casterToken);
         const covered = TargetingPredicates.tokensWithinRange(casterToken, candidates, minReach, maxReach, Infinity);
 
         ZoneTargeting.retargetTo(covered);

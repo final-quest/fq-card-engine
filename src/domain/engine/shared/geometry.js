@@ -99,6 +99,49 @@ export default class Geometry {
     }
 
     /**
+     * Les cases de l'anneau [min, max] autour d'un token : celles dont la
+     * distance au token — la plus petite distance de Manhattan à l'une de ses
+     * cases, comme {@link Geometry.distanceBetweenTokens} — tombe entre les
+     * deux bornes. Seules les cases de la scène sont rendues ; ses marges n'en
+     * font pas partie.
+     *
+     * @param {object} token - Le token (placeable ou document) au centre de l'anneau.
+     * @param {number} min   - La distance minimale, en cases.
+     * @param {number} max   - La distance maximale, en cases (finie).
+     *
+     * @returns {{x: number, y: number}[]} Le coin supérieur-gauche (px) de chaque case de l'anneau.
+     */
+    static squaresInRing(token, min, max) {
+        const dimensions = game.canvas?.scene?.dimensions ?? {};
+        const size = dimensions.size ?? 0;
+        const doc = token?.document ?? token;
+        if (!size || !doc || !Number.isFinite(max) || max < min) {
+            return [];
+        }
+        const occupied = Geometry.getAllSquaresOccupiedByToken(doc.x, doc.y, doc.width || 1, doc.height || 1);
+        const left = Math.min(...occupied.map(square => square.x));
+        const right = Math.max(...occupied.map(square => square.x));
+        const top = Math.min(...occupied.map(square => square.y));
+        const bottom = Math.max(...occupied.map(square => square.y));
+        // La scène, sans ses marges ; à défaut de ses mesures, rien n'est rogné.
+        const inScene = (x, y) => !(dimensions.sceneWidth > 0 && dimensions.sceneHeight > 0)
+            || (x >= dimensions.sceneX && x + size <= dimensions.sceneX + dimensions.sceneWidth
+                && y >= dimensions.sceneY && y + size <= dimensions.sceneY + dimensions.sceneHeight);
+        const squares = [];
+        for (let x = left - max * size; x <= right + max * size; x += size) {
+            for (let y = top - max * size; y <= bottom + max * size; y += size) {
+                // Le token occupe un rectangle de cases : la distance à ce
+                // rectangle est ce qui en dépasse, en largeur plus en hauteur.
+                const distance = (Math.max(0, left - x, x - right) + Math.max(0, top - y, y - bottom)) / size;
+                if (distance >= min && distance <= max && inScene(x, y)) {
+                    squares.push({x, y});
+                }
+            }
+        }
+        return squares;
+    }
+
+    /**
      * Calcule la distance de Manhattan (en cases) entre deux cases repérées par
      * leurs coordonnées en pixels.
      *

@@ -3,6 +3,7 @@ import {DISCARD_FOR_ACTION_SETTING} from "../domain/engine/discard-for-action.js
 import {LINE_OF_SIGHT_SETTING} from "../domain/engine/shared/line-of-sight.js";
 import CharacterFrames from "../domain/interface/window/character-frames.js";
 import TokenResources from "../domain/interface/token-resources.js";
+import ReachPreview from "../domain/interface/targeting/reach-preview.js";
 import HandLayout from "../domain/interface/window/hand-layout.js";
 import {HAND_STATS_SETTING} from "../domain/interface/window/hand-stats.js";
 
@@ -304,6 +305,17 @@ export function registerSettings() {
         default: true,
         onChange: () => {
             TokenResources.refreshAll();
+        },
+    });
+    game.settings.register(FqCardEngineModule.moduleName, ReachPreview.SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.ReachPreviewSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.ReachPreviewSettingHint"),
+        scope: "client",
+        config: true,
+        type: Boolean,
+        default: true,
+        onChange: () => {
+            ReachPreview.paint();
         },
     });
     // Position du panneau des cadres, écrite quand le joueur le lâche après

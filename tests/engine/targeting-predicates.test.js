@@ -156,6 +156,15 @@ describe("TargetingPredicates.tokensWithinRange", () => {
         expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 2, 3)).toEqual([far]);
     });
 
+    test("tokensInRing : des bornes définitives — le bonus de portée n'y est pas rajouté", () => {
+        spies.push(vi.spyOn(Constants, "rangeBonus", "get").mockReturnValue(5));
+
+        expect(TargetingPredicates.tokensInRing(caster, [near, far], 0, 1)).toEqual([near]);
+        expect(TargetingPredicates.tokensInRing(caster, [near, far], 2, Infinity)).toEqual([far]);
+        // Le même anneau, bonus compris, par le chemin de l'acquisition.
+        expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, 1)).toEqual([near, far]);
+    });
+
     test("portée maximale sans limite (`infini`) : tout l'au-delà de la portée minimale", () => {
         expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 0, "infini")).toEqual([near, far]);
         expect(TargetingPredicates.tokensWithinRange(caster, [near, far], 2, "infini")).toEqual([far]);

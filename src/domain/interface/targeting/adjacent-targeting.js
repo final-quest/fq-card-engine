@@ -38,8 +38,7 @@ export default class AdjacentTargeting {
         if (!casterToken) {
             return {status: AdjacentTargeting.ACQUISITION.NO_CASTER_TOKEN, count: 0};
         }
-        const candidates = [...(game.canvas?.scene?.tokens ?? [])]
-            .filter(token => token !== casterToken && token.actorId && token.actorId !== Constants.actorCurrent?.id);
+        const candidates = TargetingPredicates.adjacentCandidates(casterToken);
         const covered = TargetingPredicates.tokensWithinRange(casterToken, candidates, minReach, maxReach, 1);
 
         ZoneTargeting.retargetTo(covered);

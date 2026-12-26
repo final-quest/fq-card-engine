@@ -12,6 +12,7 @@ import SpellbookWindow from "./spellbook-window.js";
 import DrawReveal from "./draw-reveal.js";
 import HandLayout from "./hand-layout.js";
 import CostPreview from "./cost-preview.js";
+import ReachPreview from "../targeting/reach-preview.js";
 import {renderGauges} from "./char-gauges.js";
 import {renderDownBanner} from "./down-banner.js";
 import {renderHandStats} from "./hand-stats.js";
@@ -183,10 +184,10 @@ export default class HandBoard {
             for (const type of ["click", "contextmenu"]) {
                 content[0].addEventListener(type, e => t.interceptMiniPointer(e), true);
             }
-            // Aperçu de coût : écoute sur la racine de la barre, que les
-            // rendus de la main ne remplacent pas.
-            content[0].addEventListener("mouseover", e => t.previewCost(e));
-            content[0].addEventListener("mouseleave", () => t.previewCost(null));
+            // Aperçus de la carte survolée — coût, portée : écoute sur la
+            // racine de la barre, que les rendus de la main ne remplacent pas.
+            content[0].addEventListener("mouseover", e => t.previewCard(e));
+            content[0].addEventListener("mouseleave", () => t.previewCard(null));
             $("#fq-card-engine-hands-container").prepend(content);
             FqCardEngineModule.setupHorizontalScroll(content[0]);
             // `html` est affecté AVANT le premier peuplement : `update()` refuse
@@ -449,10 +450,10 @@ export default class HandBoard {
             container.empty();
             const sorted = [...this.currentCards.cards.contents].sort(FqCardEngineModule.cardSort);
             length = sorted.length;
-            // La carte survolée a quitté la main — jouée, défaussée : son
-            // aperçu de coût part avec elle.
+            // La carte survolée a quitté la main — jouée, défaussée : ses
+            // aperçus de coût et de portée partent avec elle.
             if (t._hoveredCardId && !sorted.some(c => c.id === t._hoveredCardId)) {
-                t.previewCost(null);
+                t.previewCard(null);
             }
             if (CONFIG.FqCardEngine.options.faceUpMode) {
                 // Check to make sure all the cards are flipped over to their face
@@ -616,26 +617,30 @@ export default class HandBoard {
 
     /**
      * Suit la carte que la souris survole dans cette barre, et montre ce que
-     * son jeu coûterait à l'acteur de la barre (cf. `CostPreview`). Une carte
-     * face cachée ne dit rien de son coût. Sans événement — la souris a
-     * quitté la barre —, ou hors de toute carte, l'aperçu s'efface.
+     * son jeu coûterait à l'acteur de la barre (cf. `CostPreview`) et jusqu'où
+     * elle porte depuis son jeton (cf. `ReachPreview`). Une carte face cachée
+     * ne dit rien d'elle. Sans événement — la souris a quitté la barre —, ou
+     * hors de toute carte, les aperçus s'effacent.
      *
      * @param {?Event} event - Le `mouseover` reçu par la barre, ou null.
      *
      * @returns {void}
      */
-    previewCost(event) {
+    previewCard(event) {
         const id = event?.target?.closest?.("[data-card-id]")?.dataset.cardId ?? null;
         if (id === (this._hoveredCardId ?? null)) {
             return;
         }
-        const wasShown = !!this._hoveredCardId && CostPreview.cardId === this._hoveredCardId;
+        const wasShown = !!this._hoveredCardId
+            && (CostPreview.cardId === this._hoveredCardId || ReachPreview.cardId === this._hoveredCardId);
         this._hoveredCardId = id;
         const card = id ? this.currentCards?.cards?.contents?.find(c => c.id === id) : null;
         if (card && card.face != null && this.currentActor) {
             CostPreview.show(this.currentActor, card);
+            ReachPreview.show(this.currentActor, card);
         } else if (wasShown) {
             CostPreview.clear();
+            ReachPreview.clear();
         }
     }
 
