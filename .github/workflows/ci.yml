@@ -44,9 +44,13 @@ jobs:
       - run: npm ci
 
       # Le reporter github-actions annote directement les tests en echec dans la PR.
+      # La couverture est mesuree au passage : sous le plancher pose dans
+      # vitest.config.js (`coverage.thresholds`), le job echoue.
       - name: Run tests
         run: >-
           npx vitest run
+          --coverage
+          --coverage.reporter=text-summary
           --reporter=default
           --reporter=github-actions
           --reporter=junit
