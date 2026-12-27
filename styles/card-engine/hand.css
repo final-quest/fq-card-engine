@@ -261,6 +261,28 @@
     content: none !important;
 }
 
+/* ── Rangement de fin de combat ──
+   Le calque des cartes qui quittent la main quand un combat s'achève
+   (hand-stow.js). Posé sur la zone des cartes et juste avant elle : les cartes
+   qui restent passent devant celles qui partent. Chaque carte y garde la place
+   et la taille qu'elle avait, données en ligne ; sa sortie est jouée par le
+   code, qui ne fait rien en animations réduites. Rien n'y prend de clic. ── */
+.fq-hand-stow {
+    position: absolute;
+    z-index: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.fq-hand-stow .fq-card,
+.fq-hand-stow .fq-card-engine-card {
+    position: absolute;
+    margin: 0 !important;
+    transition: none;
+    pointer-events: none;
+}
+
 /* ── Bandeau « À terre » ──
    L'acteur de la barre est à 0 point de vie : un bandeau barre le bas de ses
    cartes, grisées, avec ses jets de sauvegarde contre la mort — réussites à

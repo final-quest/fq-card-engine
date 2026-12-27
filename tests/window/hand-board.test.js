@@ -3,7 +3,9 @@ import HandBoard from "../../src/domain/interface/window/hand-board.js";
 import ActorContext from "../../src/domain/actor-context.js";
 import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
 import DrawReveal from "../../src/domain/interface/window/draw-reveal.js";
+import HandArrival from "../../src/domain/interface/window/hand-arrival.js";
 import HandGlide from "../../src/domain/interface/window/hand-glide.js";
+import HandStow from "../../src/domain/interface/window/hand-stow.js";
 import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 import HandMotion from "../../src/domain/interface/window/hand-motion.js";
 import CardAffordability from "../../src/domain/engine/shared/card-affordability.js";
@@ -2325,6 +2327,173 @@ describe("la pioche rejoint la main — les cartes tenues cachées le temps de l
 
                 expect(play).toHaveBeenCalledExactlyOnceWith(zone, poses);
                 expect(FqCardEngineModule.updateSize.mock.invocationCallOrder[0]).toBeLessThan(play.mock.invocationCallOrder[0]);
+            });
+        });
+
+        describe("rangement de fin de combat", () => {
+            /**
+             * Une barre dont on choisit la main et les cartes, rendue à la demande.
+             *
+             * @param {string[]} ids - Les cartes de la main au premier rendu.
+             *
+             * @returns {{bar: object, cards: object[], draw: Function}} La barre, ses cartes, à modifier, et le rendu.
+             */
+            function givenHand(ids) {
+                const cards = ids.map(id => ({id, face: 0}));
+                const bar = givenBar({
+                    currentCards: {_id: "main-7", cards: {contents: cards}},
+                    buildCardRenderData: card => ({id: card.id}),
+                    updateTitle: vi.fn(),
+                    updateActorColor: vi.fn(),
+                    renderGauges: vi.fn()
+                });
+                return {bar, cards, draw: () => new Promise(resolve => HandBoard.prototype.renderCards.call(bar, resolve))};
+            }
+
+            afterEach(() => {
+                vi.restoreAllMocks();
+            });
+
+            it("les cartes qui partent sont rangées AVANT que la main soit vidée, avec les poses relevées", async () => {
+                const {cards, draw} = givenHand(["c1", "c2", "c3"]);
+                await draw();
+                const poses = new Map([["c1", {}], ["c2", {}], ["c3", {}]]);
+                vi.spyOn(HandGlide, "snapshot").mockReturnValue(poses);
+                const seen = [];
+                const play = vi.spyOn(HandStow, "play").mockImplementation((container) => {
+                    seen.push([...container.querySelectorAll(".fq-card")].map(card => card.dataset.cardId));
+                    return 0;
+                });
+
+                cards.splice(0, 3);
+                await draw();
+
+                expect(seen).toEqual([["c1", "c2", "c3"]]);
+                expect(play).toHaveBeenCalledExactlyOnceWith(zone, poses, {stackId: "main-7", kept: new Set()});
+            });
+
+            it("la barre dit quelles cartes restent en main : seules les autres seront rangées", async () => {
+                const {cards, draw} = givenHand(["c1", "c2", "c3"]);
+                await draw();
+                const play = vi.spyOn(HandStow, "play").mockReturnValue(0);
+
+                cards.splice(1, 1);
+                await draw();
+
+                expect(play.mock.calls[0][2]).toEqual({stackId: "main-7", kept: new Set(["c1", "c3"])});
+            });
+
+            it("une carte rangée a quitté la zone : la main redessinée ne la compte plus", async () => {
+                const {cards, draw} = givenHand(["c1", "c2"]);
+                await draw();
+                vi.spyOn(HandStow, "play").mockImplementation((container) => {
+                    const layer = document.createElement("div");
+                    layer.className = "fq-hand-stow";
+                    layer.append(...container.children);
+                    container.before(layer);
+                    return 2;
+                });
+
+                cards.splice(0, 2);
+                await draw();
+
+                expect(zone.querySelectorAll(".fq-card")).toHaveLength(0);
+                expect(document.querySelectorAll(".fq-hand-stow .fq-card")).toHaveLength(2);
+                document.querySelector(".fq-hand-stow").remove();
+            });
+        });
+
+        describe("arrivée des cartes en cascade", () => {
+            /**
+             * Une barre dont on choisit la main et les cartes, rendue à la demande.
+             *
+             * @param {string[]} ids         - Les cartes de la main au premier rendu.
+             * @param {object}   [overrides] - Les membres de la barre à surcharger.
+             *
+             * @returns {{bar: object, cards: object[], draw: Function}} La barre, ses cartes, à modifier, et le rendu.
+             */
+            function givenHand(ids, overrides = {}) {
+                const cards = ids.map(id => ({id, face: 0}));
+                const bar = givenBar({
+                    currentCards: {_id: "main-7", cards: {contents: cards}},
+                    buildCardRenderData: card => ({id: card.id}),
+                    updateTitle: vi.fn(),
+                    updateActorColor: vi.fn(),
+                    renderGauges: vi.fn(),
+                    ...overrides
+                });
+                return {bar, cards, draw: () => new Promise(resolve => HandBoard.prototype.renderCards.call(bar, resolve))};
+            }
+
+            afterEach(() => {
+                vi.restoreAllMocks();
+            });
+
+            it("les cartes de la main sont relevées avant d'être dessinées, celles tenues pour leur révélation signalées", async () => {
+                const {bar, cards, draw} = givenHand(["c1"], {_incomingCards: new Set(["c3"]), _drawRevealTimer: 12});
+                await draw();
+                const track = vi.spyOn(HandArrival, "track").mockImplementation(() => {
+                    expect(zone.querySelectorAll(".fq-card")).toHaveLength(0);
+                    return 0;
+                });
+
+                cards.push({id: "c2", face: 0}, {id: "c3", face: 0});
+                await draw();
+
+                expect(track).toHaveBeenCalledExactlyOnceWith(bar, "main-7",
+                    [{id: "c1", held: false}, {id: "c2", held: false}, {id: "c3", held: true}]);
+            });
+
+            it("chaque carte est retenue avant d'entrer dans la page", async () => {
+                const {bar, cards, draw} = givenHand(["c1"]);
+                await draw();
+                const held = [];
+                vi.spyOn(HandArrival, "hold").mockImplementation((given, element, id) => {
+                    held.push([given === bar, element.dataset.cardId, id, element.isConnected]);
+                    return true;
+                });
+
+                cards.push({id: "c2", face: 0});
+                await draw();
+
+                expect(held).toEqual([[true, "c1", "c1", false], [true, "c2", "c2", false]]);
+            });
+
+            it("la chute part une fois les cartes dans la page, l'éventail posé et le resserrement lancé", async () => {
+                const {bar, cards, draw} = givenHand(["c1"]);
+                await draw();
+                const glide = vi.spyOn(HandGlide, "play").mockReturnValue(0);
+                const play = vi.spyOn(HandArrival, "play").mockImplementation((given, container) => {
+                    expect([...container.querySelectorAll(".fq-card")].map(card => card.dataset.cardId)).toEqual(["c1", "c2"]);
+                    return 1;
+                });
+                FqCardEngineModule.updateSize.mockClear();
+
+                cards.push({id: "c2", face: 0});
+                await draw();
+
+                expect(play).toHaveBeenCalledExactlyOnceWith(bar, zone);
+                expect(FqCardEngineModule.updateSize.mock.invocationCallOrder[0]).toBeLessThan(play.mock.invocationCallOrder[0]);
+                expect(glide.mock.invocationCallOrder[0]).toBeLessThan(play.mock.invocationCallOrder[0]);
+            });
+
+            it("de bout en bout : la carte qui arrive tombe à sa place, celle qui était là ne joue rien", async () => {
+                const {cards, draw} = givenHand(["c1"]);
+                await draw();
+                const animate = vi.fn();
+                const previous = HTMLElement.prototype.animate;
+                HTMLElement.prototype.animate = function (...args) {
+                    animate(this.dataset.cardId, ...args);
+                };
+
+                cards.push({id: "c2", face: 0});
+                await draw();
+                HTMLElement.prototype.animate = previous;
+
+                expect(animate).toHaveBeenCalledExactlyOnceWith("c2",
+                    [{opacity: 0, translate: "0 -6.0px"}, {opacity: 1, translate: "0 0"}],
+                    expect.objectContaining({duration: 280, fill: "backwards"}));
+                expect(zone.querySelector("[data-card-id=\"c2\"]").style.transition).toBe("");
             });
         });
 

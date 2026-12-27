@@ -11,8 +11,10 @@ import {formatFatigue} from "../../../core/utils/dialog.utils.js";
 import SpellbookWindow from "./spellbook-window.js";
 import DrawReveal from "./draw-reveal.js";
 import HandLayout from "./hand-layout.js";
+import HandArrival from "./hand-arrival.js";
 import HandGlide from "./hand-glide.js";
 import HandMotion from "./hand-motion.js";
+import HandStow from "./hand-stow.js";
 import CostPreview from "./cost-preview.js";
 import ReachPreview from "../targeting/reach-preview.js";
 import {renderGauges} from "./char-gauges.js";
@@ -449,12 +451,16 @@ export default class HandBoard {
         let length = 0;
         if (typeof this.currentCards !== "undefined") {
             const container = $("#fq-card-engine-card-container-" + t.id);
+            const stackId = this.currentCards._id;
+            const sorted = [...this.currentCards.cards.contents].sort(FqCardEngineModule.cardSort);
+            length = sorted.length;
             // La pose de chaque carte est relevée avant que la main soit
             // vidée : celles qui restent glisseront de là à leur nouvelle place.
             const poses = HandGlide.snapshot(container[0]);
+            // Fin de combat : les cartes qui s'en vont sont sorties de la main
+            // avant qu'elle soit vidée, et se rangent à part.
+            HandStow.play(container[0], poses, {stackId, kept: new Set(sorted.map(c => c.id))});
             container.empty();
-            const sorted = [...this.currentCards.cards.contents].sort(FqCardEngineModule.cardSort);
-            length = sorted.length;
             // La carte survolée a quitté la main — jouée, défaussée : ses
             // aperçus de coût et de portée partent avec elle.
             if (t._hoveredCardId && !sorted.some(c => c.id === t._hoveredCardId)) {
@@ -478,10 +484,14 @@ export default class HandBoard {
                 "modules/fq-card-engine/src/templates/board/card.hbs", data
             ))).then(contents => {
                 const held = t.heldCards();
+                // Les cartes qui arrivent sans révélation de pioche tomberont
+                // à leur place, en cascade.
+                HandArrival.track(t, stackId, sorted.map(c => ({id: c.id, held: held.has(c.id)})));
                 contents.forEach((raw, i) => {
                     const content = $(raw);
                     HandMotion.dress(t, content[0], sorted[i].id);
                     HandGlide.hold(content[0], poses);
+                    HandArrival.hold(t, content[0], sorted[i].id);
                     // Une carte dont la révélation n'est pas finie garde sa
                     // place, cachée : la carte révélée viendra s'y poser.
                     if (held.has(sorted[i].id)) {
@@ -501,6 +511,7 @@ export default class HandBoard {
                 DisplayCard.fitDescriptionSize(container[0]);
                 FqCardEngineModule.updateSize();
                 HandGlide.play(container[0], poses);
+                HandArrival.play(t, container[0]);
                 if (resolve) {
                     //Return for the promise
                     resolve();
