@@ -2,6 +2,7 @@ import RollReport from "../../engine/roll/roll-report.js";
 import AdvantageLabels from "../../engine/roll/advantage-labels.js";
 import DamageTraitLabels from "../../engine/roll/damage-trait-labels.js";
 import {escapeHtml} from "../../../core/utils/html.utils.js";
+import {prefersReducedMotion} from "../../../core/utils/motion.utils.js";
 
 /** Durée de roulement d'un dé du jet principal, en millisecondes. */
 const MAIN_DIE_DURATION = 520;
@@ -372,6 +373,8 @@ export default class ResultWindow {
 
     /**
      * Fait rouler un dé : ses faces défilent, puis il se pose sur sa valeur.
+     * Quand le système demande moins d'animations, le dé ne roule pas : il se
+     * pose aussitôt, avec son bruit.
      *
      * @param {?HTMLElement} el       - L'élément du dé (absent : rien à animer).
      * @param {number}       sides    - Le nombre de faces.
@@ -402,6 +405,10 @@ export default class ResultWindow {
         // Après la sortie anticipée ci-dessus : un dé posé d'emblée (clic pour
         // passer) ne roule pas, il n'a donc aucun bruit à faire.
         ResultWindow.#playDiceSound();
+        if (prefersReducedMotion()) {
+            settle();
+            return Promise.resolve();
+        }
         const started = Date.now();
         const total = duration / ResultWindow.#diceSpeed;
         return new Promise(resolve => {
@@ -421,7 +428,8 @@ export default class ResultWindow {
     }
 
     /**
-     * Fait monter le total du centre jusqu'à sa valeur.
+     * Fait monter le total du centre jusqu'à sa valeur — ou l'affiche d'emblée
+     * quand le système demande moins d'animations.
      *
      * @param {?HTMLElement} el       - L'élément du total.
      * @param {number}       value    - La valeur finale.
@@ -435,7 +443,7 @@ export default class ResultWindow {
             return Promise.resolve();
         }
         el.classList.add("is-pop");
-        if (ResultWindow.#skipping || mine !== ResultWindow.#token) {
+        if (ResultWindow.#skipping || mine !== ResultWindow.#token || prefersReducedMotion()) {
             el.textContent = value;
             return Promise.resolve();
         }

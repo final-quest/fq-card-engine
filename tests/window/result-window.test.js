@@ -155,6 +155,73 @@ describe("ResultWindow", () => {
         });
     });
 
+    describe("animations réduites", () => {
+        let previousMatchMedia;
+
+        /**
+         * Rapport à un seul dé et son total.
+         *
+         * @returns {RollReport} Le rapport.
+         */
+        function oneDie() {
+            const report = new RollReport();
+            report.setMainRoll({role: ROLL_ROLE.DAMAGE, formula: "1d6", dice: [{sides: 6, value: 3}], total: 3});
+            return report;
+        }
+
+        beforeEach(() => {
+            previousMatchMedia = window.matchMedia;
+            CONFIG.sounds = {dice: "sounds/dice.wav"};
+            foundry.audio.AudioHelper.play.mockClear();
+        });
+
+        afterEach(() => {
+            window.matchMedia = previousMatchMedia;
+        });
+
+        it("sans demande du système : les faces du dé défilent avant qu'il se pose", async () => {
+            const random = vi.spyOn(Math, "random");
+
+            await ResultWindow.present(oneDie());
+
+            expect(random).toHaveBeenCalled();
+            expect(windowEl().querySelector("[data-die=\"0\"]").textContent).toBe("3");
+        });
+
+        it("le système demande moins d'animations : le dé se pose sans défiler, avec son bruit", async () => {
+            window.matchMedia = vi.fn(() => ({matches: true}));
+            const random = vi.spyOn(Math, "random");
+
+            await ResultWindow.present(oneDie());
+
+            const die = windowEl().querySelector("[data-die=\"0\"]");
+            expect(random).not.toHaveBeenCalled();
+            expect(die.textContent).toBe("3");
+            expect(die.classList.contains("is-landed")).toBe(true);
+            expect(die.classList.contains("is-rolling")).toBe(false);
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledTimes(1);
+        });
+
+        it("le système demande moins d'animations : le total est posé d'emblée", async () => {
+            window.matchMedia = vi.fn(() => ({matches: true}));
+
+            await ResultWindow.present(oneDie());
+
+            expect(windowEl().querySelector("[data-total]").textContent).toBe("3");
+        });
+
+        it("le système demande moins d'animations : toute la mise en scène est quand même posée", async () => {
+            window.matchMedia = vi.fn(() => ({matches: true}));
+
+            await ResultWindow.present(fullReport());
+
+            expect(windowEl().querySelector("[data-die=\"0\"]").textContent).toBe("7");
+            expect(windowEl().querySelector("[data-die=\"1\"]").textContent).toBe("2");
+            expect(windowEl().querySelector("[data-crit]").textContent).toBe("18");
+            expect(windowEl().querySelector("[data-total]").textContent).not.toBe("");
+        });
+    });
+
     describe("temps d'affichage", () => {
         it("convertit le réglage en millisecondes", () => {
             game.settings.get = vi.fn(() => 10);

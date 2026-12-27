@@ -546,3 +546,21 @@
     background: rgba(var(--fq-ink-rgb), 0.97);
     border: 0.5px solid var(--fq-gold-dark);
 }
+
+/* ── Animations réduites ── les cartes prennent leur place dans l'éventail et
+   leur taille de survol d'un coup, sans glissement ni rebond ; l'infobulle
+   paraît sans monter. Les fondus de couleur, eux, restent. */
+@media (prefers-reduced-motion: reduce) {
+    .fq-card,
+    .fq-card-engine-card {
+        transition: none;
+    }
+
+    .fq-card-inner {
+        transition: filter 0.2s ease;
+    }
+
+    .fq-card-tooltip {
+        transition: opacity 0.15s;
+    }
+}

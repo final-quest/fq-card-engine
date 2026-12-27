@@ -5,6 +5,7 @@ import {
     computeToggleAction, matchesSpellbookFilters
 } from "../../engine/shared/spellbook-grid.js";
 import TradingCards from "../../trading/trading-cards.js";
+import {prefersReducedMotion} from "../../../core/utils/motion.utils.js";
 
 /** Icône Font Awesome par état de distribution (aucune pour "none"). */
 const COPY_STATE_ICONS = {
@@ -535,9 +536,7 @@ export default class SpellbookView {
      */
     static signalMaxReached(cardElement, max) {
         const badge = cardElement.querySelector(".fq-spellbook-card-badge");
-        const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-
-        if (!badge || reducedMotion) {
+        if (!badge || prefersReducedMotion()) {
             ui.notifications.info(game.i18n.format("FQCARDENGINE.SpellBookMaxReached", {max}));
             return;
         }

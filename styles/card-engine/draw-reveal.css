@@ -479,4 +479,20 @@
     .fq-card--landed .fq-card-inner {
         animation: none;
     }
+
+    /* La bannière de remélange paraît d'un coup, et ne bat plus. */
+    .fq-draw-reveal-overlay.fq-draw-reveal-in .fq-draw-reveal-banner {
+        animation-duration: 0.01ms;
+    }
+
+    .fq-draw-reveal-overlay.fq-draw-reveal-in .fq-draw-reveal-banner-title,
+    .fq-draw-reveal-overlay.fq-draw-reveal-in .fq-draw-reveal-banner-fatigue {
+        animation: none;
+    }
+
+    /* Ni éclat d'apparition derrière les cartes, ni éclat de départ. */
+    .fq-draw-reveal-burst,
+    .fq-draw-reveal-overlay.fq-draw-reveal-in .fq-draw-reveal-card::after {
+        animation: none;
+    }
 }

@@ -1028,3 +1028,49 @@
         box-shadow: 0 0 20px 5px rgba(var(--fq-gold-hi-rgb), 0.85);
     }
 }
+
+/* ── Animations réduites ── la carte ne flotte plus et se redresse d'un coup au
+   survol. Ce qui clignotait pour appeler un geste — la valeur attendue, le
+   bouton de cibles, le bouton de fin de ciblage — reste simplement allumé :
+   l'appel demeure, sans battement. */
+@media (prefers-reduced-motion: reduce) {
+    .fq-play-card-img {
+        animation: none;
+        transition: none;
+    }
+
+    .fq-play-xy-row[data-value=""] .fq-play-xy-current {
+        animation: none;
+    }
+
+    .fq-play-xy-row--nudge {
+        animation: none;
+    }
+
+    /* La rangée rappelée à l'ordre reste cerclée tant que sa valeur manque. */
+    .fq-play-xy-row--nudge[data-value=""] {
+        background: rgba(var(--fq-gold-rgb), 0.18);
+        box-shadow: 0 0 0 2px var(--fq-gold);
+    }
+
+    .fq-play-zone-btn:not(.fq-play-zone-btn--placed),
+    .fq-play-targets-content:not(:has(.fq-play-target)) .fq-play-target-btn {
+        animation: none;
+        color: rgba(var(--fq-gold-hi2-rgb), 1);
+        background: rgba(var(--fq-panel-d-rgb), 0.92);
+        box-shadow: 0 0 10px 2px rgba(var(--fq-gold-hi-rgb), 0.7);
+    }
+
+    .fq-play-targeting-done {
+        animation: none;
+        box-shadow: 0 0 14px 3px rgba(var(--fq-gold-hi-rgb), 0.7);
+    }
+
+    .fq-play-nav {
+        transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .fq-play-gauge-fill {
+        transition: none;
+    }
+}

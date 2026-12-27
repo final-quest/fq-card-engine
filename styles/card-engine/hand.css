@@ -400,4 +400,9 @@
     .fq-hand-down.fq-hand-down--dead {
         animation: none;
     }
+
+    /* Les barres reclassées prennent leur place d'un coup, sans glisser. */
+    .fq-hand.fq-hand--shifting {
+        transition: none;
+    }
 }

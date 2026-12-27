@@ -297,3 +297,12 @@ body:not(.fq-hand-focus) #players {
 #fq-char-gauges-toggle:hover {
     opacity: 1 !important;
 }
+
+/* Animations réduites : le chevron se retourne et les jauges prennent leur
+   niveau d'un coup. */
+@media (prefers-reduced-motion: reduce) {
+    .fq-chevron-icon,
+    .fq-cg-fill {
+        transition: none;
+    }
+}

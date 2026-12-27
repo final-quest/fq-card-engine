@@ -419,3 +419,10 @@ div.separator {
 .fq-card-engine-result-manual li {
     margin: 1px 0;
 }
+
+/* Animations réduites : la carte du message grossit d'un coup au survol. */
+@media (prefers-reduced-motion: reduce) {
+    .fq-card-engine-message-card {
+        transition: none;
+    }
+}

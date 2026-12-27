@@ -751,3 +751,27 @@
 .fq-result-badge.is-resist { color: var(--fq8-color-resist); }
 .fq-result-badge.is-immune { color: var(--fq8-color-immune); }
 .fq-result-badge.is-vulnerable { color: var(--fq8-message-damage); }
+
+/* ── Animations réduites ── le calque paraît et s'efface en fondu, sans glisser
+   ni rebondir ; les dés ne culbutent plus et se posent sans sursaut, le total
+   et les lignes paraissent d'un coup (cf. `ResultWindow`, qui ne fait alors ni
+   défiler les faces ni monter le total). La barre du temps d'affichage, elle,
+   continue de se vider : elle dit combien de temps le calque reste. */
+@media (prefers-reduced-motion: reduce) {
+    .fq-result-window,
+    .fq-result-window.is-out {
+        transition: opacity 0.28s ease;
+    }
+
+    .fq-result-total.is-pop,
+    .fq-result-crit-mark.is-on,
+    .fq-result-die.is-rolling,
+    .fq-result-die.is-landed,
+    .fq-result-targets.is-on,
+    .fq-result-extra.is-on,
+    .fq-result-messages.is-on,
+    .fq-result-row.is-on,
+    .fq-result-extra-row.is-live {
+        animation: none;
+    }
+}
