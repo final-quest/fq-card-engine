@@ -67,7 +67,8 @@ describe("DraftDeck", () => {
         const deck = realDeck([{id: "c1", name: "Coup"}]);
         const draft = new DraftDeck(deck);
 
-        await SpellbookView.toggleCardCopies(cardElement(), fireball, draft);
+        await SpellbookView.addCopies(cardElement(), fireball, draft);
+        await SpellbookView.addCopies(cardElement(), fireball, draft);
 
         expect(draft.cards.filter(entry => entry.name === "Boule de feu")).toHaveLength(2);
         expect(draft.documents().filter(source => source === fireball)).toHaveLength(2);
@@ -75,12 +76,13 @@ describe("DraftDeck", () => {
         expect(deck.cards).toHaveLength(1);
     });
 
-    it("garde le plancher du deck réel : le dernier lot ne sort pas", async () => {
+    it("garde le plancher du deck réel : rien n'en sort, ni un exemplaire ni le lot", async () => {
         const strike = card("Coup", 2);
         const deck = realDeck([{id: "c1", name: "Coup"}, {id: "c2", name: "Coup"}], 2);
         const draft = new DraftDeck(deck);
 
-        await SpellbookView.toggleCardCopies(cardElement(), strike, draft);
+        await SpellbookView.removeCopies(cardElement(), strike, draft);
+        await SpellbookView.removeCopies(cardElement(), strike, draft, undefined, true);
 
         expect(draft.cards).toHaveLength(2);
         expect(ui.notifications.warn).toHaveBeenCalledWith(expect.stringContaining("FQCARDENGINE.WarningDeckMinSize"));

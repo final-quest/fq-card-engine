@@ -271,12 +271,15 @@
 }
 
 /* Carte du grimoire : jamais de chevauchement. Curseur cliquable — un clic
-   distribue, complète ou retire les exemplaires de la carte (phase 2,
-   BOOK-04). Neutralisé par les états --busy et --combat-locked. */
+   ajoute un exemplaire de la carte, un clic droit en retire un (phase 2,
+   BOOK-04). Neutralisé par les états --busy et --combat-locked. Rien ne s'y
+   sélectionne : Maj + clic étend d'ordinaire la sélection de texte de la page,
+   et c'est ici le geste qui complète une carte. */
 .fq-spellbook-card.fq-card,
 .fq-spellbook-card.fq-card-engine-card {
     margin-left: 0 !important;
     cursor: pointer;
+    user-select: none;
 }
 
 /* Neutralise le survol générique de la main (translateY(-28px) scale(1.25))
@@ -403,8 +406,8 @@
 /* Retrait verrouillé par le plancher du deck : le cadenas se lit en or quel
    que soit l'état, le compte n/N garde la couleur de son état de
    distribution. Le verrou n'interdit que le retrait — une carte partielle
-   reste cliquable pour compléter ses exemplaires, seule la carte pleine
-   (dont le clic ne pourrait que retirer) prend le curseur d'interdiction. */
+   reste cliquable pour gagner des exemplaires, seule la carte pleine (qui ne
+   peut plus rien gagner ni rien perdre) prend le curseur d'interdiction. */
 .fq-spellbook-card-badge--locked i {
     color: var(--fq-gold-bright);
 }
@@ -537,6 +540,39 @@
     text-align: center;
     font-size: 12px;
     color: rgba(var(--fq-cream-rgb), 0.55);
+}
+
+/* Les raccourcis de composition du deck : chaque geste se lit d'un bloc, sa
+   touche dans un cartouche, et les gestes passent à la ligne entiers quand la
+   fenêtre est étroite (étape « Cartes » de la montée de niveau). */
+.fq-spellbook-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 20px;
+}
+
+.fq-spellbook-shortcut {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.fq-spellbook-shortcut kbd {
+    padding: 0 6px;
+    border: 1px solid rgba(var(--fq-gold-rgb), 0.45);
+    border-radius: 4px;
+    background: rgba(var(--fq-gold-rgb), 0.08);
+    box-shadow: none;
+    color: rgba(var(--fq-cream-rgb), 0.9);
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.fq-spellbook-shortcut kbd + span {
+    margin-left: 2px;
 }
 
 /* ============================================================

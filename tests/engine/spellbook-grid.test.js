@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {
-    buildLevelOptions, buildSpellbookGroups, computeCopyState,
-    computeIncrementAction, computeToggleAction, groupCardsByClass, localizeClassKey, matchesSpellbookFilters,
+    buildLevelOptions, buildSpellbookGroups, computeAddAction, computeCopyState,
+    computeRemoveAction, groupCardsByClass, localizeClassKey, matchesSpellbookFilters,
     sortCardsByLevelThenName
 } from "../../src/domain/engine/shared/spellbook-grid.js";
 
@@ -77,14 +77,14 @@ describe("computeCopyState", () => {
         const card = makeCard({name: "FQCARDTITLE.Card", maxSameCard: 3});
         const deck = makeDeck([]);
 
-        expect(computeCopyState(card, deck)).toEqual({count: 0, max: 3, state: "none", locked: false, min: 0});
+        expect(computeCopyState(card, deck)).toEqual({count: 0, max: 3, state: "none", locked: false, min: 0, spare: 0});
     });
 
     it("1 exemplaire sur maxSameCard 3 : state partial", () => {
         const card = makeCard({name: "FQCARDTITLE.Card", maxSameCard: 3});
         const deck = makeDeck([{name: "FQCARDTITLE.Card"}]);
 
-        expect(computeCopyState(card, deck)).toEqual({count: 1, max: 3, state: "partial", locked: false, min: 0});
+        expect(computeCopyState(card, deck)).toEqual({count: 1, max: 3, state: "partial", locked: false, min: 0, spare: 1});
     });
 
     it("3 exemplaires sur maxSameCard 3 : state full", () => {
@@ -93,7 +93,7 @@ describe("computeCopyState", () => {
             {name: "FQCARDTITLE.Card"}, {name: "FQCARDTITLE.Card"}, {name: "FQCARDTITLE.Card"}
         ]);
 
-        expect(computeCopyState(card, deck)).toEqual({count: 3, max: 3, state: "full", locked: false, min: 0});
+        expect(computeCopyState(card, deck)).toEqual({count: 3, max: 3, state: "full", locked: false, min: 0, spare: 3});
     });
 
     it("4 exemplaires sur maxSameCard 3 (deck hérité incohérent) : full, compte réel affiché sans écrêtage", () => {
@@ -103,7 +103,7 @@ describe("computeCopyState", () => {
             {name: "FQCARDTITLE.Card"}, {name: "FQCARDTITLE.Card"}
         ]);
 
-        expect(computeCopyState(card, deck)).toEqual({count: 4, max: 3, state: "full", locked: false, min: 0});
+        expect(computeCopyState(card, deck)).toEqual({count: 4, max: 3, state: "full", locked: false, min: 0, spare: 4});
     });
 
     it("sans maxSameCard, ou valeur non finie : max vaut 1 (COPY-05)", () => {
@@ -118,7 +118,7 @@ describe("computeCopyState", () => {
     it("deck absent : count 0, state none, sans lever", () => {
         const card = makeCard({name: "FQCARDTITLE.Card", maxSameCard: 3});
 
-        expect(computeCopyState(card, undefined)).toEqual({count: 0, max: 3, state: "none", locked: false, min: 0});
+        expect(computeCopyState(card, undefined)).toEqual({count: 0, max: 3, state: "none", locked: false, min: 0, spare: 0});
     });
 
     it("BOOK-07 : une carte marquée drawn reste comptée (aucun filtre sur l'état de pioche)", () => {
@@ -144,14 +144,14 @@ describe("plancher du deck : verrou de retrait", () => {
         return makeDeck(Array.from({length: size}, (_, i) => ({id: `c${i}`, name})), minSize);
     }
 
-    it("deck exactement au plancher : les cartes présentes sont verrouillées", () => {
+    it("deck exactement au plancher : les cartes présentes sont verrouillées, aucune marge", () => {
         const card = makeCard({name: "FQCARDTITLE.Card", maxSameCard: 3});
 
         expect(computeCopyState(card, deckOf("FQCARDTITLE.Card", 3, 3)))
-            .toEqual({count: 3, max: 3, state: "full", locked: true, min: 3});
+            .toEqual({count: 3, max: 3, state: "full", locked: true, min: 3, spare: 0});
     });
 
-    it("retrait qui laisse le deck pile au plancher : autorisé", () => {
+    it("deck au-dessus du plancher : la marge est ce qu'il peut encore perdre", () => {
         const card = makeCard({name: "FQCARDTITLE.Card", maxSameCard: 2});
         const deck = makeDeck([
             {id: "a", name: "FQCARDTITLE.Card"}, {id: "b", name: "FQCARDTITLE.Card"},
@@ -160,17 +160,21 @@ describe("plancher du deck : verrou de retrait", () => {
         ], 3);
 
         expect(computeCopyState(card, deck))
-            .toEqual({count: 2, max: 2, state: "full", locked: false, min: 3});
+            .toEqual({count: 2, max: 2, state: "full", locked: false, min: 3, spare: 2});
     });
 
-    it("retrait qui ferait passer sous le plancher d'une seule carte : verrouillé", () => {
+    it("une seule carte de marge : un exemplaire se retire, pas le lot", () => {
         const card = makeCard({name: "FQCARDTITLE.Card", maxSameCard: 2});
         const deck = makeDeck([
             {id: "a", name: "FQCARDTITLE.Card"}, {id: "b", name: "FQCARDTITLE.Card"},
             {id: "c", name: "FQCARDTITLE.Other"}, {id: "d", name: "FQCARDTITLE.Other"}
         ], 3);
+        const copies = computeCopyState(card, deck);
 
-        expect(computeCopyState(card, deck).locked).toBe(true);
+        // Le cadenas ne dit que ce que fera le clic droit : il passe encore.
+        expect(copies).toMatchObject({locked: false, spare: 1});
+        expect(computeRemoveAction(copies)).toEqual({action: "remove", count: 1});
+        expect(computeRemoveAction(copies, true)).toEqual({action: "locked", count: 0});
     });
 
     it("carte absente du deck : jamais verrouillée, il n'y a rien à en retirer", () => {
@@ -179,86 +183,111 @@ describe("plancher du deck : verrou de retrait", () => {
         expect(computeCopyState(card, deckOf("FQCARDTITLE.Other", 3, 3)).locked).toBe(false);
     });
 
-    it("deck sans plancher : rien n'est jamais verrouillé", () => {
+    it("deck sans plancher : rien n'est jamais verrouillé, tout peut partir", () => {
+        const card = makeCard({name: "FQCARDTITLE.Card", maxSameCard: 2});
+        const copies = computeCopyState(card, deckOf("FQCARDTITLE.Card", 2, 0));
+
+        expect(copies).toMatchObject({locked: false, spare: 2});
+        expect(computeRemoveAction(copies, true)).toEqual({action: "remove", count: 2});
+    });
+
+    it("sans deck : aucune marge, aucun verrou", () => {
         const card = makeCard({name: "FQCARDTITLE.Card", maxSameCard: 2});
 
-        expect(computeCopyState(card, deckOf("FQCARDTITLE.Card", 2, 0)).locked).toBe(false);
-    });
-
-    it("computeToggleAction refuse le retrait d'une carte complète verrouillée", () => {
-        expect(computeToggleAction({count: 2, max: 2, state: "full", locked: true}))
-            .toEqual({action: "locked", count: 0});
-    });
-
-    it("computeToggleAction complète une carte partielle, verrou ou non", () => {
-        expect(computeToggleAction({count: 1, max: 3, state: "partial", locked: true}))
-            .toEqual({action: "create", count: 2});
+        expect(computeCopyState(card, undefined)).toEqual({count: 0, max: 2, state: "none", locked: false, min: 0, spare: 0});
     });
 });
 
-describe("computeToggleAction", () => {
-    it("carte non distribuée (0/3) : crée les 3 exemplaires attendus (COPY-01)", () => {
-        expect(computeToggleAction({count: 0, max: 3, state: "none"})).toEqual({action: "create", count: 3});
+describe("computeAddAction — le clic", () => {
+    it("carte non distribuée (0/3) : crée UN exemplaire", () => {
+        expect(computeAddAction({count: 0, max: 3})).toEqual({action: "create", count: 1});
     });
 
-    it("carte partielle (1/3) : crée les 2 exemplaires manquants (COPY-03)", () => {
-        expect(computeToggleAction({count: 1, max: 3, state: "partial"})).toEqual({action: "create", count: 2});
+    it("carte partielle (2/3) : crée UN exemplaire, jamais les exemplaires manquants au complet", () => {
+        expect(computeAddAction({count: 1, max: 3})).toEqual({action: "create", count: 1});
     });
 
-    it("carte complète (3/3) : retire les 3 exemplaires (COPY-02)", () => {
-        expect(computeToggleAction({count: 3, max: 3, state: "full"})).toEqual({action: "remove", count: 3});
+    it("carte complète (3/3) : aucune action, et surtout aucun retrait", () => {
+        expect(computeAddAction({count: 3, max: 3})).toEqual({action: "none", count: 0});
     });
 
-    it("carte sans maxSameCard renseigné (0/1, COPY-05) : crée l'exemplaire unique", () => {
-        expect(computeToggleAction({count: 0, max: 1, state: "none"})).toEqual({action: "create", count: 1});
+    it("carte sans maxSameCard renseigné (0/1) : crée l'exemplaire unique", () => {
+        expect(computeAddAction({count: 0, max: 1})).toEqual({action: "create", count: 1});
     });
 
-    it("COPY-04 : pour toute combinaison count/max, une création ne dépasse jamais max et ne renvoie jamais un compte négatif", () => {
+    it("Maj enfoncée : crée tous les exemplaires manquants (0/3 puis 1/3)", () => {
+        expect(computeAddAction({count: 0, max: 3}, true)).toEqual({action: "create", count: 3});
+        expect(computeAddAction({count: 1, max: 3}, true)).toEqual({action: "create", count: 2});
+    });
+
+    it("Maj enfoncée sur une carte complète : aucune action", () => {
+        expect(computeAddAction({count: 3, max: 3}, true)).toEqual({action: "none", count: 0});
+    });
+
+    it("deck déjà en dépassement (4/3) : aucune action, ne peut pas aggraver la situation", () => {
+        expect(computeAddAction({count: 4, max: 3})).toEqual({action: "none", count: 0});
+        expect(computeAddAction({count: 4, max: 3}, true)).toEqual({action: "none", count: 0});
+    });
+
+    it("pour toute combinaison count/max, un clic ajoute 1 tant que count < max, Maj complète pile au maximum", () => {
         for (let max = 1; max <= 5; max++) {
-            for (let count = 0; count <= max; count++) {
-                const state = count === 0 ? "none" : count >= max ? "full" : "partial";
-                const result = computeToggleAction({count, max, state});
-                expect(result.count).toBeGreaterThanOrEqual(0);
-                if (result.action === "create") {
-                    expect(count + result.count).toBe(max);
+            for (let count = 0; count <= max + 1; count++) {
+                const one = computeAddAction({count, max});
+                const all = computeAddAction({count, max}, true);
+                if (count < max) {
+                    expect(one).toEqual({action: "create", count: 1});
+                    expect(all).toEqual({action: "create", count: max - count});
+                } else {
+                    expect(one).toEqual({action: "none", count: 0});
+                    expect(all).toEqual({action: "none", count: 0});
                 }
             }
         }
     });
 });
 
-describe("computeIncrementAction", () => {
-    it("carte non distribuée (0/3) : crée UN exemplaire (COPY-07)", () => {
-        expect(computeIncrementAction({count: 0, max: 3, state: "none"})).toEqual({action: "create", count: 1});
+describe("computeRemoveAction — le clic droit", () => {
+    it("carte non distribuée : rien à retirer", () => {
+        expect(computeRemoveAction({count: 0, spare: 5})).toEqual({action: "none", count: 0});
+        expect(computeRemoveAction({count: 0, spare: 5}, true)).toEqual({action: "none", count: 0});
     });
 
-    it("carte partielle (2/3) : crée UN exemplaire, jamais les exemplaires manquants au complet", () => {
-        expect(computeIncrementAction({count: 2, max: 3, state: "partial"})).toEqual({action: "create", count: 1});
+    it("carte distribuée (2 exemplaires) : retire UN exemplaire", () => {
+        expect(computeRemoveAction({count: 2, spare: 5})).toEqual({action: "remove", count: 1});
     });
 
-    it("carte complète (3/3) : aucune action", () => {
-        expect(computeIncrementAction({count: 3, max: 3, state: "full"})).toEqual({action: "none", count: 0});
+    it("Maj enfoncée : retire tous les exemplaires", () => {
+        expect(computeRemoveAction({count: 2, spare: 5}, true)).toEqual({action: "remove", count: 2});
     });
 
-    it("carte sans maxSameCard renseigné (0/1) : crée l'exemplaire unique", () => {
-        expect(computeIncrementAction({count: 0, max: 1, state: "none"})).toEqual({action: "create", count: 1});
+    it("deck au plancher : le retrait d'un seul exemplaire est refusé", () => {
+        expect(computeRemoveAction({count: 2, spare: 0})).toEqual({action: "locked", count: 0});
     });
 
-    it("deck déjà en dépassement (4/3) : aucune action, ne peut pas aggraver la situation", () => {
-        expect(computeIncrementAction({count: 4, max: 3, state: "full"})).toEqual({action: "none", count: 0});
+    it("retrait qui laisse le deck pile au plancher : autorisé", () => {
+        expect(computeRemoveAction({count: 2, spare: 2}, true)).toEqual({action: "remove", count: 2});
     });
 
-    it("COPY-07 : pour toute combinaison count/max, le compte décidé vaut 1 tant que count < max, 0 dès qu'il l'atteint ou le dépasse", () => {
-        for (let max = 1; max <= 5; max++) {
-            for (let count = 0; count <= max; count++) {
-                const state = count === 0 ? "none" : count >= max ? "full" : "partial";
-                const result = computeIncrementAction({count, max, state});
-                expect(result.count).toBeGreaterThanOrEqual(0);
-                expect(result.count).toBeLessThanOrEqual(1);
-                if (count < max) {
-                    expect(result).toEqual({action: "create", count: 1});
-                } else {
-                    expect(result).toEqual({action: "none", count: 0});
+    it("Maj enfoncée, lot plus gros que la marge : refusé en entier, jamais retiré en partie", () => {
+        expect(computeRemoveAction({count: 3, spare: 2}, true)).toEqual({action: "locked", count: 0});
+    });
+
+    it("état sans marge connue : pas de plancher", () => {
+        expect(computeRemoveAction({count: 2}, true)).toEqual({action: "remove", count: 2});
+    });
+
+    it("pour toute combinaison, un retrait ne dépasse jamais ni le compte ni la marge", () => {
+        for (let count = 0; count <= 5; count++) {
+            for (let spare = 0; spare <= 6; spare++) {
+                for (const all of [false, true]) {
+                    const result = computeRemoveAction({count, spare}, all);
+                    expect(result.count).toBeLessThanOrEqual(count);
+                    expect(result.count).toBeLessThanOrEqual(spare);
+                    if (result.action === "remove") {
+                        expect(result.count).toBe(all ? count : 1);
+                    } else {
+                        expect(result.count).toBe(0);
+                    }
                 }
             }
         }
@@ -326,10 +355,10 @@ describe("buildSpellbookGroups", () => {
         expect(result.groups.map(g => g.classLabel)).toEqual(["Alpha", "Beta"]);
         expect(result.groups[0].count).toBe(1);
         expect(result.groups[0].entries).toEqual([
-            {card: elementalistCard, copies: {count: 1, max: 2, state: "partial", locked: false, min: 0}}
+            {card: elementalistCard, copies: {count: 1, max: 2, state: "partial", locked: false, min: 0, spare: 1}}
         ]);
         expect(result.groups[1].entries).toEqual([
-            {card: monkCard, copies: {count: 0, max: 1, state: "none", locked: false, min: 0}}
+            {card: monkCard, copies: {count: 0, max: 1, state: "none", locked: false, min: 0, spare: 1}}
         ]);
     });
 

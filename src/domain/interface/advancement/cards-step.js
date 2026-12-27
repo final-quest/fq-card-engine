@@ -127,8 +127,8 @@ export function cardsFlowClass() {
             classes: ["fq-spellbook-window", "fq-cards-flow"],
             form: {submitOnChange: false},
             actions: {
-                fqToggleCopy(_event, target) {
-                    return this.view?.toggle(target);
+                fqAddCopy(event, target) {
+                    return this.view?.add(target, event?.shiftKey === true);
                 },
                 fqResetFilters() {
                     this.view?.resetFilters();

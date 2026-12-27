@@ -75,5 +75,23 @@
             </div>
         {{/unless}}
     </div>
-    <div class="fq-spellbook-help">{{localize "FQCARDENGINE.SpellBookHelpLine"}}</div>
+    {{!-- Les quatre gestes de composition du deck, touche par touche. --}}
+    <div class="fq-spellbook-help fq-spellbook-shortcuts">
+        <span class="fq-spellbook-shortcut">
+            <kbd>{{localize "FQCARDENGINE.SpellBookKeyClick"}}</kbd>
+            <span>{{localize "FQCARDENGINE.SpellBookHelpAddOne"}}</span>
+        </span>
+        <span class="fq-spellbook-shortcut">
+            <kbd>{{localize "FQCARDENGINE.SpellBookKeyRightClick"}}</kbd>
+            <span>{{localize "FQCARDENGINE.SpellBookHelpRemoveOne"}}</span>
+        </span>
+        <span class="fq-spellbook-shortcut">
+            <kbd>{{localize "FQCARDENGINE.SpellBookKeyShift"}}</kbd>+<kbd>{{localize "FQCARDENGINE.SpellBookKeyClick"}}</kbd>
+            <span>{{localize "FQCARDENGINE.SpellBookHelpAddAll"}}</span>
+        </span>
+        <span class="fq-spellbook-shortcut">
+            <kbd>{{localize "FQCARDENGINE.SpellBookKeyShift"}}</kbd>+<kbd>{{localize "FQCARDENGINE.SpellBookKeyRightClick"}}</kbd>
+            <span>{{localize "FQCARDENGINE.SpellBookHelpRemoveAll"}}</span>
+        </span>
+    </div>
 </div>

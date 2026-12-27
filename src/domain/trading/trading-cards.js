@@ -593,7 +593,7 @@ export default class TradingCards {
      * un deck strictement au-dessus du plancher laisse passer la suppression,
      * ce hook ne voyant jamais qu'une carte à la fois — les retraits groupés
      * du grimoire sont, eux, décidés en amont sur le lot entier
-     * (cf. `computeToggleAction`).
+     * (cf. `computeRemoveAction`).
      *
      * @param {Card}   card      - La carte en cours de suppression.
      * @param {object} [options] - Les options de suppression Foundry.

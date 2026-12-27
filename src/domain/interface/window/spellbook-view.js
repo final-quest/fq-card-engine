@@ -1,8 +1,8 @@
 import ActorContext from "../../actor-context.js";
 import DisplayCard from "../card-svg/display-card.js";
 import {
-    buildLevelOptions, buildSpellbookGroups, computeCopyState, computeIncrementAction,
-    computeToggleAction, matchesSpellbookFilters
+    buildLevelOptions, buildSpellbookGroups, computeAddAction, computeCopyState,
+    computeRemoveAction, matchesSpellbookFilters
 } from "../../engine/shared/spellbook-grid.js";
 import TradingCards from "../../trading/trading-cards.js";
 import {prefersReducedMotion} from "../../../core/utils/motion.utils.js";
@@ -31,7 +31,7 @@ const PREVIEW_DWELL_DELAY = 250;
  *
  * Elle ne dépend d'aucune fenêtre : son hôte rend le gabarit
  * `spellbook/spellbook-view.hbs` avec `prepareContext`, la monte sur le rendu
- * avec `mount` et lui relaie les actions `fqToggleCopy` et `fqResetFilters`.
+ * avec `mount` et lui relaie les actions `fqAddCopy` et `fqResetFilters`.
  * Deux hôtes l'utilisent — la fenêtre du grimoire (`SpellbookWindow`) et
  * l'étape « Cartes » de la montée de niveau —, chacun avec sa bibliothèque et
  * son deck : le grimoire et le deck réel pour la fenêtre, les cartes débloquées
@@ -128,7 +128,7 @@ export default class SpellbookView {
         SpellbookView.applyCombatLock(rootElement, SpellbookView.isCombatLocked());
         const gridElement = rootElement.querySelector(".fq-spellbook-grid");
         if (gridElement) {
-            SpellbookView.bindAddOneCopy(gridElement, this.spellBook, this.deck);
+            SpellbookView.bindRemoveCopies(gridElement, this.spellBook, this.deck);
         }
         const toolbarElement = rootElement.querySelector(".fq-spellbook-toolbar");
         if (toolbarElement && gridElement) {
@@ -170,23 +170,23 @@ export default class SpellbookView {
     }
 
     /**
-     * Le clic sur une carte de la vue (action `fqToggleCopy`) : résout la carte
+     * Le clic sur une carte de la vue (action `fqAddCopy`) : résout la carte
      * cliquée dans la bibliothèque (jamais un identifiant DOM falsifié ne peut
-     * résoudre une carte hors de la bibliothèque), puis délègue à
-     * `toggleCardCopies` avec le deck tenu par la vue, jamais un identifiant lu
-     * dans le DOM.
+     * résoudre une carte hors de la bibliothèque), puis délègue à `addCopies`
+     * avec le deck tenu par la vue, jamais un identifiant lu dans le DOM.
      *
-     * @param {HTMLElement} target - L'élément portant `data-action="fqToggleCopy"`.
+     * @param {HTMLElement} target      - L'élément portant `data-action="fqAddCopy"`.
+     * @param {boolean}     [all=false] - Vrai (Maj enfoncée) pour compléter jusqu'au maximum.
      *
      * @returns {Promise<void>}
      */
-    async toggle(target) {
+    async add(target, all = false) {
         const cardId = target.closest("[data-card-id]")?.dataset.cardId;
         const card = this.spellBook.cards.get(cardId);
         if (!card) {
             return;
         }
-        await SpellbookView.toggleCardCopies(target, card, this.deck, this.spellBook);
+        await SpellbookView.addCopies(target, card, this.deck, this.spellBook, all);
     }
 
     /**
@@ -301,7 +301,7 @@ export default class SpellbookView {
      * Bascule le modificateur `fq-spellbook-window--combat-locked` sur
      * l'élément racine de la fenêtre (D2-06) : grille désaturée, curseur
      * d'interdiction, bannière visible — l'affichage seul, la garde réelle
-     * vit dans `toggleCardCopies` (re-vérifiée à chaque clic, D2-06/D2-07).
+     * vit dans les gestes eux-mêmes (re-vérifiée à chaque clic, D2-06/D2-07).
      *
      * @param {Element} rootElement - L'élément racine de l'hôte de la vue.
      * @param {boolean} locked      - Vrai si un combat est actif.
@@ -396,73 +396,39 @@ export default class SpellbookView {
     }
 
     /**
-     * Cœur testable du geste de bascule au clic (COPY-01..05, BOOK-04) :
-     * verrou anti double-clic (D2-09), garde de combat re-vérifiée à chaque
-     * clic (D2-06/D2-07), décision pure via `computeToggleAction`, mutation
+     * Cœur testable du clic sur une carte : ajoute UN exemplaire au deck, ou
+     * tous ceux qui manquent quand le geste demande le lot (`all`, Maj
+     * enfoncée). Jamais de retrait : c'est l'affaire du clic droit
+     * (cf. {@link SpellbookView.removeCopies}), pour que chaque geste fasse
+     * toujours la même chose.
+     *
+     * Verrou anti double-clic (D2-09), garde de combat re-vérifiée à chaque
+     * clic (D2-06/D2-07), décision pure via `computeAddAction`, mutation
      * groupée du deck (D2-11/D2-12), puis patch chirurgical du badge — jamais
      * de re-fetch ni d'abonnement à un hook Foundry (D2-10, Pitfall 3 : la
      * collection locale du deck est déjà à jour au retour de la promesse).
-     * Aucune boîte de confirmation, dans aucun des deux sens (D2-05).
+     * Le compte se lit toujours sur le deck seul, exemplaires marqués comme
+     * piochés compris (BOOK-07) — jamais sur la main ni la défausse.
+     *
+     * Quand le maximum est déjà atteint, aucune mutation n'a lieu et
+     * `signalMaxReached` produit le signal « maximum atteint » (D21-02) — la
+     * garde de combat l'emporte toujours sur ce signal, jamais l'inverse.
      *
      * @param {Element} cardElement  - L'élément racine de la carte cliquée.
      * @param {Card}    card         - La carte du grimoire concernée.
      * @param {Cards}   deck         - Le deck du joueur, cible de la mutation.
      * @param {Cards}   [spellBook]  - Le grimoire, pour rafraîchir les verrous des autres cartes.
+     * @param {boolean} [all=false]  - Vrai pour compléter jusqu'au maximum.
      *
      * @returns {Promise<void>}
      */
-    static async toggleCardCopies(cardElement, card, deck, spellBook) {
+    static async addCopies(cardElement, card, deck, spellBook, all = false) {
         if (!SpellbookView.#mayGesture(cardElement)) {
             return;
         }
 
         const copies = computeCopyState(card, deck);
-        const {action, count} = computeToggleAction(copies);
-        if (action === "locked") {
-            ui.notifications.warn(game.i18n.format("FQCARDENGINE.WarningDeckMinSize", {min: copies.min}));
-            return;
-        }
-        if (count <= 0) {
-            return;
-        }
-
-        await SpellbookView.#runBusy(cardElement, async () => {
-            if (action === "create") {
-                await TradingCards.createCardsForDeck(deck, Array(count).fill(card));
-            } else {
-                const matches = deck.cards.filter(c => c.name === card.name);
-                await TradingCards.deleteCardsForDeck(deck, matches);
-            }
-            SpellbookView.repaintAfterMutation(cardElement, card, deck, spellBook);
-        });
-    }
-
-    /**
-     * Cœur testable du geste additif au clic droit (COPY-07, D21-01, D21-03) :
-     * jumelle stricte de `toggleCardCopies`, mêmes gardes dans le même ordre
-     * (verrou anti double-geste PARTAGÉ avec le clic gauche, D21-05 ; garde de
-     * combat re-vérifiée à chaque geste, D21-06) mais décision plafonnée par
-     * `computeIncrementAction` : jamais plus d'UN exemplaire créé par appel,
-     * jamais de retrait. Le compte se lit toujours sur le deck seul, exemplaires
-     * marqués comme piochés compris (BOOK-07) — jamais sur la main ni la
-     * défausse. Quand le maximum est déjà atteint, aucune mutation n'a lieu et
-     * `signalMaxReached` produit le signal « maximum atteint » (D21-02) — la
-     * garde de combat l'emporte toujours sur ce signal, jamais l'inverse.
-     *
-     * @param {Element} cardElement  - L'élément racine de la carte visée.
-     * @param {Card}    card         - La carte du grimoire concernée.
-     * @param {Cards}   deck         - Le deck du joueur, cible de la mutation.
-     * @param {Cards}   [spellBook]  - Le grimoire, pour rafraîchir les verrous des autres cartes.
-     *
-     * @returns {Promise<void>}
-     */
-    static async addOneCopy(cardElement, card, deck, spellBook) {
-        if (!SpellbookView.#mayGesture(cardElement)) {
-            return;
-        }
-
-        const copies = computeCopyState(card, deck);
-        const {action, count} = computeIncrementAction(copies);
+        const {action, count} = computeAddAction(copies, all);
         if (action !== "create") {
             SpellbookView.signalMaxReached(cardElement, copies.max);
             return;
@@ -475,8 +441,50 @@ export default class SpellbookView {
     }
 
     /**
-     * Les gardes que partagent les gestes de mutation du deck (bascule au clic
-     * gauche, ajout au clic droit), dans cet ordre : pas de geste en cours sur la
+     * Cœur testable du clic droit sur une carte : jumelle stricte de
+     * `addCopies`, mêmes gardes dans le même ordre (verrou anti double-geste
+     * PARTAGÉ avec le clic gauche, D21-05 ; garde de combat re-vérifiée à
+     * chaque geste, D21-06), mais elle retire — UN exemplaire, ou tous quand le
+     * geste demande le lot (`all`, Maj enfoncée).
+     *
+     * Un retrait qui ferait passer le deck sous son plancher est refusé en
+     * entier, et le dit (`computeRemoveAction`). Sans exemplaire à retirer, le
+     * geste ne fait rien et ne dit rien. Aucune boîte de confirmation (D2-05).
+     *
+     * @param {Element} cardElement  - L'élément racine de la carte visée.
+     * @param {Card}    card         - La carte du grimoire concernée.
+     * @param {Cards}   deck         - Le deck du joueur, cible de la mutation.
+     * @param {Cards}   [spellBook]  - Le grimoire, pour rafraîchir les verrous des autres cartes.
+     * @param {boolean} [all=false]  - Vrai pour retirer tous les exemplaires.
+     *
+     * @returns {Promise<void>}
+     */
+    static async removeCopies(cardElement, card, deck, spellBook, all = false) {
+        if (!SpellbookView.#mayGesture(cardElement)) {
+            return;
+        }
+
+        const copies = computeCopyState(card, deck);
+        const {action, count} = computeRemoveAction(copies, all);
+        if (action === "locked") {
+            ui.notifications.warn(game.i18n.format("FQCARDENGINE.WarningDeckMinSize", {min: copies.min}));
+            return;
+        }
+        if (action !== "remove") {
+            return;
+        }
+
+        await SpellbookView.#runBusy(cardElement, async () => {
+            // Les derniers exemplaires entrés partent les premiers.
+            const matches = deck.cards.filter(c => c.name === card.name);
+            await TradingCards.deleteCardsForDeck(deck, matches.slice(-count));
+            SpellbookView.repaintAfterMutation(cardElement, card, deck, spellBook);
+        });
+    }
+
+    /**
+     * Les gardes que partagent les gestes de mutation du deck (ajout au clic
+     * gauche, retrait au clic droit), dans cet ordre : pas de geste en cours sur la
      * carte (verrou anti double-geste PARTAGÉ, D21-05), puis pas de combat en cours
      * (re-vérifié à chaque geste, D2-06 / D21-06 ; la garde de combat avertit).
      *
@@ -569,10 +577,14 @@ export default class SpellbookView {
      * conteneur de cartes, l'événement est annulé et aucune mutation n'a lieu.
      * La liaison ne s'accumule pas d'un rendu à l'autre : le gabarit du PART
      * reconstruit l'élément de grille à chaque rendu, l'ancien gestionnaire
-     * disparaît donc avec l'ancien élément. Le gestionnaire d'action natif de
-     * bascule du clic gauche n'est déclenché que par le bouton principal de la
-     * souris — un clic droit ne peut donc jamais le déclencher, ce qui permet
-     * aux deux gestes de coexister sur le même élément sans se marcher dessus.
+     * disparaît donc avec l'ancien élément. Le gestionnaire d'action natif du
+     * clic gauche n'est déclenché que par le bouton principal de la souris —
+     * un clic droit ne peut donc jamais le déclencher, ce qui permet aux deux
+     * gestes de coexister sur le même élément sans se marcher dessus.
+     *
+     * Maj enfoncée, le clic droit retire tous les exemplaires. Firefox réserve
+     * ce geste-là à son propre menu et ne le transmet pas à la page : le lot
+     * s'y retire exemplaire par exemplaire.
      *
      * @param {Element} gridElement - L'élément `.fq-spellbook-grid` du rendu courant.
      * @param {Cards}   spellBook   - Le grimoire courant, pour résoudre l'identifiant de carte.
@@ -580,7 +592,7 @@ export default class SpellbookView {
      *
      * @returns {void}
      */
-    static bindAddOneCopy(gridElement, spellBook, deck) {
+    static bindRemoveCopies(gridElement, spellBook, deck) {
         gridElement.addEventListener("contextmenu", event => {
             if (!event.target.closest(".fq-spellbook-cards")) {
                 // Hors de la zone des cartes (en-tête de groupe, etc.) : le menu
@@ -589,7 +601,7 @@ export default class SpellbookView {
             }
             // Première instruction après le filtre de zone, AVANT toute autre
             // garde : le menu du navigateur doit disparaître y compris sur une
-            // carte complète, verrouillée ou pendant un combat (D21-04).
+            // carte sans exemplaire, verrouillée ou pendant un combat (D21-04).
             event.preventDefault();
 
             const cardElement = event.target.closest(".fq-spellbook-card");
@@ -603,8 +615,8 @@ export default class SpellbookView {
                 return;
             }
             // Le gestionnaire d'événement reste synchrone : la promesse de
-            // addOneCopy n'est jamais attendue ici.
-            SpellbookView.addOneCopy(cardElement, card, deck, spellBook);
+            // removeCopies n'est jamais attendue ici.
+            SpellbookView.removeCopies(cardElement, card, deck, spellBook, event.shiftKey === true);
         });
     }
 
@@ -718,7 +730,7 @@ export default class SpellbookView {
 
     /**
      * Pose les écouteurs des trois contrôles de filtre, câblés à la main sur
-     * le modèle exact de `bindAddOneCopy` : le mécanisme d'action déclaratif
+     * le modèle exact de `bindRemoveCopies` : le mécanisme d'action déclaratif
      * de la fenêtre (`DEFAULT_OPTIONS.actions`) n'écoute que le clic, un
      * attribut d'action posé sur un `<select>`/`<input>` ne serait jamais
      * déclenché par un `change`/`input` (RESEARCH, vérifié dans le client
@@ -1004,7 +1016,7 @@ export default class SpellbookView {
             const {card, copies} = entries[i];
             el.classList.add("fq-spellbook-card");
             el.setAttribute("draggable", "false");
-            el.dataset.action = "fqToggleCopy";
+            el.dataset.action = "fqAddCopy";
             SpellbookView.applyNameTooltip(el);
             SpellbookView.applyCopyState(el, copies);
             const level = Number(card?.system?.fq?.level) || 0;

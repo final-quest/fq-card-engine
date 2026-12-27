@@ -36,16 +36,20 @@ export function sortCardsByLevelThenName(cards) {
  * l'état de pioche des cartes du deck : Foundry laisse l'originale dans le
  * deck (marquée `drawn`) à la pioche, le compte reste donc juste en combat
  * (BOOK-07). N'est jamais appelée comme critère de tri — toujours APRÈS le
- * tri, en pure annotation (D-14). `locked` signale que retirer du deck les
- * exemplaires de cette carte le ferait passer sous son plancher
- * (cf. {@link TradingCards.deckMinSize}) : le retrait est alors refusé, il faut
- * d'abord ajouter d'autres cartes. Le plancher (`min`) voyage avec l'état,
+ * tri, en pure annotation (D-14).
+ *
+ * `spare` est la marge du deck au-dessus de son plancher
+ * (cf. {@link TradingCards.deckMinSize}) : le nombre de cartes qu'il peut
+ * encore perdre. `locked` signale qu'il n'en reste aucune — retirer ne serait-ce
+ * qu'un exemplaire de cette carte ferait passer le deck sous son plancher, il
+ * faut d'abord ajouter d'autres cartes. Le plancher (`min`) voyage avec l'état,
  * pour que l'affichage puisse le nommer sans relire le deck.
  *
  * @param {Card}   card    - La carte du grimoire.
  * @param {Cards}  [deck]  - Le deck du joueur (absent = 0 exemplaire).
  *
- * @returns {{count: number, max: number, state: "none"|"partial"|"full", locked: boolean, min: number}} L'état de distribution.
+ * @returns {{count: number, max: number, state: "none"|"partial"|"full", locked: boolean, min: number, spare: number}}
+ *     L'état de distribution.
  */
 export function computeCopyState(card, deck) {
     const rawMax = card.system?.fq?.maxSameCard;
@@ -53,56 +57,65 @@ export function computeCopyState(card, deck) {
     const count = deck ? deck.cards.filter(c => c.name === card.name).length : 0;
     const state = count === 0 ? "none" : count >= max ? "full" : "partial";
     const min = TradingCards.deckMinSize(deck);
-    const locked = count > 0 && TradingCards.countDeckCards(deck) - count < min;
-    return {count, max, state, locked, min};
+    const spare = Math.max(0, TradingCards.countDeckCards(deck) - min);
+    const locked = count > 0 && spare < 1;
+    return {count, max, state, locked, min, spare};
 }
 
 /**
- * Détermine l'action de bascule à partir de l'état de distribution déjà
- * calculé par `computeCopyState` : aucune → crée les exemplaires manquants
- * (`max - count`, qui vaut `max` quand `count` est 0, COPY-01) ; partielle →
- * même calcul (COPY-03, COPY-04, ne dépasse jamais) ; pleine → retire tout
- * (COPY-02), sauf quand l'état est verrouillé, c'est-à-dire quand le retrait
- * du lot entier ferait passer le deck sous son plancher. Décider sur le lot
- * complet est indispensable : le hook `preDeleteCard` ne voit qu'une carte à
- * la fois et ne peut pas, seul, empêcher un retrait groupé de franchir le
- * plancher. Ne lit jamais directement le deck ou la carte : reçoit l'état
- * déjà annoté, pour rester composable avec `computeCopyState` sans dépendance
- * circulaire.
+ * Détermine ce qu'ajoute le clic sur une carte, à partir de l'état de
+ * distribution déjà calculé par `computeCopyState` : UN exemplaire, ou tous
+ * ceux qui manquent quand le geste demande le lot (`all`, Maj enfoncée). Au
+ * maximum, rien.
  *
- * @param {{count: number, max: number, state: "none"|"partial"|"full", locked?: boolean}} copies - L'état de distribution.
+ * Décider sur `count`/`max` plutôt que sur `state` rend la fonction robuste à
+ * un deck déjà en dépassement (compte supérieur au maximum sur un vieux deck) :
+ * la décision reste `none` et le geste ne peut jamais aggraver la situation —
+ * c'est l'unique garantie de plafond de ce chemin, le garde-fou de plafond
+ * existant du module n'étant câblé que sur le hook de transfert de l'API
+ * `Cards`, jamais sur un appel direct à la couche document. Ne lit jamais
+ * `card` ni `deck` et ne recalcule jamais l'état.
  *
- * @returns {{action: "create"|"remove"|"locked", count: number}} L'action à effectuer et le nombre d'exemplaires concernés.
- */
-export function computeToggleAction(copies) {
-    if (copies.state === "full") {
-        return copies.locked ? {action: "locked", count: 0} : {action: "remove", count: copies.count};
-    }
-    return {action: "create", count: copies.max - copies.count};
-}
-
-/**
- * Détermine l'action du geste additif (clic droit, COPY-07) à partir de
- * l'état de distribution déjà calculé par `computeCopyState` : tant que le
- * compte est strictement inférieur au maximum, crée UN exemplaire ; dès qu'il
- * l'atteint ou le dépasse, ne fait rien. Décider sur `count`/`max` plutôt que
- * sur `state` rend la fonction robuste à un deck déjà en dépassement (compte
- * supérieur au maximum sur un vieux deck) : la décision reste `none` et le
- * geste ne peut jamais aggraver la situation — c'est l'unique garantie de
- * plafond de ce chemin, le garde-fou de plafond existant du module n'étant
- * câblé que sur le hook de transfert de l'API `Cards`, jamais sur un appel
- * direct à la couche document. Ne lit jamais `card` ni `deck` et ne recalcule
- * jamais l'état, exactement comme `computeToggleAction`.
- *
- * @param {{count: number, max: number, state: "none"|"partial"|"full"}} copies - L'état de distribution.
+ * @param {{count: number, max: number}} copies - L'état de distribution.
+ * @param {boolean} [all=false] - Vrai pour compléter jusqu'au maximum.
  *
  * @returns {{action: "create"|"none", count: number}} L'action à effectuer et le nombre d'exemplaires concernés.
  */
-export function computeIncrementAction(copies) {
+export function computeAddAction(copies, all = false) {
     if (copies.count >= copies.max) {
         return {action: "none", count: 0};
     }
-    return {action: "create", count: 1};
+    return {action: "create", count: all ? copies.max - copies.count : 1};
+}
+
+/**
+ * Détermine ce que retire le clic droit sur une carte, à partir de l'état de
+ * distribution déjà calculé par `computeCopyState` : UN exemplaire, ou tous
+ * quand le geste demande le lot (`all`, Maj enfoncée). Sans exemplaire, rien.
+ *
+ * Le retrait est refusé (`locked`) dès qu'il ferait passer le deck sous son
+ * plancher — c'est-à-dire dès qu'il dépasse la marge `spare`. Décider ici, sur
+ * tout ce que le geste retire, est indispensable : le hook `preDeleteCard` ne
+ * voit qu'une carte à la fois et ne peut pas, seul, empêcher un retrait groupé
+ * de franchir le plancher. Un lot refusé n'est jamais retiré en partie : le
+ * geste fait ce qu'il annonce, ou rien.
+ *
+ * Un état sans marge connue (`spare` absent) n'a pas de plancher.
+ *
+ * @param {{count: number, spare?: number}} copies - L'état de distribution.
+ * @param {boolean} [all=false] - Vrai pour retirer tous les exemplaires.
+ *
+ * @returns {{action: "remove"|"locked"|"none", count: number}} L'action à effectuer et le nombre d'exemplaires concernés.
+ */
+export function computeRemoveAction(copies, all = false) {
+    if (copies.count <= 0) {
+        return {action: "none", count: 0};
+    }
+    const count = all ? copies.count : 1;
+    if (count > (copies.spare ?? Infinity)) {
+        return {action: "locked", count: 0};
+    }
+    return {action: "remove", count};
 }
 
 /**

@@ -307,7 +307,7 @@ describe("Le flux de l'étape", () => {
         target.dataset.cardId = "id-Vent";
         target.appendChild(Object.assign(document.createElement("div"), {className: "fq-card-inner"}));
 
-        await cardsFlowClass().DEFAULT_OPTIONS.actions.fqToggleCopy.call(flow, new Event("click"), target);
+        await cardsFlowClass().DEFAULT_OPTIONS.actions.fqAddCopy.call(flow, new Event("click"), target);
 
         expect(flow.advancement.plan.draft.cards.map(entry => entry.name)).toEqual(["Paume", "Vent"]);
         expect(deck.createEmbeddedDocuments).not.toHaveBeenCalled();

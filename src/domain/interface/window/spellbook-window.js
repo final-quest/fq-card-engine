@@ -26,7 +26,7 @@ export default class SpellbookWindow extends HandlebarsApplicationMixin(Applicat
             minimizable: true
         },
         actions: {
-            fqToggleCopy: SpellbookWindow.#onToggleCopy,
+            fqAddCopy: SpellbookWindow.#onAddCopy,
             fqResetFilters: SpellbookWindow.#onResetFilters
         }
     };
@@ -116,16 +116,17 @@ export default class SpellbookWindow extends HandlebarsApplicationMixin(Applicat
     }
 
     /**
-     * Action `fqToggleCopy` : le clic sur une carte, relayé à la vue.
+     * Action `fqAddCopy` : le clic sur une carte, relayé à la vue — Maj
+     * enfoncée, il complète la carte jusqu'à son maximum.
      *
      * @this {SpellbookWindow}
-     * @param {PointerEvent} _event - L'événement de clic déclencheur, non utilisé.
-     * @param {HTMLElement}  target - L'élément portant `data-action="fqToggleCopy"`.
+     * @param {PointerEvent} event  - L'événement de clic déclencheur.
+     * @param {HTMLElement}  target - L'élément portant `data-action="fqAddCopy"`.
      *
      * @returns {Promise<void>}
      */
-    static async #onToggleCopy(_event, target) {
-        await this.view.toggle(target);
+    static async #onAddCopy(event, target) {
+        await this.view.add(target, event?.shiftKey === true);
     }
 
     /**
