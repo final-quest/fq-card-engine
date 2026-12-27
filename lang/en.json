@@ -568,6 +568,7 @@
   "FQCARDENGINE.LevelUpXpEntry": "{actor}: {value}/{max}",
   "FQCARDENGINE.LevelUpXpFilled": "Level up unlocked — {entries}",
   "FQCARDENGINE.GMMustBeConnected": "GM Must Be Connected for FQCardEngine module",
+  "FQCARDENGINE.RequestRefused": "Request refused: {user} is not allowed to do “{action}”.",
   "FQCARDENGINE.ChatMessageCardEffectChoice": "Card effect choice: {nameContent}",
   "FQCARDENGINE.ChatMessagePartChoice": "Chosen Effect",
   "FQCARDENGINE.ChatMessagePartTargets": "Target(s)",

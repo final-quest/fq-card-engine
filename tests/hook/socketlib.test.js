@@ -1,9 +1,11 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
+import SocketGuard from "../../src/hook/integration/socket-guard.js";
 
 // Les 21 handlers enregistrés côté MJ par socket-lib.js au hook "socketlib.ready".
-// Cette liste sert aussi de verrou pour T-04-03 (surface exposée sans auth) :
-// tout ajout/retrait de handler doit être reflété ici consciemment.
+// Cette liste sert aussi de verrou pour T-04-03 (surface exposée) : tout
+// ajout/retrait de handler doit être reflété ici consciemment, et chacun ne
+// s'enregistre que sous le contrôle de `SocketGuard`.
 const HANDLER_NAMES = [
     "addEffectForTarget",
     "removeEffectForTarget",
@@ -70,5 +72,30 @@ describe("socket-lib", () => {
         expect(registeredSocket.register).toHaveBeenCalledTimes(HANDLER_NAMES.length);
         // Liaison vive (export let socket) : mise à jour après invocation du callback.
         expect(socket).toBeDefined();
+    });
+
+    it("ne tient de règle de contrôle que pour les actions enregistrées, et pour toutes", () => {
+        expect(Object.keys(SocketGuard.RULES).sort()).toEqual([...HANDLER_NAMES].sort());
+    });
+
+    it("enregistre chaque action sous contrôle : un inconnu n'en exécute aucune", () => {
+        const registeredSocket = {register: vi.fn()};
+        globalThis.socketlib = {registerModule: vi.fn(() => registeredSocket)};
+        globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+        const guard = vi.spyOn(SocketGuard, "guard");
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        game.users.get = () => undefined;
+
+        Hooks.once.mock.calls.find(c => c[0] === "socketlib.ready")[1]();
+
+        // Ce qui est remis à socketlib est ce que le garde a rendu, jamais l'action nue.
+        expect(guard.mock.calls.map(c => c[0])).toEqual(HANDLER_NAMES);
+        registeredSocket.register.mock.calls.forEach(([name, registered], index) => {
+            expect(registered).toBe(guard.mock.results[index].value);
+            expect(registered.call({socketdata: {userId: "nobody"}})).toBe(SocketGuard.RULES[name].refused);
+        });
+        expect(console.warn).toHaveBeenCalledTimes(HANDLER_NAMES.length);
+
+        vi.restoreAllMocks();
     });
 });

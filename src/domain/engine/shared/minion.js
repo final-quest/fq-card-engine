@@ -659,9 +659,15 @@ export default class Minion {
     /**
      * Crée le dossier d'acteurs temporaire « Temporaire ». Exécutée côté MJ via socket.
      *
+     * Le dossier ne naît qu'une fois : deux joueurs qui invoquent ensemble le
+     * demandent tous les deux, et une demande répétée n'en empile pas d'autres.
+     *
      * @returns {Promise<void>}
      */
     static async createTempFold() {
+        if (Minion.getTempActorFolder()) {
+            return;
+        }
         await Folder.create({
             name: "Temporaire", type: "Actor"
         });

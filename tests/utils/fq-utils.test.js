@@ -704,9 +704,19 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         });
 
         it("createTempFold crée le dossier Temporaire de type Actor", async () => {
+            game.folders.find = vi.fn(() => undefined);
+
             await Minion.createTempFold();
 
             expect(Folder.create).toHaveBeenCalledWith({name: "Temporaire", type: "Actor"});
+        });
+
+        it("createTempFold ne recrée pas un dossier Temporaire déjà là", async () => {
+            game.folders.find = vi.fn((fn) => [{id: "tmp", type: "Actor", name: "Temporaire"}].find(fn));
+
+            await Minion.createTempFold();
+
+            expect(Folder.create).not.toHaveBeenCalled();
         });
 
         it("createActor SANS dossier Temporaire : demande sa création au MJ puis délègue à createActorData", async () => {
