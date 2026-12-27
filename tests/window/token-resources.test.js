@@ -12,6 +12,7 @@ class FakeDisplay {
     constructor() {
         this.children = [];
         this.destroyed = false;
+        this.alpha = 1;
         this.x = 0;
         this.y = 0;
         this.position = {set: (x, y) => {
@@ -85,6 +86,18 @@ class FakeStyle {
 }
 
 let settings;
+let ticker;
+let previousMatchMedia;
+
+/**
+ * L'horloge de la scène : elle garde ce qu'on lui confie, sans rien faire
+ * tourner — les tests choisissent les instants.
+ *
+ * @returns {{add: Function, remove: Function}} L'horloge.
+ */
+function makeTicker() {
+    return {add: vi.fn(), remove: vi.fn()};
+}
 
 /**
  * Construit un acteur pourvu de réserves FQ.
@@ -122,7 +135,9 @@ beforeEach(() => {
     globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
     globalThis.PIXI = {Container: FakeDisplay, Graphics: FakeGraphics, Text: FakeText, TextStyle: FakeStyle};
     globalThis.CONFIG.canvasTextStyle = new FakeStyle({fontFamily: "Signika", fontSize: 36, dropShadow: true});
-    globalThis.canvas = {dimensions: {size: 100}, tokens: {placeables: []}};
+    ticker = makeTicker();
+    globalThis.canvas = {dimensions: {size: 100}, tokens: {placeables: []}, app: {ticker}};
+    previousMatchMedia = window.matchMedia;
     delete globalThis.foundry.canvas;
     document.documentElement.removeAttribute("style");
     TokenResources.reset();
@@ -130,6 +145,7 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.restoreAllMocks();
+    window.matchMedia = previousMatchMedia;
     delete globalThis.PIXI;
     delete globalThis.canvas;
 });
@@ -508,6 +524,417 @@ describe("refresh — la plaque suit son jeton", () => {
         TokenResources.refresh(token);
 
         expect(token[TokenResources.PLATE]).toBeInstanceOf(FakeDisplay);
+    });
+});
+
+describe("marks — ce qui bouge sur une plaque qui va être redessinée", () => {
+    const T0 = 50000;
+    const pills = values => TokenResources.pills(makeActor(values));
+    const plateOf = (values, marks = {}) => ({fqValues: values, fqMarks: marks});
+
+    it("premier dessin du jeton — aucune plaque avant : rien ne bouge", () => {
+        expect(TokenResources.marks(pills(), null, T0)).toEqual({});
+        expect(TokenResources.marks(pills(), undefined, T0)).toEqual({});
+    });
+
+    it("une réserve baisse : une dépense, qui part de maintenant", () => {
+        const marks = TokenResources.marks(pills({action: [4, 10]}), plateOf({action: 7, mana: 2, zeal: 3}), T0);
+
+        expect(marks).toEqual({action: {direction: TokenResources.DOWN, start: T0}});
+    });
+
+    it("une réserve monte : un gain", () => {
+        const marks = TokenResources.marks(pills({zeal: [5, 8]}), plateOf({action: 7, mana: 2, zeal: 3}), T0);
+
+        expect(marks).toEqual({zeal: {direction: TokenResources.UP, start: T0}});
+    });
+
+    it("plusieurs réserves bougent ensemble : chacune dans son sens", () => {
+        const marks = TokenResources.marks(pills({action: [5, 10], mana: [0, 5], zeal: [4, 8]}), plateOf({action: 7, mana: 2, zeal: 3}), T0);
+
+        expect(Object.fromEntries(Object.entries(marks).map(([key, mark]) => [key, mark.direction])))
+            .toEqual({action: "down", mana: "down", zeal: "up"});
+    });
+
+    it("rien n'a changé — la grille a changé de taille, le jeton a été redessiné : rien ne bouge", () => {
+        expect(TokenResources.marks(pills(), plateOf({action: 7, mana: 2, zeal: 3}), T0)).toEqual({});
+    });
+
+    it("réserve inchangée dont l'éclat n'est pas fini : elle le garde, avec son instant de départ", () => {
+        const running = {direction: TokenResources.DOWN, start: T0 - 200};
+
+        const marks = TokenResources.marks(pills({mana: [1, 5]}), plateOf({action: 7, mana: 2, zeal: 3}, {action: running}), T0);
+
+        expect(marks.action).toBe(running);
+        expect(marks.mana).toEqual({direction: TokenResources.DOWN, start: T0});
+    });
+
+    it("réserve inchangée dont l'éclat est fini : il est oublié", () => {
+        const done = {direction: TokenResources.UP, start: T0 - TokenResources.PULSE.duration};
+
+        expect(TokenResources.marks(pills(), plateOf({action: 7, mana: 2, zeal: 3}, {action: done}), T0)).toEqual({});
+    });
+
+    it("réserve qui bouge de nouveau en plein éclat : il repart de maintenant", () => {
+        const running = {direction: TokenResources.DOWN, start: T0 - 200};
+
+        const marks = TokenResources.marks(pills({action: [9, 10]}), plateOf({action: 7, mana: 2, zeal: 3}, {action: running}), T0);
+
+        expect(marks.action).toEqual({direction: TokenResources.UP, start: T0});
+    });
+
+    it("pastille qui n'existait pas sur l'ancienne plaque : elle paraît sans éclat", () => {
+        expect(TokenResources.marks(pills(), plateOf({action: 7, zeal: 3}), T0)).toEqual({});
+    });
+
+    it("animations réduites : rien ne bouge", () => {
+        window.matchMedia = vi.fn(() => ({matches: true}));
+
+        expect(TokenResources.marks(pills({action: [4, 10]}), plateOf({action: 7, mana: 2, zeal: 3}), T0)).toEqual({});
+    });
+});
+
+describe("draw — une pastille dont la réserve vient de bouger", () => {
+    const pills = () => TokenResources.pills(makeActor());
+    const mark = direction => ({direction, start: 0});
+
+    it("sans réserve qui bouge : ni voile ni repère", () => {
+        const plate = TokenResources.draw(pills(), 1);
+
+        expect(plate.children).toHaveLength(9);
+        expect(plate.fqParts).toEqual({});
+    });
+
+    it("le voile est posé entre le fond et le chiffre, sur toute la pastille, encore invisible", () => {
+        const plate = TokenResources.draw(pills(), 1, {mana: mark(TokenResources.DOWN)});
+        const [, , , manaBack, flash, manaIcon, manaCount] = plate.children;
+
+        expect(plate.children).toHaveLength(10);
+        expect(flash).toBeInstanceOf(FakeGraphics);
+        expect(flash.alpha).toBe(0);
+        expect(flash.calls[1]).toEqual(manaBack.calls[2]);
+        expect(manaIcon.text).toBe("✦");
+        expect(manaCount.text).toBe("2");
+    });
+
+    it("dépense : voile rouge orangé ; gain : voile clair", () => {
+        const plate = TokenResources.draw(pills(), 1, {action: mark(TokenResources.DOWN), zeal: mark(TokenResources.UP)});
+
+        expect(plate.fqParts.action.flash.calls[0]).toEqual(["beginFill", 0xff8f6b, 1]);
+        expect(plate.fqParts.zeal.flash.calls[0]).toEqual(["beginFill", 0xffffff, 1]);
+    });
+
+    it("les repères de la pastille sont gardés : son chiffre, son voile, la place et la taille du chiffre au repos", () => {
+        const plate = TokenResources.draw(pills(), 1, {action: mark(TokenResources.UP)});
+        const count = plate.children[3];
+
+        expect(Object.keys(plate.fqParts)).toEqual(["action"]);
+        expect(plate.fqParts.action).toEqual({
+            count, flash: plate.children[1], x: count.x, y: count.y, width: count.width, height: count.height
+        });
+    });
+});
+
+describe("pulse / step — l'éclat d'une réserve qui vient de bouger", () => {
+    const T0 = 80000;
+    const {duration, swell, flash: flashAlpha} = TokenResources.PULSE;
+
+    /**
+     * Une plaque dont une réserve vient de bouger, prête à s'animer.
+     *
+     * @param {string} [key]   - La réserve qui bouge.
+     * @param {number} [start] - L'instant où elle a bougé.
+     *
+     * @returns {object} La plaque.
+     */
+    function givenPlate(key = "action", start = T0) {
+        const marks = {[key]: {direction: TokenResources.DOWN, start}};
+        const plate = TokenResources.draw(TokenResources.pills(makeActor()), 1, marks);
+        plate.fqMarks = marks;
+        return plate;
+    }
+
+    const centerOf = part => [part.count.x + part.width * part.count.scale.x / 2, part.count.y + part.height * part.count.scale.x / 2];
+
+    it("au départ : le chiffre est enflé, le voile allumé, et l'horloge de la scène est prise", () => {
+        const plate = givenPlate();
+        const {count, flash} = plate.fqParts.action;
+
+        expect(TokenResources.pulse(plate, T0)).toBe(1);
+
+        expect(count.scale.x).toBe(swell);
+        expect(flash.alpha).toBe(flashAlpha);
+        expect(ticker.add).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+    });
+
+    it("le chiffre enfle autour de son centre : il ne se décale pas", () => {
+        const plate = givenPlate();
+        const part = plate.fqParts.action;
+        const rest = [part.x + part.width / 2, part.y + part.height / 2];
+
+        TokenResources.pulse(plate, T0);
+        const atStart = centerOf(part);
+        TokenResources.step(T0 + duration / 2);
+        const midway = centerOf(part);
+
+        expect(atStart[0]).toBeCloseTo(rest[0], 6);
+        expect(atStart[1]).toBeCloseTo(rest[1], 6);
+        expect(midway[0]).toBeCloseTo(rest[0], 6);
+        expect(midway[1]).toBeCloseTo(rest[1], 6);
+    });
+
+    it("en cours de route : le chiffre retombe et le voile s'éteint, départ vif et arrivée douce", () => {
+        const plate = givenPlate();
+        const {count, flash} = plate.fqParts.action;
+        TokenResources.pulse(plate, T0);
+
+        expect(TokenResources.step(T0 + duration / 2)).toBe(1);
+
+        // À mi-durée, les trois quarts du chemin sont faits.
+        expect(count.scale.x).toBeCloseTo(swell + (1 - swell) * 0.75, 6);
+        expect(flash.alpha).toBeCloseTo(flashAlpha * 0.25, 6);
+        expect(ticker.remove).not.toHaveBeenCalled();
+    });
+
+    it("à la fin : chiffre à sa taille et à sa place, voile éteint, horloge rendue", () => {
+        const plate = givenPlate();
+        const part = plate.fqParts.action;
+        TokenResources.pulse(plate, T0);
+
+        expect(TokenResources.step(T0 + duration)).toBe(0);
+
+        expect(part.count.scale.x).toBe(1);
+        expect([part.count.x, part.count.y]).toEqual([part.x, part.y]);
+        expect(part.flash.alpha).toBe(0);
+        expect(ticker.remove).toHaveBeenCalledExactlyOnceWith(ticker.add.mock.calls[0][0]);
+    });
+
+    it("l'horloge fait avancer l'éclat à chaque image", () => {
+        const plate = givenPlate();
+        TokenResources.pulse(plate, T0);
+        const onTick = ticker.add.mock.calls[0][0];
+
+        vi.spyOn(Date, "now").mockReturnValue(T0 + duration / 2);
+        onTick();
+        expect(plate.fqParts.action.count.scale.x).toBeCloseTo(swell + (1 - swell) * 0.75, 6);
+
+        Date.now.mockReturnValue(T0 + duration + 1);
+        onTick();
+        expect(plate.fqParts.action.count.scale.x).toBe(1);
+        expect(ticker.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("deux plaques s'animent ensemble : une seule prise d'horloge, rendue quand la dernière a fini", () => {
+        const first = givenPlate("action", T0);
+        const second = givenPlate("zeal", T0 + 300);
+
+        TokenResources.pulse(first, T0);
+        TokenResources.pulse(second, T0 + 300);
+        expect(ticker.add).toHaveBeenCalledTimes(1);
+
+        expect(TokenResources.step(T0 + duration)).toBe(1);
+        expect(ticker.remove).not.toHaveBeenCalled();
+        expect(TokenResources.step(T0 + 300 + duration)).toBe(0);
+        expect(ticker.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("éclat repris en route après un redessin : la pastille est posée là où il en était", () => {
+        const plate = givenPlate("action", T0 - 350);
+
+        TokenResources.pulse(plate, T0);
+
+        expect(plate.fqParts.action.count.scale.x).toBeCloseTo(swell + (1 - swell) * 0.75, 6);
+    });
+
+    it("plaque détruite en plein éclat : l'éclat est oublié sans y toucher, l'horloge rendue", () => {
+        const plate = givenPlate();
+        const {count} = plate.fqParts.action;
+        TokenResources.pulse(plate, T0);
+        plate.destroyed = true;
+        const scaled = vi.spyOn(count.scale, "set");
+
+        expect(TokenResources.step(T0 + 100)).toBe(0);
+
+        expect(scaled).not.toHaveBeenCalled();
+        expect(ticker.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("plaque sans réserve qui bouge : rien n'est lancé", () => {
+        const plate = TokenResources.draw(TokenResources.pills(makeActor()), 1);
+        plate.fqMarks = {};
+
+        expect(TokenResources.pulse(plate, T0)).toBe(0);
+        expect(TokenResources.pulse(null, T0)).toBe(0);
+        expect(ticker.add).not.toHaveBeenCalled();
+    });
+
+    it("pas d'horloge de scène : la pastille reste au repos, sans erreur — et l'éclat reviendra avec l'horloge", () => {
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        const app = globalThis.canvas.app;
+        delete globalThis.canvas.app;
+        const plate = givenPlate();
+        const {count, flash} = plate.fqParts.action;
+
+        expect(TokenResources.pulse(plate, T0)).toBe(0);
+
+        expect(count.scale.x).toBe(1);
+        expect(flash.alpha).toBe(0);
+        expect(TokenResources.step(T0)).toBe(0);
+        expect(log).not.toHaveBeenCalled();
+
+        globalThis.canvas.app = app;
+        expect(TokenResources.pulse(givenPlate(), T0)).toBe(1);
+    });
+
+    it("éclat impossible : l'erreur est journalisée une fois, et plus rien ne s'anime de la session — les plaques restent", () => {
+        const failure = new Error("API de scène inattendue");
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        const plate = givenPlate();
+        plate.fqParts.action.count.scale.set = () => {
+            throw failure;
+        };
+
+        expect(TokenResources.pulse(plate, T0)).toBe(0);
+
+        expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("éclat impossible"), failure);
+        expect(ticker.remove).toHaveBeenCalledTimes(1);
+        expect(TokenResources.step(T0)).toBe(0);
+        // Plus aucune réserve n'est marquée : les plaques sont redessinées sans éclat.
+        expect(TokenResources.marks(TokenResources.pills(makeActor({action: [1, 10]})), {fqValues: {action: 7}}, T0)).toEqual({});
+        const token = makeToken();
+        TokenResources.refresh(token);
+        expect(token[TokenResources.PLATE]).toBeInstanceOf(FakeDisplay);
+    });
+
+    it("échec pendant une image : les éclats s'arrêtent, sans erreur pour la scène", () => {
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        const plate = givenPlate();
+        TokenResources.pulse(plate, T0);
+        const onTick = ticker.add.mock.calls[0][0];
+        plate.fqParts.action.count.scale.set = () => {
+            throw new Error("raté");
+        };
+
+        expect(() => onTick()).not.toThrow();
+
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(ticker.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("reset : les éclats sont de nouveau tentés", () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const broken = givenPlate();
+        broken.fqParts.action.count.scale.set = () => {
+            throw new Error("raté");
+        };
+        TokenResources.pulse(broken, T0);
+
+        TokenResources.reset();
+
+        expect(TokenResources.pulse(givenPlate(), T0)).toBe(1);
+    });
+});
+
+describe("refresh — une réserve qui bouge se signale", () => {
+    const T0 = 120000;
+
+    beforeEach(() => {
+        vi.spyOn(Date, "now").mockReturnValue(T0);
+    });
+
+    it("premier dessin : la plaque garde ses chiffres, sans éclat", () => {
+        const token = makeToken();
+
+        TokenResources.refresh(token);
+
+        expect(token[TokenResources.PLATE].fqValues).toEqual({action: 7, mana: 2, zeal: 3});
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
+        expect(ticker.add).not.toHaveBeenCalled();
+    });
+
+    it("une réserve est dépensée : sa pastille part enflée et voilée, les autres ne bougent pas", () => {
+        const token = makeToken();
+        TokenResources.refresh(token);
+
+        token.actor.system.fq.action.value = 4;
+        TokenResources.refresh(token);
+
+        const plate = token[TokenResources.PLATE];
+        expect(plate.fqValues).toEqual({action: 4, mana: 2, zeal: 3});
+        expect(plate.fqMarks).toEqual({action: {direction: TokenResources.DOWN, start: T0}});
+        expect(Object.keys(plate.fqParts)).toEqual(["action"]);
+        expect(plate.fqParts.action.count.scale.x).toBe(TokenResources.PULSE.swell);
+        expect(plate.fqParts.action.flash.alpha).toBe(TokenResources.PULSE.flash);
+        expect(ticker.add).toHaveBeenCalledTimes(1);
+    });
+
+    it("une autre réserve bouge en plein éclat : le premier reprend là où il en était", () => {
+        const token = makeToken();
+        TokenResources.refresh(token);
+        token.actor.system.fq.action.value = 4;
+        TokenResources.refresh(token);
+
+        Date.now.mockReturnValue(T0 + 350);
+        token.actor.system.fq.zeal.value = 5;
+        TokenResources.refresh(token);
+
+        const plate = token[TokenResources.PLATE];
+        expect(plate.fqMarks.action.start).toBe(T0);
+        expect(plate.fqMarks.zeal).toEqual({direction: TokenResources.UP, start: T0 + 350});
+        expect(plate.fqParts.action.count.scale.x).toBeCloseTo(1.45 - 0.45 * 0.75, 6);
+        expect(plate.fqParts.zeal.count.scale.x).toBe(1.45);
+        expect(ticker.add).toHaveBeenCalledTimes(1);
+    });
+
+    it("jeton redessiné par Foundry — sa plaque est détruite avec lui : la nouvelle part des mêmes chiffres, sans éclat", () => {
+        const token = makeToken();
+        TokenResources.refresh(token);
+        token[TokenResources.PLATE].destroyed = true;
+
+        TokenResources.refresh(token);
+
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
+        expect(ticker.add).not.toHaveBeenCalled();
+    });
+
+    it("la grille change de taille : plaque redessinée, sans éclat", () => {
+        const token = makeToken();
+        TokenResources.refresh(token);
+
+        globalThis.canvas.dimensions.size = 140;
+        TokenResources.refresh(token);
+
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
+        expect(ticker.add).not.toHaveBeenCalled();
+    });
+
+    it("plaque retirée puis revenue — réglage éteint, rallumé : elle revient sans éclat, même si la réserve a bougé entre-temps", () => {
+        const token = makeToken();
+        TokenResources.refresh(token);
+        settings["fq-card-engine.ShowTokenResources"] = false;
+        TokenResources.refresh(token);
+
+        token.actor.system.fq.action.value = 1;
+        settings["fq-card-engine.ShowTokenResources"] = true;
+        TokenResources.refresh(token);
+
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
+        expect(ticker.add).not.toHaveBeenCalled();
+    });
+
+    it("animations réduites : le chiffre change d'un coup, sans voile ni horloge", () => {
+        window.matchMedia = vi.fn(() => ({matches: true}));
+        const token = makeToken();
+        TokenResources.refresh(token);
+
+        token.actor.system.fq.action.value = 4;
+        TokenResources.refresh(token);
+
+        const plate = token[TokenResources.PLATE];
+        expect(plate.fqSignature).toContain("action:4");
+        expect(plate.children).toHaveLength(9);
+        expect(plate.fqMarks).toEqual({});
+        expect(ticker.add).not.toHaveBeenCalled();
     });
 });
 
