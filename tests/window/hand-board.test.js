@@ -3,6 +3,7 @@ import HandBoard from "../../src/domain/interface/window/hand-board.js";
 import ActorContext from "../../src/domain/actor-context.js";
 import {HAND_TYPE} from "../../src/domain/trading/card-stacks.js";
 import DrawReveal from "../../src/domain/interface/window/draw-reveal.js";
+import HandGlide from "../../src/domain/interface/window/hand-glide.js";
 import HandLayout from "../../src/domain/interface/window/hand-layout.js";
 import HandMotion from "../../src/domain/interface/window/hand-motion.js";
 import CardAffordability from "../../src/domain/engine/shared/card-affordability.js";
@@ -2250,6 +2251,81 @@ describe("la pioche rejoint la main — les cartes tenues cachées le temps de l
             await render({previewCard});
 
             expect(previewCard).not.toHaveBeenCalled();
+        });
+
+        describe("resserrement de la main", () => {
+            /**
+             * Une barre dont on choisit les cartes, rendue à la demande.
+             *
+             * @param {string[]} ids - Les cartes de la main au premier rendu.
+             *
+             * @returns {{cards: object[], draw: Function}} Les cartes, à modifier, et le rendu.
+             */
+            function givenHand(ids) {
+                const cards = ids.map(id => ({id, face: 0}));
+                const bar = givenBar({
+                    currentCards: {cards: {contents: cards}},
+                    buildCardRenderData: card => ({id: card.id}),
+                    updateTitle: vi.fn(),
+                    updateActorColor: vi.fn(),
+                    renderGauges: vi.fn()
+                });
+                return {cards, draw: () => new Promise(resolve => HandBoard.prototype.renderCards.call(bar, resolve))};
+            }
+
+            afterEach(() => {
+                vi.restoreAllMocks();
+            });
+
+            it("la pose des cartes est relevée AVANT que la main soit vidée", async () => {
+                const {cards, draw} = givenHand(["c1", "c2", "c3"]);
+                await draw();
+                const seen = [];
+                vi.spyOn(HandGlide, "snapshot").mockImplementation((container) => {
+                    seen.push([...container.querySelectorAll(".fq-card")].map(card => card.dataset.cardId));
+                    return new Map();
+                });
+
+                cards.splice(1, 1);
+                await draw();
+
+                expect(seen).toEqual([["c1", "c2", "c3"]]);
+            });
+
+            it("chaque carte redessinée est retenue avant d'entrer dans la page, avec le relevé", async () => {
+                const {cards, draw} = givenHand(["c1", "c2", "c3"]);
+                await draw();
+                const poses = new Map([["c1", {}], ["c3", {}]]);
+                vi.spyOn(HandGlide, "snapshot").mockReturnValue(poses);
+                const held = [];
+                vi.spyOn(HandGlide, "hold").mockImplementation((element, given) => {
+                    held.push([element.dataset.cardId, element.isConnected, given === poses]);
+                    return true;
+                });
+
+                cards.splice(1, 1);
+                await draw();
+
+                expect(held).toEqual([["c1", false, true], ["c3", false, true]]);
+            });
+
+            it("le glissement part une fois les cartes dans la page et l'éventail posé", async () => {
+                const {cards, draw} = givenHand(["c1", "c2", "c3"]);
+                await draw();
+                const poses = new Map([["c1", {}], ["c3", {}]]);
+                vi.spyOn(HandGlide, "snapshot").mockReturnValue(poses);
+                const play = vi.spyOn(HandGlide, "play").mockImplementation((container) => {
+                    expect([...container.querySelectorAll(".fq-card")].map(card => card.dataset.cardId)).toEqual(["c1", "c3"]);
+                    return 0;
+                });
+                FqCardEngineModule.updateSize.mockClear();
+
+                cards.splice(1, 1);
+                await draw();
+
+                expect(play).toHaveBeenCalledExactlyOnceWith(zone, poses);
+                expect(FqCardEngineModule.updateSize.mock.invocationCallOrder[0]).toBeLessThan(play.mock.invocationCallOrder[0]);
+            });
         });
 
         describe("transitions de jouabilité", () => {

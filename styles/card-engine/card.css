@@ -72,6 +72,9 @@
 
     transform-origin: bottom center;
     will-change: transform;
+    /* Le déploiement de l'éventail : une carte qui ARRIVE dans la main part à
+       plat et prend son inclinaison. Une carte qui y était déjà ne le rejoue
+       pas : elle glisse de son ancienne pose à la nouvelle (`hand-glide.js`). */
     transition: transform 0.28s cubic-bezier(0.22, 0.68, 0, 1.25);
 
     /* Annule les anciens background directs sur la carte */
