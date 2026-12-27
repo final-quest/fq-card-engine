@@ -139,6 +139,8 @@ export default class DiscardCost {
      * défaussables de la main et transfère celles que le joueur retient vers sa
      * pile de défausse. Le voile est annulable — rien n'a encore été prélevé au
      * moment où il s'ouvre, une annulation renonce simplement au jeu de la carte.
+     * Une fois la sélection validée, les cartes retenues se consument dans le
+     * voile (`consume`) avant que la défausse ne soit écrite.
      *
      * Le paiement est sans objet (et rend `true`) quand le choix n'exige aucune
      * défausse, notamment hors combat.
@@ -162,7 +164,8 @@ export default class DiscardCost {
             return false;
         }
         const chosen = await CardSelection.openSelectionVeil(candidates, count, {
-            title: game.i18n.format("FQCARDENGINE.DiscardSelectionTitle", {count})
+            title: game.i18n.format("FQCARDENGINE.DiscardSelectionTitle", {count}),
+            consume: true
         });
         if (!chosen?.length) {
             return false;

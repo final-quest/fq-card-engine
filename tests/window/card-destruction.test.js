@@ -85,6 +85,23 @@ describe("play", () => {
         await expect(CardDestruction.play("absente", 0)).resolves.toBeUndefined();
     });
 
+    it("n'écoute que la fin de l'animation de la carte, pas celle d'un de ses éléments", async () => {
+        vi.useFakeTimers();
+        const card = givenCardInBar(0, "c1");
+        let finished = false;
+
+        const running = CardDestruction.play("c1", 0).then(() => {
+            finished = true;
+        });
+        card.querySelector(".fq-card-inner").dispatchEvent(new Event("animationend", {bubbles: true}));
+        await vi.advanceTimersByTimeAsync(100);
+        expect(finished).toBe(false);
+
+        card.dispatchEvent(new Event("animationend"));
+        await running;
+        expect(finished).toBe(true);
+    });
+
     it("n'anéantit que la carte de LA barre visée", async () => {
         const mine = givenCardInBar(1, "c1");
         const other = givenCardInBar(2, "c1");
@@ -93,6 +110,26 @@ describe("play", () => {
 
         expect(mine.classList.contains(DESTROYING_CLASS)).toBe(true);
         expect(other.classList.contains(DESTROYING_CLASS)).toBe(false);
+    });
+});
+
+describe("playOn", () => {
+    it("anéantit l'élément qu'on lui donne, où qu'il soit dans la page", async () => {
+        const card = document.createElement("div");
+        card.className = "fq-card";
+        card.appendChild(Object.assign(document.createElement("div"), {className: "fq-card-inner"}));
+        document.body.appendChild(card);
+
+        const running = CardDestruction.playOn(card, "dos.webp");
+        expect(card.classList.contains(DESTROYING_CLASS)).toBe(true);
+        expect(card.querySelector(".fq-card-destroy-back").style.backgroundImage).toContain("dos.webp");
+
+        card.dispatchEvent(new Event("animationend"));
+        await expect(running).resolves.toBeUndefined();
+    });
+
+    it("ne retient rien sans élément", async () => {
+        await expect(CardDestruction.playOn(null)).resolves.toBeUndefined();
     });
 });
 

@@ -156,6 +156,73 @@
     border-color: rgba(var(--fq-cream-rgb), 0.30) !important;
 }
 
+/* ============================================================
+   COÛT EN DÉFAUSSE — les cartes choisies se consument dans le voile
+   À la validation, le voile se fige : bandeau et boutons s'effacent,
+   les cartes non retenues reculent, et chaque carte choisie joue
+   l'anéantissement d'une carte sacrifiée (card-destruction.css),
+   à sa taille du voile. Le voile se referme ensuite.
+   ============================================================ */
+.fq-card-selection-overlay.fq-card-selection-consuming {
+    pointer-events: none;
+}
+
+.fq-card-selection-consuming .fq-card-selection-banner,
+.fq-card-selection-consuming .fq-card-selection-footer {
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+/* Le soulèvement et la braise débordent du cadre de la volée : il cesse de
+   rogner — sauf s'il défile, auquel cas il garde sa position et n'ajoute
+   aucune barre de défilement le temps de l'animation. */
+.fq-card-selection-consuming .fq-card-selection-stage {
+    overflow: hidden;
+}
+
+.fq-card-selection-consuming .fq-card-selection-stage.fq-card-selection-stage--free {
+    overflow: visible;
+}
+
+/* Les cartes non retenues reculent : elles restent en main. */
+.fq-card-selection-overlay.fq-card-selection-consuming .fq-card-selection-card:not(.fq-card-selection-card--selected) {
+    transform-origin: center center;
+    animation: fq-card-selection-recede 0.25s ease-out forwards;
+    animation-delay: 0ms;
+}
+
+@keyframes fq-card-selection-recede {
+    from {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+    to {
+        opacity: 0.16;
+        transform: translateY(0) scale(0.94);
+    }
+}
+
+/* La carte choisie se consume. Cette règle reprend l'animation de
+   card-destruction.css à une spécificité qui prime sur l'entrée en fondu des
+   cartes du voile ; la carte part de sa pose « sélectionnée » (`--fan-transform`,
+   autour de son centre comme l'est le visuel d'une carte du voile), que son
+   visuel abandonne en échange — sans cela elle tressauterait au départ. */
+.fq-card-selection-overlay.fq-card-selection-in .fq-card-selection-card.fq-card--destroying {
+    --fan-transform: translateY(-8px) scale(1.06);
+    transform-origin: center center;
+    animation: fq-card-destroy 0.76s cubic-bezier(0.3, 0, 0.5, 1) forwards;
+    animation-delay: 0ms;
+    z-index: 20 !important;
+}
+
+/* Le halo de sélection est un `filter` : laissé sur la face avant, il la
+   sortirait de l'espace 3D du demi-tour, qui la montrerait alors en miroir. */
+.fq-card-selection-overlay.fq-card-selection-consuming .fq-card-selection-card.fq-card--destroying .fq-card-inner {
+    transform: none !important;
+    filter: none !important;
+    transition: none;
+}
+
 /* Accessibilité : réduit les mouvements sans supprimer la sélection. */
 @media (prefers-reduced-motion: reduce) {
     .fq-card-selection-overlay,
@@ -163,5 +230,40 @@
     .fq-card-selection-card .fq-card-inner {
         transition-duration: 0.01ms !important;
         animation-duration: 0.01ms !important;
+    }
+
+    /* Les cartes choisies s'effacent sur place, les autres s'estompent : ni
+       demi-tour, ni rétraction, ni recul. Les durées reprennent la main sur
+       la règle ci-dessus, qui les ramènerait à rien. */
+    .fq-card-selection-overlay.fq-card-selection-in .fq-card-selection-card.fq-card--destroying {
+        animation: fq-card-selection-consume-fade 0.3s ease-out forwards;
+        animation-duration: 0.3s !important;
+    }
+
+    .fq-card-selection-overlay.fq-card-selection-consuming .fq-card-selection-card:not(.fq-card-selection-card--selected) {
+        animation: fq-card-selection-dim 0.2s ease-out forwards;
+        animation-duration: 0.2s !important;
+    }
+}
+
+@keyframes fq-card-selection-consume-fade {
+    from {
+        opacity: 1;
+        transform: var(--fan-transform, none);
+    }
+    to {
+        opacity: 0;
+        transform: var(--fan-transform, none);
+    }
+}
+
+@keyframes fq-card-selection-dim {
+    from {
+        opacity: 1;
+        transform: none;
+    }
+    to {
+        opacity: 0.16;
+        transform: none;
     }
 }

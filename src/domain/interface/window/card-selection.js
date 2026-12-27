@@ -2,12 +2,25 @@ import Constants from "../../constants.js";
 import CardGenerated from "../../engine/shared/card-generated.js";
 import TradingCards, {DECK_TYPE, PILE_TYPE, SPELLBOOK_TYPE} from "../../trading/trading-cards.js";
 import DisplayCard from "../card-svg/display-card.js";
+import CardDestruction from "./card-destruction.js";
+import UiSound from "../ui-sound.js";
 import ObjectUtils from "../../../core/utils/object.utils.js";
 import {createInfo, createWarning} from "../../../core/utils/chat.utils.js";
 import {sampleItems} from "../../../core/utils/random.utils.js";
 
 /** Les destinations acceptées par {@link CardSelection.chooseCards}. */
 const SELECTION_DESTINATIONS = ["discard", "deck"];
+
+// Classe posée sur le voile pendant que les cartes choisies se consument
+// (cf. styles/card-engine/card-selection.css) : il ne répond plus, ses boutons
+// et les cartes non retenues s'effacent.
+const CONSUMING_CLASS = "fq-card-selection-consuming";
+
+// L'écart entre deux cartes qui se consument, en millisecondes — et le retard
+// total que le lot ne dépasse jamais, quel que soit le nombre de cartes : un
+// coût de six cartes ne fait pas attendre plus qu'un coût de cinq.
+const CONSUME_STAGGER_MS = 90;
+const CONSUME_STAGGER_TOTAL_MS = 360;
 
 /**
  * Sélection de cartes proposées : à partir d'une liste de références de
@@ -239,15 +252,21 @@ export default class CardSelection {
      * (sélection déclenchée par une carte jouée, coûts déjà payés), ni bouton
      * Annuler ni Échap : le joueur doit valider une sélection.
      *
+     * Avec `consume`, les cartes choisies sont PERDUES par le joueur (coût en
+     * défausse) : à la validation elles se consument sous ses yeux, dans le
+     * voile, et la sélection n'est rendue qu'une fois l'animation terminée —
+     * l'appelant écrit ensuite la défausse (cf. {@link CardSelection.consumeChosen}).
+     *
      * @param {Card[]}  cards                       - Les cartes candidates.
      * @param {number}  count                       - Le nombre exact de cartes à sélectionner.
      * @param {object}  [options]                   - Options du voile.
      * @param {boolean} [options.cancellable=true]  - Si false, l'annulation est impossible.
      * @param {string}  [options.title]             - Le bandeau du voile (défaut : « choisissez N cartes »).
+     * @param {boolean} [options.consume=false]     - Si true, les cartes choisies se consument avant la fermeture.
      *
      * @returns {Promise<Card[]|null>} Les cartes choisies, ou null si annulé.
      */
-    static async openSelectionVeil(cards, count, {cancellable = true, title} = {}) {
+    static async openSelectionVeil(cards, count, {cancellable = true, title, consume = false} = {}) {
         const overlay = document.createElement("div");
         overlay.className = "fq-card-selection-overlay";
 
@@ -326,6 +345,9 @@ export default class CardSelection {
         overlay.classList.add("fq-card-selection-in");
 
         return new Promise(resolve => {
+            // La sélection est rendue UNE fois : une validation engagée (les
+            // cartes se consument) ne s'annule plus et ne se valide pas deux fois.
+            let settled = false;
             const close = (result) => {
                 window.removeEventListener("keydown", onKeyDown);
                 overlay.classList.remove("fq-card-selection-in");
@@ -335,20 +357,75 @@ export default class CardSelection {
             const onKeyDown = (event) => {
                 if (event.key === "Escape") {
                     event.stopPropagation();
-                    close(null);
+                    if (!settled) {
+                        settled = true;
+                        close(null);
+                    }
                 }
             };
             if (cancellable) {
                 window.addEventListener("keydown", onKeyDown);
-                cancel.addEventListener("click", () => close(null));
+                cancel.addEventListener("click", () => {
+                    if (!settled) {
+                        settled = true;
+                        close(null);
+                    }
+                });
             }
-            validate.addEventListener("click", () => {
-                if (selected.size !== count) {
+            validate.addEventListener("click", async () => {
+                if (selected.size !== count || settled) {
                     return;
                 }
-                close([...selected].sort((a, b) => a - b).map(i => cards[i]));
+                settled = true;
+                const picked = [...selected].sort((a, b) => a - b);
+                if (consume) {
+                    window.removeEventListener("keydown", onKeyDown);
+                    await CardSelection.consumeChosen(overlay,
+                        picked.map(i => ({element: elements[i], card: cards[i]})));
+                }
+                close(picked.map(i => cards[i]));
             });
         });
+    }
+
+    /**
+     * Consume, dans le voile, les cartes que le joueur vient de choisir pour
+     * payer un coût en défausse : le voile se fige, les cartes non retenues
+     * s'effacent, et chaque carte choisie joue l'anéantissement d'une carte
+     * sacrifiée (cf. {@link CardDestruction}), l'une après l'autre à peu
+     * d'intervalle. Un seul son pour le lot, celui du sacrifice.
+     *
+     * L'animation porte sur les COPIES du voile, jamais sur la main : celle-ci
+     * peut se redessiner sans rien interrompre, et les cartes la quittent
+     * derrière le voile qui se referme.
+     *
+     * Purement cosmétique et LOCAL au client qui paie. Une erreur de mise en
+     * scène est consignée et étouffée : elle ne doit jamais retenir le paiement.
+     *
+     * @param {Element} overlay - Le voile de sélection.
+     * @param {{element: Element, card: Card}[]} chosen - Les cartes choisies, dans l'ordre du voile.
+     *
+     * @returns {Promise<void>} Résolue quand toutes les cartes sont consumées.
+     */
+    static async consumeChosen(overlay, chosen) {
+        try {
+            overlay.classList.add(CONSUMING_CLASS);
+            // Une volée qui tient dans le voile peut déborder de son cadre
+            // (soulèvement, braise) ; une volée qui défile garde le sien.
+            const stage = overlay.querySelector(".fq-card-selection-stage");
+            if (stage && stage.scrollHeight <= stage.clientHeight + 1) {
+                stage.classList.add("fq-card-selection-stage--free");
+            }
+            UiSound.play(UiSound.EVENT.SACRIFICE);
+            const step = chosen.length > 1
+                ? Math.min(CONSUME_STAGGER_MS, CONSUME_STAGGER_TOTAL_MS / (chosen.length - 1))
+                : 0;
+            await Promise.all(chosen.map(({element, card}, rank) =>
+                new Promise(resolve => setTimeout(resolve, rank * step))
+                    .then(() => CardDestruction.playOn(element, DisplayCard.getImgFromCard(card, null)))));
+        } catch (error) {
+            console.error("fq-card-engine | Animation des cartes défaussées impossible", error);
+        }
     }
 
     /**

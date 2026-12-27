@@ -150,6 +150,35 @@ describe("DiscardCost", () => {
             expect(card.parent.pass).toHaveBeenCalledWith(pile, ["a", "b"], expect.any(Object));
         });
 
+        it("demande au voile de consumer les cartes choisies avant de les rendre", async () => {
+            const veil = vi.spyOn(CardSelection, "openSelectionVeil")
+                .mockImplementation(async (cards, count) => cards.slice(0, count));
+
+            await DiscardCost.pay({drop: -1}, playedCardIn([handCard("a"), handCard("b")]), {id: "pile-1"});
+
+            expect(veil.mock.calls[0][2]).toMatchObject({consume: true});
+        });
+
+        it("n'écrit la défausse qu'une fois les cartes consumées", async () => {
+            let burnt;
+            const burning = new Promise(resolve => {
+                burnt = resolve;
+            });
+            vi.spyOn(CardSelection, "openSelectionVeil").mockImplementation(async (cards, count) => {
+                await burning;
+                return cards.slice(0, count);
+            });
+            const card = playedCardIn([handCard("a"), handCard("b")]);
+
+            const paying = DiscardCost.pay({drop: -1}, card, {id: "pile-1"});
+            await Promise.resolve();
+            expect(card.parent.pass).not.toHaveBeenCalled();
+
+            burnt();
+            await expect(paying).resolves.toBe(true);
+            expect(card.parent.pass).toHaveBeenCalledTimes(1);
+        });
+
         it("consigne au journal des défausses les cartes qui ont payé le coût", async () => {
             vi.spyOn(CardSelection, "openSelectionVeil")
                 .mockImplementation(async (cards, count) => cards.slice(0, count));

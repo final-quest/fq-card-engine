@@ -16,9 +16,14 @@ const BACK_CLASS = "fq-card-destroy-back";
 const DESTROY_DURATION_MS = 760;
 
 /**
- * Anéantissement visuel d'une carte de la main : elle se retourne sur elle-même
- * — montrant son DOS, et non sa face en miroir — puis se consume sur place,
- * avant que la défausse ne l'emporte réellement.
+ * Anéantissement visuel d'une carte : elle se retourne sur elle-même — montrant
+ * son DOS, et non sa face en miroir — puis se consume sur place, avant que la
+ * défausse ne l'emporte réellement.
+ *
+ * Deux gestes la jouent : le sacrifice d'une carte de la main (Maj + clic,
+ * {@link CardDestruction.play}), et le paiement d'un coût en défausse, sur les
+ * cartes que le joueur vient de choisir dans le voile de sélection
+ * ({@link CardDestruction.playOn}).
  *
  * Purement cosmétique et LOCAL au client qui agit : l'animation précède
  * l'écriture, et c'est le rendu de la main (hook `deleteCard`/`updateCard`) qui
@@ -40,7 +45,20 @@ export default class CardDestruction {
      * @returns {Promise<void>} Résolue à la fin de l'animation.
      */
     static play(cardId, barId, backImg) {
-        const element = CardDestruction.#find(cardId, barId);
+        return CardDestruction.playOn(CardDestruction.#find(cardId, barId), backImg);
+    }
+
+    /**
+     * Joue l'animation sur un élément de carte déjà en main de l'appelant —
+     * une carte de la main comme une carte du voile de sélection. Sans élément,
+     * la promesse est tenue aussitôt.
+     *
+     * @param {?Element} element  - L'élément de carte (`.fq-card`) à anéantir.
+     * @param {string}  [backImg] - L'image de dos de la carte ; à défaut, le dos reste uni.
+     *
+     * @returns {Promise<void>} Résolue à la fin de l'animation.
+     */
+    static playOn(element, backImg) {
         if (!element) {
             return Promise.resolve();
         }
@@ -51,8 +69,10 @@ export default class CardDestruction {
             // terminée, ou le garde-fou de durée. `done` empêche la seconde de
             // résoudre une promesse déjà tenue.
             let done = false;
-            const finish = () => {
-                if (done) {
+            const finish = event => {
+                // Une fin d'animation remonte de tout ce que la carte contient :
+                // seule compte celle de la carte elle-même.
+                if (done || (event && event.target !== element)) {
                     return;
                 }
                 done = true;
