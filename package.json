@@ -18,12 +18,12 @@
     "@eslint/js": "9.39.5",
     "@foundryvtt/foundryvtt-cli": "3.0.5",
     "@types/node": "24.13.3",
-    "@vitest/coverage-v8": "4.1.10",
+    "@vitest/coverage-v8": "4.1.12",
     "eslint": "9.39.5",
     "eslint-formatter-html": "2.7.3",
     "fancy-log": "2.0.0",
     "jsdom": "29.1.1",
-    "vitest": "4.1.10",
+    "vitest": "4.1.12",
     "yargs": "17.7.3"
   }
 }
