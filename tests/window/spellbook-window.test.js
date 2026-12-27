@@ -6,6 +6,7 @@ import DisplayCard from "../../src/domain/interface/card-svg/display-card.js";
 
 const {default: SpellbookWindow} = await import("../../src/domain/interface/window/spellbook-window.js");
 const {default: SpellbookView} = await import("../../src/domain/interface/window/spellbook-view.js");
+const {default: GridGlide} = await import("../../src/domain/interface/window/grid-glide.js");
 
 // `$(html)[0]` (jQuery) n'est fourni par aucune dépendance npm de ce projet :
 // en Foundry réel, jQuery est un global du client. Mock minimal suffisant
@@ -843,6 +844,61 @@ describe("SpellbookView.refreshFilters — point unique de mise à jour du filtr
     });
 });
 
+describe("SpellbookView.refreshFilters — la grille se reclasse en douceur", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    test("les places sont relevées AVANT le filtre, et le reclassement joué APRÈS, avec ce relevé", () => {
+        const toolbar = makeFilterToolbar();
+        const grid = makeFilterableGrid();
+        const places = new Map();
+        const hiddenAt = [];
+        const hidden = () => grid.querySelectorAll(".fq-spellbook-card--filtered-out").length;
+        const snapshot = vi.spyOn(GridGlide, "snapshot").mockImplementation(() => {
+            hiddenAt.push(["relevé", hidden()]);
+            return places;
+        });
+        const play = vi.spyOn(GridGlide, "play").mockImplementation(() => {
+            hiddenAt.push(["joué", hidden()]);
+            return 0;
+        });
+        toolbar.querySelector("[name=\"search\"]").value = "boule";
+
+        SpellbookView.refreshFilters(toolbar, grid);
+
+        expect(snapshot).toHaveBeenCalledExactlyOnceWith(grid);
+        expect(play).toHaveBeenCalledExactlyOnceWith(grid, places);
+        expect(hiddenAt).toEqual([["relevé", 0], ["joué", 2]]);
+    });
+
+    test("animations réduites : aucun relevé, la grille se recompose d'un coup — et le filtre s'applique quand même", () => {
+        const originalMatchMedia = window.matchMedia;
+        window.matchMedia = vi.fn(() => ({matches: true}));
+        const toolbar = makeFilterToolbar();
+        const grid = makeFilterableGrid();
+        const play = vi.spyOn(GridGlide, "play");
+        toolbar.querySelector("[name=\"search\"]").value = "boule";
+
+        SpellbookView.refreshFilters(toolbar, grid);
+        window.matchMedia = originalMatchMedia;
+
+        expect(play).toHaveBeenCalledExactlyOnceWith(grid, null);
+        expect(grid.querySelectorAll(".fq-spellbook-card--filtered-out")).toHaveLength(2);
+    });
+
+    test("les mêmes filtres reposés sans geste du joueur (applyFilters) ne jouent rien", () => {
+        const grid = makeFilterableGrid();
+        const snapshot = vi.spyOn(GridGlide, "snapshot");
+        const play = vi.spyOn(GridGlide, "play");
+
+        SpellbookView.applyFilters(grid, {classKey: "", level: "", search: "boule"});
+
+        expect(snapshot).not.toHaveBeenCalled();
+        expect(play).not.toHaveBeenCalled();
+    });
+});
+
 describe("SpellbookView.resetFilterControls — remise à zéro des contrôles nommés", () => {
     test("barre d'outils ne portant que le champ de recherche : remet le champ à la chaîne vide", () => {
         const toolbar = makeFilterToolbar({withClassSelect: false, withLevelSelect: false});
@@ -1286,6 +1342,211 @@ describe("SpellbookView.signalMaxReached — signal ponctuel « maximum atteint 
         badge.dispatchEvent(new Event("animationend"));
 
         expect(badge.classList.contains("fq-spellbook-card-badge--shake")).toBe(false);
+    });
+});
+
+describe("SpellbookView.press — la carte s'enfonce un instant sous le geste", () => {
+    /**
+     * Une carte dont le visuel sait jouer une animation.
+     *
+     * @returns {{el: Element, animate: Function}} La carte et l'espion posé sur son visuel.
+     */
+    function makePressableCard() {
+        const el = makeCardElement({name: "Boule de feu"});
+        const animate = vi.fn();
+        el.querySelector(".fq-card-inner").animate = animate;
+        return {el, animate};
+    }
+
+    test("le visuel de la carte se creuse puis revient, en 200 ms, sur son échelle propre", () => {
+        const {el, animate} = makePressableCard();
+
+        expect(SpellbookView.press(el)).toBe(true);
+
+        expect(animate).toHaveBeenCalledExactlyOnceWith(
+            [{scale: "1"}, {scale: "0.94", offset: 0.35}, {scale: "1"}],
+            {duration: 200, easing: "ease-out"}
+        );
+    });
+
+    test("animations réduites : la carte ne bouge pas", () => {
+        const originalMatchMedia = window.matchMedia;
+        window.matchMedia = vi.fn(() => ({matches: true}));
+        const {el, animate} = makePressableCard();
+
+        expect(SpellbookView.press(el)).toBe(false);
+        window.matchMedia = originalMatchMedia;
+
+        expect(animate).not.toHaveBeenCalled();
+    });
+
+    test("carte sans visuel, ou navigateur sans animations pilotées par le code : rien, sans erreur", () => {
+        const bare = document.createElement("div");
+        const plain = makeCardElement({name: "Boule de feu"});
+
+        expect(SpellbookView.press(bare)).toBe(false);
+        expect(SpellbookView.press(plain)).toBe(false);
+        expect(SpellbookView.press({})).toBe(false);
+    });
+
+    test("un clic qui ajoute un exemplaire enfonce la carte, AVANT que le deck ait répondu", async () => {
+        game.combat = null;
+        const {el, animate} = makePressableCard();
+        const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
+        const deck = makeFakeDeck([]);
+        deck.createEmbeddedDocuments.mockImplementationOnce(async (type, data) => {
+            expect(animate).toHaveBeenCalledOnce();
+            return data.map(source => {
+                const created = {id: "generated", name: source.name};
+                deck.cards.push(created);
+                return created;
+            });
+        });
+
+        await SpellbookView.addCopies(el, card, deck);
+
+        expect(animate).toHaveBeenCalledOnce();
+        expect(deck.cards).toHaveLength(1);
+    });
+
+    test("un clic droit qui retire un exemplaire enfonce la carte de la même façon", async () => {
+        game.combat = null;
+        const {el, animate} = makePressableCard();
+        const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
+        const deck = makeFakeDeck([{id: "c1", name: "Boule de feu"}]);
+
+        await SpellbookView.removeCopies(el, card, deck);
+
+        expect(animate).toHaveBeenCalledOnce();
+        expect(deck.cards).toHaveLength(0);
+    });
+
+    test("geste refusé — maximum atteint, rien à retirer, plancher du deck, combat : la carte ne s'enfonce pas", async () => {
+        const {el, animate} = makePressableCard();
+        const card = makeFakeCard({name: "Boule de feu", maxSameCard: 1});
+        game.combat = null;
+
+        // Maximum atteint.
+        await SpellbookView.addCopies(el, card, makeFakeDeck([{id: "c1", name: "Boule de feu"}]));
+        // Rien à retirer.
+        await SpellbookView.removeCopies(el, card, makeFakeDeck([]));
+        // Le retrait ferait passer le deck sous son plancher.
+        await SpellbookView.removeCopies(el, card, makeFakeDeck([{id: "c1", name: "Boule de feu"}], 1));
+        // En combat.
+        game.combat = {started: true};
+        await SpellbookView.addCopies(el, card, makeFakeDeck([]));
+        game.combat = null;
+
+        expect(animate).not.toHaveBeenCalled();
+    });
+});
+
+describe("SpellbookView.signalChange — les chiffres qu'un geste vient de changer s'enflent un instant", () => {
+    /**
+     * Rend tout élément de la page capable de jouer une animation, et relève
+     * qui en joue une.
+     *
+     * @returns {Function} L'espion : appelé avec l'élément, ses images et son rythme.
+     */
+    function spyOnAnimations() {
+        const animate = vi.fn();
+        HTMLElement.prototype.animate = function (...args) {
+            animate(this, ...args);
+        };
+        return animate;
+    }
+
+    afterEach(() => {
+        delete HTMLElement.prototype.animate;
+    });
+
+    test("le compteur de la carte et la taille du deck s'enflent puis retombent, en 420 ms, sur leur échelle propre", () => {
+        const el = makeCardElement({name: "Boule de feu", withBadge: true});
+        const {counter} = mountCardInDeckSizeRoot(el);
+        const count = document.createElement("span");
+        count.className = "fq-spellbook-deck-size-count";
+        counter.append(count);
+        const animate = spyOnAnimations();
+
+        expect(SpellbookView.signalChange(el)).toBe(2);
+
+        const swell = [[{scale: "1.45"}, {scale: "1"}], {duration: 420, easing: "ease-out"}];
+        expect(animate.mock.calls).toEqual([
+            [el.querySelector(".fq-spellbook-card-badge"), ...swell],
+            [count, ...swell]
+        ]);
+    });
+
+    test("rien n'est laissé sur le compteur : la secousse « maximum atteint » garde sa classe et sa place", () => {
+        const el = makeCardElement({name: "Boule de feu", withBadge: true});
+        mountCardInDeckSizeRoot(el);
+        const badge = el.querySelector(".fq-spellbook-card-badge");
+        const before = badge.className;
+        spyOnAnimations();
+
+        SpellbookView.signalChange(el);
+
+        expect(badge.className).toBe(before);
+        expect(badge.getAttribute("style")).toBeNull();
+    });
+
+    test("carte hors d'une fenêtre à compteur de deck — encyclopédie : seul son compteur s'enfle", () => {
+        const el = makeCardElement({name: "Boule de feu", withBadge: true});
+        const animate = spyOnAnimations();
+
+        expect(SpellbookView.signalChange(el)).toBe(1);
+        expect(animate.mock.calls[0][0]).toBe(el.querySelector(".fq-spellbook-card-badge"));
+    });
+
+    test("animations réduites : les chiffres changent sans s'enfler", () => {
+        const originalMatchMedia = window.matchMedia;
+        window.matchMedia = vi.fn(() => ({matches: true}));
+        const el = makeCardElement({name: "Boule de feu", withBadge: true});
+        mountCardInDeckSizeRoot(el);
+        const animate = spyOnAnimations();
+
+        expect(SpellbookView.signalChange(el)).toBe(0);
+        window.matchMedia = originalMatchMedia;
+
+        expect(animate).not.toHaveBeenCalled();
+    });
+
+    test("navigateur sans animations pilotées par le code, carte sans compteur : rien, sans erreur", () => {
+        const el = makeCardElement({name: "Boule de feu", withBadge: true});
+        mountCardInDeckSizeRoot(el);
+
+        expect(SpellbookView.signalChange(el)).toBe(0);
+        expect(SpellbookView.signalChange(document.createElement("div"))).toBe(0);
+        expect(SpellbookView.signalChange({})).toBe(0);
+    });
+
+    test("après un geste réussi, ce sont les chiffres À JOUR qui s'enflent, une fois chacun", async () => {
+        game.combat = null;
+        const el = makeCardElement({name: "Boule de feu"});
+        const {body, counter} = mountCardInDeckSizeRoot(el);
+        const card = makeFakeCard({name: "Boule de feu", maxSameCard: 3});
+        const deck = makeFakeDeck([{id: "other", name: "Autre carte"}]);
+        const animate = spyOnAnimations();
+
+        await SpellbookView.addCopies(el, card, deck);
+
+        const swollen = animate.mock.calls.filter(([, frames]) => frames[0].scale === "1.45").map(([element]) => element);
+        expect(swollen).toEqual([el.querySelector(".fq-spellbook-card-badge"), counter.querySelector(".fq-spellbook-deck-size-count")]);
+        // Les éléments qui s'enflent sont ceux qui restent dans la fenêtre, pas d'anciens badges remplacés.
+        expect(swollen.every(element => body.contains(element))).toBe(true);
+        expect(swollen.map(element => element.textContent.trim())).toEqual(["1/3", "2"]);
+    });
+
+    test("un geste refusé n'enfle aucun chiffre", async () => {
+        game.combat = null;
+        const el = makeCardElement({name: "Boule de feu", withBadge: true});
+        mountCardInDeckSizeRoot(el);
+        const card = makeFakeCard({name: "Boule de feu", maxSameCard: 1});
+        const animate = spyOnAnimations();
+
+        await SpellbookView.addCopies(el, card, makeFakeDeck([{id: "c1", name: "Boule de feu"}]));
+
+        expect(animate).not.toHaveBeenCalled();
     });
 });
 
@@ -1990,5 +2251,102 @@ describe("Gabarit du grimoire — l'aide des raccourcis en bas de fenêtre", () 
         for (const key of new Set(shortcuts.flat())) {
             expect(labels[`FQCARDENGINE.${key}`], key).toEqual(expect.stringMatching(/\S/));
         }
+    });
+});
+
+describe("Feuille de style du grimoire — le halo d'une carte passe d'un état à l'autre en fondu", () => {
+    const css = fs.readFileSync(path.join(process.cwd(), "styles/card-engine/spellbook-window.css"), "utf-8")
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+
+    /**
+     * Les déclarations de la règle qui porte exactement ce sélecteur, seul ou
+     * dans une liste.
+     *
+     * @param {string} selector - Le sélecteur recherché.
+     *
+     * @returns {Object<string, string>} Ses propriétés et leurs valeurs.
+     */
+    function ruleOf(selector) {
+        for (const [, prelude, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+            if (prelude.split(",").map(part => part.trim()).includes(selector)) {
+                return Object.fromEntries(body.split(";").map(line => line.trim()).filter(Boolean)
+                    .map(line => [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).replace(/\s+/g, " ").trim()]));
+            }
+        }
+        return {};
+    }
+
+    /**
+     * Découpe une valeur sur un séparateur, sans entrer dans les parenthèses.
+     *
+     * @param {string} value     - La valeur d'une propriété.
+     * @param {string} separator - Le séparateur : une espace ou une virgule.
+     *
+     * @returns {string[]} Ses morceaux de premier niveau.
+     */
+    function partsOf(value, separator) {
+        const parts = [""];
+        let depth = 0;
+        for (const char of value) {
+            depth += (char === "(") - (char === ")");
+            if (char === separator && depth === 0) {
+                parts.push("");
+            } else {
+                parts[parts.length - 1] += char;
+            }
+        }
+        return parts.map(part => part.trim()).filter(Boolean);
+    }
+
+    /**
+     * La suite des fonctions d'un filtre, sans leurs valeurs.
+     *
+     * @param {string} filter - La valeur de la propriété `filter`.
+     *
+     * @returns {string[]} Le nom de chaque fonction, dans l'ordre.
+     */
+    const functionsOf = filter => partsOf(filter.replace(" !important", ""), " ").map(part => part.slice(0, part.indexOf("(")));
+
+    const SUITE = ["saturate", "brightness", "drop-shadow", "drop-shadow"];
+    const STATES = ["none", "partial", "full"];
+
+    test.each(STATES)("état « %s » : la même suite de filtres que les deux autres — sans quoi le halo sauterait", state => {
+        const {filter} = ruleOf(`.fq-spellbook-card--${state} .fq-card-inner`);
+
+        expect(functionsOf(filter)).toEqual(SUITE);
+    });
+
+    test.each(STATES)("état « %s » sous la souris : la lueur de survol porte la même suite, et reste celle des cartes de la main", state => {
+        const {filter} = ruleOf(`.fq-spellbook-window .fq-spellbook-card--${state}:hover .fq-card-inner`);
+        const hand = fs.readFileSync(path.join(process.cwd(), "styles/card-engine/card.css"), "utf-8");
+        const glow = /\.fq-card:hover \.fq-card-inner,[^{]*\{[^}]*filter:\s*([^;]+);/.exec(hand)[1];
+
+        expect(functionsOf(filter)).toEqual(SUITE);
+        // Saturation et luminosité neutres mises à part, c'est la lueur de la main, à l'identique.
+        expect(filter).toBe("saturate(1) brightness(1) " + glow.replace(/\s+/g, " ").trim());
+        expect(filter).toMatch(/ !important$/);
+    });
+
+    test("les valeurs neutres ne changent rien au rendu : pleine couleur, seconde ombre transparente", () => {
+        expect(ruleOf(".fq-spellbook-card--partial .fq-card-inner").filter)
+            .toMatch(/^saturate\(1\) brightness\(1\) drop-shadow\(0 0 8px rgba\(var\(--fq-gold-rgb\), 0\.75\)\) drop-shadow\(0 0 0 rgba\([^)]+\), 0\)\)$/);
+        expect(ruleOf(".fq-spellbook-card--none .fq-card-inner").filter)
+            .toMatch(/^saturate\(0\.5\) brightness\(0\.75\) drop-shadow\(0 3px 8px rgba\(var\(--fq-black-rgb\), 0\.85\)\) drop-shadow\(0 0 0 rgba\([^)]+\), 0\)\)$/);
+        expect(ruleOf(".fq-spellbook-card--full .fq-card-inner").filter).toMatch(/^saturate\(1\) brightness\(1\) drop-shadow/);
+    });
+
+    test("le visuel d'une carte fond son halo et son opacité, et garde ses transitions de survol", () => {
+        const {transition} = ruleOf(".fq-spellbook-card .fq-card-inner");
+
+        expect(partsOf(transition, ",").map(part => part.split(" ").slice(0, 2).join(" ")))
+            .toEqual(["transform 0.25s", "filter 0.28s", "opacity 0.28s", "outline-color 0.15s"]);
+    });
+
+    test("le survol ne remplace plus la liste des transitions : la carte qu'on change est celle que la souris pointe", () => {
+        expect(ruleOf(".fq-spellbook-window .fq-spellbook-card:hover .fq-card-inner").transition).toBeUndefined();
+    });
+
+    test("la taille du deck peut s'enfler : un texte en ligne ne se redimensionne pas", () => {
+        expect(ruleOf(".fq-spellbook-deck-size-count").display).toBe("inline-block");
     });
 });

@@ -96,6 +96,8 @@
 }
 
 .fq-spellbook-deck-size-count {
+    /* En bloc : un texte en ligne ne peut pas s'enfler (spellbook-view.js, `signalChange`). */
+    display: inline-block;
     font-weight: 700;
     color: var(--fq-gold-bright);
 }
@@ -294,7 +296,17 @@
 .fq-spellbook-window .fq-spellbook-card:hover .fq-card-inner {
     outline: 1px solid rgba(var(--fq-gold-rgb), 0.5);
     outline-offset: 2px;
-    transition: outline-color 0.15s ease;
+}
+
+/* Une carte passe d'un état à l'autre en fondu : son halo de distribution
+   quand un exemplaire entre ou sort du deck, le voile du geste en cours qui se
+   lève, le liseré du survol. Une seule liste, survol compris : la carte dont
+   on change les exemplaires est toujours celle que la souris pointe. */
+.fq-spellbook-card .fq-card-inner {
+    transition: transform 0.25s cubic-bezier(0.22, 0.68, 0, 1.25),
+    filter 0.28s ease,
+    opacity 0.28s ease,
+    outline-color 0.15s ease;
 }
 
 /* ============================================================
@@ -436,23 +448,42 @@
     border: 1px solid var(--fq-gold-dark);
 }
 
-/* Carte non distribuée : légèrement grisée et délavée, pour que le regard
+/* Les trois états de distribution partagent LA MÊME suite de filtres —
+   saturation, luminosité, deux ombres — : c'est ce qui permet au halo de
+   passer de l'un à l'autre en fondu quand un exemplaire entre ou sort du deck.
+   Une suite différente d'un état à l'autre le ferait sauter. Les valeurs
+   neutres (saturation et luminosité à 1, seconde ombre transparente) ne
+   changent rien au rendu.
+
+   Carte non distribuée : légèrement grisée et délavée, pour que le regard
    aille d'abord aux cartes déjà dans le deck. Le drop-shadow de base
    (card.css) est redéclaré car filter remplace, il ne cumule pas. */
 .fq-spellbook-card--none .fq-card-inner {
-    filter: saturate(0.5) brightness(0.75) drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85));
+    filter: saturate(0.5) brightness(0.75) drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 0 rgba(var(--fq-black-rgb), 0));
     opacity: 0.9;
 }
 
-/* Anneaux statiques : jamais d'animation ni d'images-clés — la distribution
-   est un état stable, à ne pas confondre avec les glows pulsés existants
-   (fq-card--generated, fq-card--reactive-ready). */
+/* Anneaux statiques au repos : jamais d'images-clés ni de pulsation — la
+   distribution est un état stable, à ne pas confondre avec les glows pulsés
+   existants (fq-card--generated, fq-card--reactive-ready). Seul le PASSAGE
+   d'un état à l'autre est fondu. */
 .fq-spellbook-card--partial .fq-card-inner {
-    filter: drop-shadow(0 0 8px rgba(var(--fq-gold-rgb), 0.75));
+    filter: saturate(1) brightness(1) drop-shadow(0 0 8px rgba(var(--fq-gold-rgb), 0.75)) drop-shadow(0 0 0 rgba(var(--fq-gold-rgb), 0));
 }
 
 .fq-spellbook-card--full .fq-card-inner {
-    filter: drop-shadow(0 0 4px rgba(var(--fq-success-hi-rgb), 1)) drop-shadow(0 0 10px rgba(var(--fq-success-hi-rgb), 0.7));
+    filter: saturate(1) brightness(1) drop-shadow(0 0 4px rgba(var(--fq-success-hi-rgb), 1)) drop-shadow(0 0 10px rgba(var(--fq-success-hi-rgb), 0.7));
+}
+
+/* Sous la souris, une carte du grimoire garde la lueur de survol des cartes de
+   la main (card.css), qui recouvre son halo de distribution. Elle est récrite
+   ici à l'identique, avec la suite de filtres des trois états : la carte passe
+   de son halo à la lueur, et de la lueur à son halo quand la souris la quitte,
+   en fondu — y compris quand son état a changé entre-temps. */
+.fq-spellbook-window .fq-spellbook-card--none:hover .fq-card-inner,
+.fq-spellbook-window .fq-spellbook-card--partial:hover .fq-card-inner,
+.fq-spellbook-window .fq-spellbook-card--full:hover .fq-card-inner {
+    filter: saturate(1) brightness(1) drop-shadow(0 0 8px rgba(var(--fq-gold-rgb), 0.5)) drop-shadow(0 6px 16px rgba(var(--fq-black-rgb), 0.95)) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -6,6 +6,7 @@ import {
 } from "../../engine/shared/spellbook-grid.js";
 import TradingCards from "../../trading/trading-cards.js";
 import {prefersReducedMotion} from "../../../core/utils/motion.utils.js";
+import GridGlide from "./grid-glide.js";
 
 /** Icône Font Awesome par état de distribution (aucune pour "none"). */
 const COPY_STATE_ICONS = {
@@ -19,6 +20,12 @@ const COPY_STATE_TOOLTIP_KEYS = {
     partial: "FQCARDENGINE.SpellBookCopiesPartial",
     full: "FQCARDENGINE.SpellBookCopiesFull"
 };
+
+/** L'enfoncement d'une carte sous le geste qui change ses exemplaires : son creux, sa durée en millisecondes. */
+const PRESS = Object.freeze({scale: 0.94, duration: 200});
+
+/** L'enflure d'un chiffre qui vient de changer : sa taille de départ, sa durée en millisecondes. */
+const SWELL = Object.freeze({scale: 1.45, duration: 420});
 
 /** Délai du survol prolongé avant remplissage du panneau d'aperçu (D3-01, UI-SPEC §3), en millisecondes. */
 const PREVIEW_DWELL_DELAY = 250;
@@ -434,6 +441,7 @@ export default class SpellbookView {
             return;
         }
 
+        SpellbookView.press(cardElement);
         await SpellbookView.#runBusy(cardElement, async () => {
             await TradingCards.createCardsForDeck(deck, Array(count).fill(card));
             SpellbookView.repaintAfterMutation(cardElement, card, deck, spellBook);
@@ -474,12 +482,33 @@ export default class SpellbookView {
             return;
         }
 
+        SpellbookView.press(cardElement);
         await SpellbookView.#runBusy(cardElement, async () => {
             // Les derniers exemplaires entrés partent les premiers.
             const matches = deck.cards.filter(c => c.name === card.name);
             await TradingCards.deleteCardsForDeck(deck, matches.slice(-count));
             SpellbookView.repaintAfterMutation(cardElement, card, deck, spellBook);
         });
+    }
+
+    /**
+     * Enfonce un instant la carte sous le geste qui va changer ses
+     * exemplaires : la réponse immédiate au clic, avant même que le deck ait
+     * répondu. Joué sur l'échelle propre du visuel (`scale`), et non sur sa
+     * transformation, que le survol et le geste en cours tiennent déjà.
+     *
+     * @param {Element} cardElement - L'élément racine de la carte visée.
+     *
+     * @returns {boolean} Vrai si la carte s'est enfoncée.
+     */
+    static press(cardElement) {
+        const inner = cardElement.querySelector?.(".fq-card-inner");
+        if (typeof inner?.animate !== "function" || prefersReducedMotion()) {
+            return false;
+        }
+        inner.animate([{scale: "1"}, {scale: String(PRESS.scale), offset: 0.35}, {scale: "1"}],
+            {duration: PRESS.duration, easing: "ease-out"});
+        return true;
     }
 
     /**
@@ -693,7 +722,9 @@ export default class SpellbookView {
     /**
      * Point unique par lequel passent toutes les mises à jour de filtre, quelle
      * qu'en soit l'origine (changement de contrôle ou réinitialisation) : lit
-     * les critères courants via `readFilters`, les applique via `applyFilters`,
+     * les critères courants via `readFilters`, les applique via `applyFilters`
+     * — la grille se reclassant en douceur, ce qu'elle ne fait pas quand un
+     * simple re-rendu de l'hôte repose les mêmes filtres —,
      * bascule `fq-spellbook-toolbar--filtered` sur la barre d'outils selon
      * qu'au moins un critère est actif (révèle le bouton de réinitialisation),
      * et renvoie les critères lus pour que l'appelant les mémorise.
@@ -705,7 +736,11 @@ export default class SpellbookView {
      */
     static refreshFilters(toolbarElement, gridElement) {
         const filters = SpellbookView.readFilters(toolbarElement);
+        // Ce qui reste affiché glisse de sa place à la nouvelle, ce qui
+        // revient arrive en fondu (cf. `GridGlide`).
+        const places = GridGlide.snapshot(gridElement);
         SpellbookView.applyFilters(gridElement, filters);
+        GridGlide.play(gridElement, places);
         toolbarElement.classList.toggle(
             "fq-spellbook-toolbar--filtered", !!(filters.classKey || filters.level || filters.search)
         );
@@ -858,7 +893,8 @@ export default class SpellbookView {
 
     /**
      * Rafraîchit la grille après une mutation du deck : le badge de la carte
-     * mutée, l'indicateur de taille, puis les verrous de toutes les cartes.
+     * mutée, l'indicateur de taille, puis les verrous de toutes les cartes —
+     * et signale enfin les deux chiffres que le geste vient de changer.
      *
      * Les trois gestes vont ensemble — un ajout change à la fois le badge de sa
      * carte, la taille du deck et le verrou de TOUTES les autres — et c'est
@@ -877,6 +913,36 @@ export default class SpellbookView {
         SpellbookView.patchCopyState(cardElement, computeCopyState(card, deck));
         SpellbookView.patchDeckSize(cardElement, deck);
         SpellbookView.refreshLocks(cardElement, spellBook, deck);
+        SpellbookView.signalChange(cardElement);
+    }
+
+    /**
+     * Signale les deux chiffres qu'un geste vient de changer : le compte
+     * d'exemplaires de la carte et la taille du deck s'enflent un instant, puis
+     * retombent. À appeler en DERNIER, une fois tous les badges redessinés
+     * (`refreshLocks`) : l'enflure est jouée sur les éléments qui resteront.
+     *
+     * Jouée sur l'échelle propre de chaque chiffre (`scale`) et sans rien
+     * laisser sur lui : la secousse « maximum atteint » du même badge, qui
+     * tient à une classe et à sa transformation, garde toute sa place.
+     *
+     * @param {Element} cardElement - L'élément racine de la carte mutée.
+     *
+     * @returns {number} Le nombre de chiffres qui s'enflent.
+     */
+    static signalChange(cardElement) {
+        if (prefersReducedMotion()) {
+            return 0;
+        }
+        const rootElement = cardElement.closest?.(".fq-spellbook-body");
+        const figures = [
+            cardElement.querySelector?.(".fq-spellbook-card-badge"),
+            rootElement?.querySelector(".fq-spellbook-deck-size-count")
+        ].filter(figure => typeof figure?.animate === "function");
+        for (const figure of figures) {
+            figure.animate([{scale: String(SWELL.scale)}, {scale: "1"}], {duration: SWELL.duration, easing: "ease-out"});
+        }
+        return figures.length;
     }
 
     /**
