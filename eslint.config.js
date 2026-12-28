@@ -14,14 +14,14 @@ const BROWSER = [
     "window", "document", "console",
     "setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle",
     "Node", "HTMLElement", "DOMParser", "FormData",
-    "Event", "MouseEvent", "KeyboardEvent", "FocusEvent"
+    "Event", "EventTarget", "MouseEvent", "KeyboardEvent", "FocusEvent"
 ];
 
 /** Fournis par Foundry. */
 const FOUNDRY = [
     "game", "ui", "foundry", "Hooks", "CONFIG", "CONST",
     "Actor", "Item", "ActiveEffect", "Cards", "Card", "ChatMessage", "Folder", "Macro", "Roll",
-    "Dialog", "ImagePopout", "SortingHelpers", "fromUuid", "fromUuidSync",
+    "ImagePopout", "SortingHelpers", "fromUuid", "fromUuidSync",
     "Handlebars", "PIXI", "$"
 ];
 

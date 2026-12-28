@@ -7,18 +7,24 @@
    DIALOG JOUER UNE CARTE — overlay plein écran
    ============================================================ */
 
-/* Cache tout le chrome Foundry */
-.app.dialog:has(.fq-play-dialog) {
+/* Cache tout le cadre de Foundry. Le dialogue est un DialogV2 (voir
+   play-frame.js) dont rien ne se voit : la fenêtre n'a plus de boîte, ce qui
+   enveloppe le calque ou les boutons non plus — et n'ajoute aucun style —, et
+   tout le reste de la fenêtre (en-tête, menu, poignée) est masqué. Les règles
+   ne nomment que les classes du module : `.fq-play-window` (la fenêtre),
+   `.fq-play-dialog` (le calque), `.fq-play-button` (un bouton du dialogue) et
+   `.fq-play-buttons` (le bloc des boutons). */
+.fq-play-window {
     display: contents !important;
 }
 
-.app.dialog:has(.fq-play-dialog) .window-header,
-.app.dialog:has(.fq-play-dialog) .window-resizable-handle {
-    display: none !important;
+.fq-play-window :has(.fq-play-dialog, .fq-play-buttons) {
+    all: unset !important;
+    display: contents !important;
 }
 
-.app.dialog:has(.fq-play-dialog) .window-content {
-    all: unset !important;
+.fq-play-window > :not(.fq-play-dialog, .fq-play-buttons, :has(.fq-play-dialog, .fq-play-buttons)) {
+    display: none !important;
 }
 
 /* Layout overlay : carte au centre, boutons sur les côtés */
@@ -319,8 +325,13 @@
     }
 }
 
-/* Remplace tout le bloc dialog-buttons */
-.app.dialog:has(.fq-play-dialog) .dialog-buttons {
+/* Le bloc des boutons du dialogue. Foundry rend chaque bouton avec la classe
+   `.fq-play-button` ; play-frame.js pose ensuite `.fq-play-buttons` sur leur
+   bloc. Le bloc est reconnu des deux façons — par sa classe, ou par les boutons
+   qu'il porte — pour être en place dès la première image : aucun style ne
+   change à la pose de la classe, donc rien ne clignote à l'ouverture. */
+.fq-play-window .fq-play-buttons,
+.fq-play-window :not(.fq-play-choices):has(> .fq-play-button) {
     position: fixed;
     top: 75%;
     left: 0;
@@ -336,7 +347,7 @@
     z-index: 10000;
 }
 
-.app.dialog:has(.fq-play-dialog) .dialog-buttons button {
+.fq-play-window button.fq-play-button {
     pointer-events: all;
     background: rgba(var(--fq-black-rgb), 0.8);
     border: 1px solid rgba(var(--fq-brown-rgb), 0.8);
@@ -355,13 +366,13 @@
     top: auto;
 }
 
-.app.dialog:has(.fq-play-dialog) .dialog-buttons button:hover {
+.fq-play-window button.fq-play-button:hover {
     background: rgba(var(--fq-gold-rgb), 0.15);
     border-color: rgba(var(--fq-gold-rgb), 0.7);
     color: var(--fq-text-white);
 }
 
-.app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="ok"] {
+.fq-play-window button.fq-play-button[data-action="ok"] {
     grid-column: 4;
     grid-row: 1;
     border-color: rgba(var(--fq-gold-rgb), 0.6);
@@ -369,7 +380,7 @@
     margin-left: auto;
 }
 
-.app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="ok"]:hover {
+.fq-play-window button.fq-play-button[data-action="ok"]:hover {
     background: rgba(var(--fq-gold-rgb), 0.25);
     border-color: rgba(var(--fq-gold-rgb), 0.9);
     color: var(--fq-text-white);
@@ -381,7 +392,7 @@
    hauteur habituelle. Elle prend deux colonnes de large — sur un petit écran,
    « Défausser » et « Annuler la préparation » ne laissent presque rien à la
    dernière. */
-.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices {
+.fq-play-window .fq-play-choices {
     grid-column: 3 / 5;
     grid-row: 1;
     justify-self: end;
@@ -393,13 +404,13 @@
 
 /* À côté d'une pile, les autres boutons gardent leur taille au lieu de s'étirer
    sur toute sa hauteur. */
-.app.dialog:has(.fq-play-dialog) .dialog-buttons:has(.fq-play-choices) > button {
+.fq-play-window .fq-play-buttons:has(.fq-play-choices) > button {
     align-self: center;
 }
 
 /* Le libellé est le nom du choix — plus long qu'un simple « Jouer », il peut
    passer à la ligne plutôt que de sortir de l'écran. */
-.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button {
+.fq-play-window .fq-play-choices button.fq-play-button {
     width: 100%;
     font-size: 26px;
     letter-spacing: 0.06em;
@@ -409,31 +420,31 @@
 }
 
 /* L'icône d'action ne ressort que sur le choix sélectionné : lui seul agit au clic. */
-.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button i {
+.fq-play-window .fq-play-choices button.fq-play-button i {
     opacity: 0.3;
     transition: opacity 0.15s;
 }
 
 /* Choix sélectionné : entouré, c'est celui qu'un nouveau clic jouera. */
-.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button.fq-play-choice--selected {
+.fq-play-window .fq-play-choices button.fq-play-button.fq-play-choice--selected {
     border-color: var(--fq-gold);
     background: rgba(var(--fq-gold-rgb), 0.25);
     color: var(--fq-text-white);
     box-shadow: 0 0 0 2px var(--fq-gold), 0 0 18px 4px rgba(var(--fq-gold-rgb), 0.55);
 }
 
-.app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button.fq-play-choice--selected i {
+.fq-play-window .fq-play-choices button.fq-play-button.fq-play-choice--selected i {
     opacity: 1;
 }
 
 /* Écran bas : la pile (jusqu'à cinq choix) se resserre pour ne pas remonter
    sur la flèche de navigation. */
 @media (max-height: 820px) {
-    .app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices {
+    .fq-play-window .fq-play-choices {
         gap: 8px;
     }
 
-    .app.dialog:has(.fq-play-dialog) .dialog-buttons .fq-play-choices button {
+    .fq-play-window .fq-play-choices button.fq-play-button {
         font-size: 22px;
         padding: 8px 14px;
     }
@@ -442,15 +453,15 @@
 /* Carte armée : les boutons qui la joueraient sont masqués tant que sa
    préparation tient (classe posée par card-actions.js, retirée quand la
    préparation est annulée — la fenêtre reste ouverte). */
-.app.dialog.fq-play-armed:has(.fq-play-dialog) .dialog-buttons button[data-button="ok"],
-.app.dialog.fq-play-armed:has(.fq-play-dialog) .dialog-buttons .fq-play-choices {
+.fq-play-window.fq-play-armed button.fq-play-button[data-action="ok"],
+.fq-play-window.fq-play-armed .fq-play-choices {
     display: none;
 }
 
 /* « Annuler la préparation » prend leur place, à droite. Deux colonnes de
    large, comme la pile des choix : son libellé ne tient pas dans la dernière
    sur un petit écran. */
-.app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="unprepare"] {
+.fq-play-window button.fq-play-button[data-action="unprepare"] {
     grid-column: 3 / 5;
     grid-row: 1;
     justify-self: end;
@@ -459,7 +470,7 @@
 
 /* Écran étroit : le libellé se resserre pour que le bouton ne morde pas sur la carte. */
 @media (max-width: 1500px) {
-    .app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="unprepare"] {
+    .fq-play-window button.fq-play-button[data-action="unprepare"] {
         font-size: 24px;
         letter-spacing: 0.1em;
         padding: 14px 12px;
@@ -468,12 +479,12 @@
 
 /* Bouton principal en attente d'une valeur de X ou de Y : inactif, il ne joue
    rien tant que le joueur n'a pas choisi (xy-pills.js). */
-.app.dialog:has(.fq-play-dialog) .dialog-buttons button.fq-play-btn--waiting {
+.fq-play-window button.fq-play-button.fq-play-btn--waiting {
     opacity: 0.45;
     cursor: not-allowed;
 }
 
-.app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="discard"] {
+.fq-play-window button.fq-play-button[data-action="discard"] {
     grid-column: 1;
     grid-row: 1;
     border-color: rgba(var(--fq-danger-deep-rgb), 0.6);
@@ -481,7 +492,7 @@
     margin-right: auto;
 }
 
-.app.dialog:has(.fq-play-dialog) .dialog-buttons button[data-button="discard"]:hover {
+.fq-play-window button.fq-play-button[data-action="discard"]:hover {
     background: rgba(var(--fq-danger-deep-rgb), 0.2);
     border-color: rgba(var(--fq-danger-rgb), 0.7);
     color: var(--fq-danger-text);
@@ -962,13 +973,13 @@
 /* ── Mode ciblage ── */
 /* Pendant le ciblage : on efface l'overlay (opacité 0) et on le rend traversant
    (pointer-events) pour libérer le canvas, sans fermer la dialog (état préservé).
-   Les boutons Foundry (Jouer/Défausser) sont masqués le temps du ciblage. */
+   Les boutons du dialogue (Jouer/Défausser) sont masqués le temps du ciblage. */
 .fq-targeting-mode .fq-play-dialog {
     opacity: 0;
     pointer-events: none;
 }
 
-.fq-targeting-mode .dialog-buttons {
+.fq-targeting-mode .fq-play-buttons {
     display: none !important;
 }
 

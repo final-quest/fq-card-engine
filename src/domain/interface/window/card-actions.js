@@ -18,6 +18,7 @@ import DiscardForAction from "../../engine/discard-for-action.js";
 import CardDestruction from "./card-destruction.js";
 import UiSound from "../ui-sound.js";
 import ChoiceButtons from "./choice-buttons.js";
+import PlayFrame from "./play-frame.js";
 import XyPills from "./xy-pills.js";
 import DiscardCost from "../../engine/shared/discard-cost.js";
 import {PILE_TYPE, stackActor} from "../../trading/card-stacks.js";
@@ -40,9 +41,10 @@ const TARGETING_FORM_ERROR = {
 // changement de choix (les bulles de coût, de portée et de toucher en dépendent).
 const CARD_SVG_TEMPLATE = "modules/fq-card-engine/src/templates/partials/card-svg.hbs";
 
-// Icône du bouton principal : l'éclair joue la carte, le sablier l'arme.
-const PLAY_ICON = "<i class=\"fas fa-bolt\"></i>";
-const PREPARE_ICON = "<i class=\"fas fa-hourglass-start\"></i>";
+// Icône du bouton principal (classes FontAwesome) : l'éclair joue la carte, le
+// sablier l'arme.
+const PLAY_ICON = "fas fa-bolt";
+const PREPARE_ICON = "fas fa-hourglass-start";
 
 // Classe du bouton principal tant qu'une variable X/Y attend sa valeur : il est
 // inactif, et son infobulle dit laquelle choisir (le message du refus au jeu).
@@ -53,7 +55,7 @@ const WAITING_CLASS = "fq-play-btn--waiting";
 const ARMED_CLASS = "fq-play-armed";
 
 // Le bouton « Annuler la préparation » d'une carte armée.
-const UNPREPARE_SELECTOR = "button[data-button=\"unprepare\"]";
+const UNPREPARE_SELECTOR = "button[data-action=\"unprepare\"]";
 const XY_MISSING_KEY = {
     XXX: "FQCARDENGINE.DialogPlayFormErrorXXX",
     YYY: "FQCARDENGINE.DialogPlayFormErrorYYY"
@@ -222,7 +224,7 @@ export default {
         // sa préparation. Il montre alors ce qui a été préparé — le choix retenu et
         // ses valeurs X/Y — et non le premier choix de la carte. L'état vit le temps
         // du dialogue : annuler la préparation le lève SANS fermer la fenêtre, qui
-        // retrouve alors ses boutons de jeu (voir renderDialog).
+        // retrouve alors ses boutons de jeu (voir `wire`).
         const preparation = PreparedCard.getPreparation(card);
         let armed = !!preparation;
         const shownChoice = (preparation && cardContents.find(cc => cc.name === preparation.fd?.nameContent))
@@ -230,8 +232,8 @@ export default {
 
         // Panneau de ciblage
         // (source de vérité unique → « ce qu'on voit = ce qui bloque »). Calculé pour le
-        // choix montré au rendu initial ; recalculé en direct par le hook renderDialog
-        // (au ciblage/déciblage et au changement de choix).
+        // choix montré au rendu initial ; recalculé en direct par le dialogue rendu
+        // (voir `wire` : au ciblage/déciblage et au changement de choix).
         const panel = ActorContext.runAsSync(character, () => TargetingView.build(shownChoice, {}));
 
         const charStats = character ? {
@@ -302,7 +304,7 @@ export default {
         // l'ARMER : le moteur la jouera seul dès que ses conditions seront
         // réunies hors de son tour. Le verdict porte sur le CHOIX SÉLECTIONNÉ
         // (une carte peut mêler choix réactif et choix ordinaire), d'où le
-        // rafraîchissement du libellé au changement de choix (voir renderDialog).
+        // rafraîchissement du libellé au changement de choix (voir `wire`).
         const isPrepareMode = (cardContent) => PreparedCard.isOwnTurn(character) && PreparedCard.isPreparable(cardContent);
 
         // Ce qu'un clic sur le bouton principal fera de ce choix : le jouer, ou l'armer.
@@ -312,25 +314,31 @@ export default {
         // Ce que montre le bouton principal. Carte à un seul choix : l'action
         // elle-même. Carte à plusieurs choix : le NOM du choix, traduit — c'est
         // alors l'icône qui dit si le clic joue la carte (éclair) ou l'arme (sablier).
-        const mainButton = (cardContent) => severalChoices
-            ? {
-                icon: isPrepareMode(cardContent) ? PREPARE_ICON : PLAY_ICON,
-                label: foundry.utils.escapeHTML(cardContent.localizedName)
-            }
-            : {icon: PLAY_ICON, label: mainAction(cardContent)};
+        // `text` est le libellé en clair, celui que le dialogue peint lui-même
+        // (voir `PlayFrame.paintButton`) ; `label`, remis à Foundry, est échappé.
+        // Une carte à un seul choix ne s'arme pas autrement qu'elle ne se joue :
+        // son icône reste l'éclair.
+        const mainButton = (cardContent) => {
+            const text = severalChoices ? cardContent.localizedName : mainAction(cardContent);
+            return {
+                icon: severalChoices && isPrepareMode(cardContent) ? PREPARE_ICON : PLAY_ICON,
+                label: foundry.utils.escapeHTML(text),
+                text
+            };
+        };
 
         // Joue (ou arme) le choix SÉLECTIONNÉ. Callback unique, partagé par tous
         // les boutons de choix : seul le bouton entouré laisse passer son clic, et
         // la touche Entrée — qui soumet le bouton par défaut — joue ainsi le choix
         // entouré, jamais le premier de la carte.
-        const playSelected = html => {
+        const playSelected = root => {
             try {
                 // Carte armée : ses boutons de jeu sont masqués, mais la touche Entrée
                 // soumet toujours le bouton par défaut — elle ne doit rien jouer.
                 if (armed) {
                     throw new FormError(game.i18n.localize("FQCARDENGINE.DialogPlayFormErrorPrepared"));
                 }
-                const {to, fd, cardContent} = this.getCardContent(html[0], cardContents, discards);
+                const {to, fd, cardContent} = this.getCardContent(root, cardContents, discards);
                 const ctx = {firstChoice, cardContents, hasVariables, initCardContents, currentCards, card};
                 if (isPrepareMode(cardContent)) {
                     this.prepareValidatedCard(to, fd, cardContent, ctx);
@@ -339,7 +347,8 @@ export default {
                 this.playValidatedCard(to, fd, cardContent, ctx);
             } catch (error) {
                 // Un jeu refusé s'entend. L'erreur poursuit sa route jusqu'au
-                // dialogue, qui en affiche le message sans rien jouer ni fermer.
+                // bouton (voir `submitWith`), qui en affiche le message sans rien
+                // jouer ni fermer.
                 if (error instanceof FormError) {
                     UiSound.play(UiSound.EVENT.REFUSE);
                 }
@@ -347,26 +356,43 @@ export default {
             }
         };
 
+        // Ce que fait un bouton du dialogue une fois soumis : son action, puis
+        // la fermeture. Une action refusée — une `FormError`, comme toute autre
+        // erreur — affiche son message et laisse la fenêtre ouverte, rien n'étant
+        // joué. Le dialogue ne se ferme donc jamais seul (`closeOnSubmit: false`).
+        const submitWith = run => async (_event, _button, dialog) => {
+            try {
+                run(dialog.element);
+            } catch (error) {
+                ui.notifications.error(error.message);
+                if (!(error instanceof FormError)) {
+                    console.error("fq-card-engine | Bouton du dialogue de jeu en échec", error);
+                }
+                return;
+            }
+            await dialog.close();
+        };
+        const submitSelected = submitWith(playSelected);
+
         let buttons = severalChoices
-            ? ChoiceButtons.build(cardContents, mainButton, playSelected)
-            : {ok: {...mainButton(firstChoice), callback: playSelected}};
-        // Le bouton soumis à la touche Entrée (voir `playSelected`).
+            ? ChoiceButtons.build(cardContents, mainButton, submitSelected)
+            : [{action: "ok", ...mainButton(firstChoice), default: true, callback: submitSelected}];
+        // Le bouton que joue la touche Entrée (voir `playSelected`).
         const defaultButton = severalChoices ? ChoiceButtons.buttonId(0) : "ok";
 
         // Carte armée : « Annuler la préparation » prend la PLACE des boutons qui
         // la joueraient, masqués tant qu'elle est armée. Pour la jouer à la main —
         // ou l'armer autrement — le joueur annule d'abord sa préparation : la
         // fenêtre reste ouverte et retrouve ses boutons de jeu. Le clic est
-        // intercepté par le dialogue rendu (voir renderDialog) ; ce callback n'est
+        // intercepté par le dialogue rendu (voir `wire`) ; ce callback n'est
         // que le repli du bouton de Foundry, qui fermerait la fenêtre.
         if (preparation) {
-            buttons = {
-                ...buttons, unprepare: {
-                    icon: `<i class="fas fa-hourglass-end"></i>`,
-                    label: game.i18n.localize("FQCARDENGINE.CancelPreparedCard"),
-                    callback: () => PreparedCard.cancel(card)
-                }
-            };
+            buttons = [...buttons, {
+                action: "unprepare",
+                icon: "fas fa-hourglass-end",
+                label: game.i18n.localize("FQCARDENGINE.CancelPreparedCard"),
+                callback: submitWith(() => PreparedCard.cancel(card))
+            }];
         }
 
         // Défausse à la main : outil d'arbitrage réservé au MJ. Un joueur ne sort
@@ -376,31 +402,38 @@ export default {
         // détruire. Les cartes innées se défaussent comme les autres : la
         // distribution automatique les remettra en main.
         if (game.user?.isGM && !CardFqSystem.hasEphemeralChoice(card)) {
-            buttons = {
-                ...buttons, discard: {
-                    icon: `<i class="fas fa-trash"></i>`,
-                    label: game.i18n.localize("FQCARDENGINE.DiscardCard"),
-                    callback: html => {
-                        const {to, fd, cardContent} = this.getCardContent(html[0], cardContents, discards);
-                        ActorContext.runAs(character,
-                            () => PlayCard.discardCard(to, fd, cardContent, card, currentCards));
-                    }
-                }
-            };
+            buttons = [...buttons, {
+                action: "discard",
+                icon: "fas fa-trash",
+                label: game.i18n.localize("FQCARDENGINE.DiscardCard"),
+                callback: submitWith(root => {
+                    const {to, fd, cardContent} = this.getCardContent(root, cardContents, discards);
+                    ActorContext.runAs(character,
+                        () => PlayCard.discardCard(to, fd, cardContent, card, currentCards));
+                })
+            }];
         }
 
         // Ferme le dialogue « Jouer » déjà ouvert (le cas échéant) avant d'afficher
         // celui-ci : garantit une instance unique et déclenche le nettoyage du mode
-        // ciblage du précédent via son hook `closeDialog`.
+        // ciblage du précédent, à sa fermeture.
         if (openPlayDialog) {
             await openPlayDialog.close();
             openPlayDialog = null;
         }
 
-        Hooks.once("renderDialog", (app, _html) => {
-            const root = app.element instanceof HTMLElement ? app.element : app.element[0];
+        // Ce qu'il faut défaire à la fermeture de CE dialogue : posé à son rendu.
+        let cleanup = () => {};
+
+        // Câble le dialogue une fois rendu : `app` est le dialogue, `app.element`
+        // sa racine dans la page.
+        const wire = (app) => {
+            const root = app.element;
             openPlayDialog = app;
             DisplayCard.fitDescriptionSize(root);
+
+            // La croix du calque ferme le dialogue (celle de Foundry est masquée).
+            root.querySelector(".fq-play-close")?.addEventListener("click", () => app.close());
 
             // ── Panneau de ciblage actif + mode ciblage ──
             // Câblé AVANT le garde de navigation ci-dessous pour ne pas dépendre de la
@@ -647,9 +680,8 @@ export default {
                 };
                 if (severalChoices) {
                     ChoiceButtons.entries(root, cardContents).forEach(({cardContent: choice, button}) => {
-                        const {icon, label} = mainButton(choice);
                         const selected = choice === cardContent;
-                        button.innerHTML = `${icon} ${label}`;
+                        PlayFrame.paintButton(button, mainButton(choice));
                         setWaiting(button, selected && !!waitingTitle);
                         if (selected) {
                             button.title = waitingTitle ?? mainAction(choice);
@@ -659,10 +691,9 @@ export default {
                     });
                     return;
                 }
-                const okBtn = root.querySelector("button[data-button=\"ok\"]");
+                const okBtn = PlayFrame.button(root, "ok");
                 if (!okBtn) return;
-                const {icon, label} = mainButton(cardContent);
-                okBtn.innerHTML = `${icon} ${label}`;
+                PlayFrame.paintButton(okBtn, mainButton(cardContent));
                 setWaiting(okBtn, !!waitingTitle);
                 if (waitingTitle) {
                     okBtn.title = waitingTitle;
@@ -683,7 +714,7 @@ export default {
             // Branché AVANT les boutons de choix : le bouton entouré est jugé tel
             // qu'il était avant le clic.
             if (hasVariables) {
-                XyPills.guardPlay(root, button => button.dataset.button === "ok"
+                XyPills.guardPlay(root, button => button.dataset.action === "ok"
                     || button.classList.contains(ChoiceButtons.SELECTED_CLASS));
             }
 
@@ -701,6 +732,20 @@ export default {
                 refreshMainButton();
             });
             if (severalChoices || hasVariables) refreshMainButton();
+
+            // ── Touche Entrée : jouer le choix sélectionné ──
+            // Dès que le dialogue a le focus, Entrée joue la carte — comme le
+            // bouton principal, et quel que soit l'élément du dialogue qui porte
+            // le focus : un bouton de ciblage ou une pastille ne s'activent pas à
+            // sa place. Capté avant le navigateur, qui activerait sinon l'élément
+            // focalisé ou soumettrait le premier bouton du formulaire. Seule une
+            // zone de texte garde la touche : Entrée y reste un saut de ligne.
+            root.addEventListener("keydown", (event) => {
+                if (event.key !== "Enter" || event.target?.tagName === "TEXTAREA") return;
+                event.preventDefault();
+                event.stopPropagation();
+                submitSelected(event, null, app);
+            }, true);
 
             // ── Carte armée : annuler la préparation sans fermer la fenêtre ──
             // Le clic est intercepté en phase de capture, avant le bouton de
@@ -721,9 +766,9 @@ export default {
                     renderPanel();
                     refreshDescription();
                     refreshMainButton();
-                    // Comme à l'ouverture d'une carte ordinaire : la touche Entrée
-                    // soumet le bouton par défaut, qui doit donc avoir le focus.
-                    root.querySelector(".dialog-buttons .dialog-button.default")?.focus();
+                    // Comme à l'ouverture d'une carte ordinaire : le bouton par
+                    // défaut porte le focus, la touche Entrée joue donc la carte.
+                    PlayFrame.button(root, defaultButton)?.focus();
                 };
                 let disarming = null;
                 root.addEventListener("click", (event) => {
@@ -739,11 +784,10 @@ export default {
                         });
                 }, true);
             }
-            // Nettoyage obligatoire à la fermeture de CETTE dialog : retirer le hook
+            // Nettoyage obligatoire à la fermeture de CE dialogue : retirer le hook
             // targetToken (pas de fuite), enlever la barre et revenir à l'outil « select »
             // si on ferme en plein ciblage.
-            Hooks.once("closeDialog", (closedApp) => {
-                if (closedApp !== app) return;
+            cleanup = () => {
                 if (openPlayDialog === app) openPlayDialog = null;
                 Hooks.off("targetToken", targetHookId);
                 ZoneTargeting.clearPlacement();
@@ -752,7 +796,11 @@ export default {
                 if (root.classList.contains("fq-targeting-mode")) {
                     ui.controls?.activate?.({control: "tokens", tool: "select"});
                 }
-            });
+            };
+
+            // À l'ouverture, le bouton par défaut porte le focus : la touche
+            // Entrée joue la carte sans qu'il faille d'abord cliquer la fenêtre.
+            PlayFrame.button(root, defaultButton)?.focus();
 
             const prevBtn = root.querySelector(".fq-play-nav--prev");
             const nextBtn = root.querySelector(".fq-play-nav--next");
@@ -780,16 +828,20 @@ export default {
                 if (currentIndex >= handCards.length - 1 || nextBtn.disabled) return;
                 navigate(currentIndex + 1);
             });
-        });
+        };
 
-        Dialog.wait({
+        // Le contenu est remis à Foundry comme un ÉLÉMENT : une chaîne serait
+        // nettoyée par `foundry.utils.cleanHTML`, qui n'a pas à juger le SVG de la
+        // carte ni les attributs du gabarit.
+        const content = document.createElement("div");
+        content.innerHTML = html;
+
+        wire(await PlayFrame.open({
             title: game.i18n.localize("FQCARDENGINE.PlayCard"),
-            content: html,
-            close: () => null,
+            content,
             buttons,
-            default: defaultButton,
-            options: {jQuery: false, height: "80%"},
-        });
+            onClose: () => cleanup()
+        }));
 
     },
 
@@ -1016,7 +1068,10 @@ export default {
      * @returns {{to: Cards, fd: object, cardContent: object}} La cible, les données de formulaire et le choix retenu.
      */
     getCardContent(html, cardContents, discards) {
-        const form = html.querySelector("form.cards-dialog");
+        // Les champs du gabarit (`.cards-dialog`) vivent dans le formulaire du
+        // dialogue, celui que Foundry pose autour du contenu et des boutons : un
+        // formulaire ne s'imbrique pas dans un autre.
+        const form = html.querySelector(".cards-dialog")?.closest("form") ?? html.querySelector("form");
         let fde = new foundry.applications.ux.FormDataExtended(form);
         let fd = fde.object;
         if (!fd) {

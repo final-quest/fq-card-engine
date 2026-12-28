@@ -2,8 +2,9 @@ import {describe, expect, test, vi} from "vitest";
 import ChoiceButtons from "../../src/domain/interface/window/choice-buttons.js";
 
 /**
- * Construit la racine d'un dialogue rendu : le champ caché du choix sélectionné
- * et un bouton Foundry par choix, dans l'ordre de la carte.
+ * Construit la racine d'un dialogue rendu, comme Foundry la monte : UN
+ * formulaire, qui enveloppe le champ caché du choix sélectionné et le pied des
+ * boutons — un bouton par choix, dans l'ordre de la carte, puis « Défausser ».
  *
  * @param {object[]} cardContents - Les choix de la carte.
  * @param {string}   [selected]   - Le nom du choix sélectionné à l'ouverture (le premier par défaut).
@@ -11,14 +12,32 @@ import ChoiceButtons from "../../src/domain/interface/window/choice-buttons.js";
  * @returns {HTMLElement} La racine du dialogue.
  */
 function makeRoot(cardContents, selected = cardContents[0]?.name) {
-    const root = document.createElement("div");
+    const root = document.createElement("dialog");
     const buttons = cardContents
-        .map((_cardContent, index) => `<button data-button="${ChoiceButtons.buttonId(index)}"><i></i> x</button>`)
+        .map((_cardContent, index) => `<button data-action="${ChoiceButtons.buttonId(index)}"><i></i> x</button>`)
         .join("");
-    root.innerHTML = `<form class="cards-dialog"><input type="hidden" name="nameContent"/></form>
-        <div class="dialog-buttons">${buttons}<button data-button="discard"></button></div>`;
+    root.innerHTML = `<form><div class="cards-dialog"><input type="hidden" name="nameContent"/></div>
+        <footer>${buttons}<button data-action="discard"></button></footer></form>`;
     root.querySelector("input").value = selected;
     return root;
+}
+
+/**
+ * Pose sur la fenêtre l'écouteur de Foundry : il soumet le dialogue au clic
+ * d'un de ses boutons. Il écoute la FENÊTRE, en phase de remontée — un écouteur
+ * du module posé en capture passe donc avant lui.
+ *
+ * @param {HTMLElement} root - La racine du dialogue.
+ *
+ * @returns {Function} L'espion, appelé avec l'action du bouton soumis.
+ */
+function listenLikeFoundry(root) {
+    const submitted = vi.fn();
+    root.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-action]");
+        if (button) submitted(button.dataset.action);
+    });
+    return submitted;
 }
 
 /**
@@ -28,7 +47,7 @@ function makeRoot(cardContents, selected = cardContents[0]?.name) {
  * @returns {HTMLElement} Le bouton de ce choix.
  */
 function choiceButton(root, index) {
-    return root.querySelector(`button[data-button="${ChoiceButtons.buttonId(index)}"]`);
+    return root.querySelector(`button[data-action="${ChoiceButtons.buttonId(index)}"]`);
 }
 
 describe("ChoiceButtons", () => {
@@ -37,13 +56,23 @@ describe("ChoiceButtons", () => {
     describe("build", () => {
         test("un bouton par choix, dans l'ordre de la carte, tous sur le même callback", () => {
             const callback = vi.fn();
-            const describeChoice = (cardContent) => ({icon: "<i></i>", label: cardContent.name.toUpperCase()});
+            const describeChoice = (cardContent) => ({
+                icon: "fas fa-bolt", label: cardContent.name.toUpperCase(), text: cardContent.name
+            });
 
             const buttons = ChoiceButtons.build(cardContents, describeChoice, callback);
 
-            expect(Object.keys(buttons)).toEqual(["choice0", "choice1", "choice2"]);
-            expect(buttons.choice1).toEqual({icon: "<i></i>", label: "GIVRE", callback});
-            expect(buttons.choice0.callback).toBe(buttons.choice2.callback);
+            expect(buttons.map(button => button.action)).toEqual(["choice0", "choice1", "choice2"]);
+            expect(buttons[1]).toEqual({
+                action: "choice1", icon: "fas fa-bolt", label: "GIVRE", text: "givre", default: false, callback
+            });
+            expect(buttons[0].callback).toBe(buttons[2].callback);
+        });
+
+        test("le premier choix est le bouton par défaut du dialogue, et lui seul", () => {
+            const buttons = ChoiceButtons.build(cardContents, () => ({icon: "", label: "", text: ""}), vi.fn());
+
+            expect(buttons.map(button => button.default)).toEqual([true, false, false]);
         });
     });
 
@@ -77,18 +106,17 @@ describe("ChoiceButtons", () => {
             ChoiceButtons.bind(root, cardContents, vi.fn());
 
             const stack = root.querySelector(`.${ChoiceButtons.STACK_CLASS}`);
-            expect([...stack.children].map(button => button.dataset.button)).toEqual(["choice0", "choice1", "choice2"]);
+            expect([...stack.children].map(button => button.dataset.action)).toEqual(["choice0", "choice1", "choice2"]);
             // La pile prend la place des boutons, les autres restent où ils étaient.
-            expect([...root.querySelector(".dialog-buttons").children].map(child => child.className || child.dataset.button))
+            expect([...root.querySelector("footer").children].map(child => child.className || child.dataset.action))
                 .toEqual([ChoiceButtons.STACK_CLASS, "discard"]);
         });
 
         test("un premier clic sélectionne le choix sans atteindre le bouton", () => {
             const root = makeRoot(cardContents);
             const onSelect = vi.fn();
-            // L'écouteur de Foundry, posé sur le bouton lui-même : il jouerait la carte.
-            const foundryClick = vi.fn();
-            choiceButton(root, 2).addEventListener("click", foundryClick);
+            // L'écouteur de Foundry : il jouerait la carte.
+            const foundryClick = listenLikeFoundry(root);
             ChoiceButtons.bind(root, cardContents, onSelect);
 
             choiceButton(root, 2).click();
@@ -103,36 +131,36 @@ describe("ChoiceButtons", () => {
         test("un clic sur le choix déjà entouré atteint le bouton : Foundry joue la carte", () => {
             const root = makeRoot(cardContents);
             const onSelect = vi.fn();
-            const foundryClick = vi.fn();
-            choiceButton(root, 0).addEventListener("click", foundryClick);
+            const foundryClick = listenLikeFoundry(root);
             ChoiceButtons.bind(root, cardContents, onSelect);
 
             choiceButton(root, 0).click();
 
-            expect(foundryClick).toHaveBeenCalledOnce();
+            expect(foundryClick).toHaveBeenCalledExactlyOnceWith("choice0");
             expect(onSelect).not.toHaveBeenCalled();
         });
 
         test("le second clic sur un choix fraîchement sélectionné le joue", () => {
             const root = makeRoot(cardContents);
-            const foundryClick = vi.fn();
-            choiceButton(root, 1).addEventListener("click", foundryClick);
+            const foundryClick = listenLikeFoundry(root);
             ChoiceButtons.bind(root, cardContents, vi.fn());
 
             choiceButton(root, 1).click();
             choiceButton(root, 1).click();
 
-            expect(foundryClick).toHaveBeenCalledOnce();
+            expect(foundryClick).toHaveBeenCalledExactlyOnceWith("choice1");
             expect(root.querySelector("input").value).toBe("givre");
         });
 
         test("un clic sur l'icône d'un bouton vaut un clic sur le bouton", () => {
             const root = makeRoot(cardContents);
             const onSelect = vi.fn();
+            const foundryClick = listenLikeFoundry(root);
             ChoiceButtons.bind(root, cardContents, onSelect);
 
             choiceButton(root, 1).querySelector("i").click();
 
+            expect(foundryClick).not.toHaveBeenCalled();
             expect(root.querySelector("input").value).toBe("givre");
             expect(onSelect).toHaveBeenCalledExactlyOnceWith(cardContents[1]);
         });
@@ -140,27 +168,25 @@ describe("ChoiceButtons", () => {
         test("les autres boutons du dialogue ne sont pas interceptés", () => {
             const root = makeRoot(cardContents);
             const onSelect = vi.fn();
-            const discardClick = vi.fn();
-            root.querySelector("button[data-button=\"discard\"]").addEventListener("click", discardClick);
+            const foundryClick = listenLikeFoundry(root);
             ChoiceButtons.bind(root, cardContents, onSelect);
 
-            root.querySelector("button[data-button=\"discard\"]").click();
+            root.querySelector("button[data-action=\"discard\"]").click();
 
-            expect(discardClick).toHaveBeenCalledOnce();
+            expect(foundryClick).toHaveBeenCalledExactlyOnceWith("discard");
             expect(onSelect).not.toHaveBeenCalled();
             expect(root.querySelector("input").value).toBe("feu");
         });
 
         test("carte à un seul choix (ni champ caché ni bouton de choix) : rien n'est branché", () => {
-            const root = document.createElement("div");
-            root.innerHTML = "<form class=\"cards-dialog\"></form><button data-button=\"ok\"></button>";
-            const okClick = vi.fn();
-            root.querySelector("button").addEventListener("click", okClick);
+            const root = document.createElement("dialog");
+            root.innerHTML = "<form><div class=\"cards-dialog\"></div><footer><button data-action=\"ok\"></button></footer></form>";
+            const foundryClick = listenLikeFoundry(root);
 
             ChoiceButtons.bind(root, [{name: ""}], vi.fn());
             root.querySelector("button").click();
 
-            expect(okClick).toHaveBeenCalledOnce();
+            expect(foundryClick).toHaveBeenCalledExactlyOnceWith("ok");
         });
     });
 });

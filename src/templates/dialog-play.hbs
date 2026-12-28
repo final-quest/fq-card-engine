@@ -87,12 +87,12 @@
         <div class="fq-play-prepared-targets"></div>
     </div>
 
-    <button class="fq-play-close" onclick="$(this).closest('.app').find('.header-button.close').trigger('click')">
+    <button type="button" class="fq-play-close">
         <svg viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" width="24" height="24">
             <path d="M1 1L11 11M11 1L1 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
         </svg>
     </button>
-    <button class="fq-play-nav fq-play-nav--prev" data-action="prev">
+    <button type="button" class="fq-play-nav fq-play-nav--prev">
         <svg viewBox="0 0 10 16" fill="none" xmlns="http://www.w3.org/2000/svg" width="20" height="32">
             <path d="M8 2L2 8L8 14" stroke="currentColor" stroke-width="3" stroke-linecap="round"
                   stroke-linejoin="round"/>
@@ -143,7 +143,7 @@
 
     </div>
 
-    <button class="fq-play-nav fq-play-nav--next" data-action="next">
+    <button type="button" class="fq-play-nav fq-play-nav--next">
         <svg viewBox="0 0 10 16" fill="none" xmlns="http://www.w3.org/2000/svg" width="20" height="32">
             <path d="M2 2L8 8L2 14" stroke="currentColor" stroke-width="3" stroke-linecap="round"
                   stroke-linejoin="round"/>
@@ -153,7 +153,9 @@
     {{!-- Zone des options flottantes --}}
     <div class="fq-play-options">
 
-        <form class="cards-dialog fq-play-form">
+        {{!-- Les champs sont lus dans le formulaire du dialogue, que Foundry pose
+              autour du contenu et des boutons : pas de formulaire imbriqué ici. --}}
+        <div class="cards-dialog fq-play-form">
 
             {{!-- Statut --}}
             {{#if hasBeenPlayed}}
@@ -225,7 +227,7 @@
                 </div>
             {{/if}}
 
-        </form>
+        </div>
 
     </div>
 

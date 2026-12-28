@@ -18,7 +18,7 @@
  */
 export default class ChoiceButtons {
 
-    /** Préfixe de l'identifiant Foundry d'un bouton de choix (`choice0`, `choice1`…). */
+    /** Préfixe de l'action Foundry d'un bouton de choix (`choice0`, `choice1`…). */
     static #PREFIX = "choice";
 
     /** Classe posée sur le bouton du choix sélectionné. */
@@ -30,7 +30,7 @@ export default class ChoiceButtons {
     /**
      * @param {number} index - Le rang du choix dans la carte.
      *
-     * @returns {string} L'identifiant du bouton de ce choix dans le dialogue.
+     * @returns {string} L'action du bouton de ce choix dans le dialogue.
      */
     static buttonId(index) {
         return `${ChoiceButtons.#PREFIX}${index}`;
@@ -38,17 +38,23 @@ export default class ChoiceButtons {
 
     /**
      * Construit les boutons du dialogue, un par choix et dans l'ordre de la carte.
+     * Le premier est le bouton par défaut du dialogue.
      *
      * @param {object[]} cardContents - Les choix de la carte.
-     * @param {function(object): {icon: string, label: string}} describe - L'icône et le
-     *        libellé (HTML) du bouton d'un choix.
+     * @param {function(object): {icon: string, label: string, text: string}} describe - Les
+     *        classes de l'icône et le libellé du bouton d'un choix (échappé, et en clair).
      * @param {Function} callback - Le callback commun : jouer le choix sélectionné.
      *
-     * @returns {Object<string, {icon: string, label: string, callback: Function}>} Les boutons.
+     * @returns {Array<{action: string, icon: string, label: string, text: string, default: boolean, callback: Function}>}
+     *          Les boutons.
      */
     static build(cardContents, describe, callback) {
-        return Object.fromEntries(cardContents.map((cardContent, index) =>
-            [ChoiceButtons.buttonId(index), {...describe(cardContent), callback}]));
+        return cardContents.map((cardContent, index) => ({
+            action: ChoiceButtons.buttonId(index),
+            ...describe(cardContent),
+            default: index === 0,
+            callback
+        }));
     }
 
     /**
@@ -63,7 +69,7 @@ export default class ChoiceButtons {
         return cardContents
             .map((cardContent, index) => ({
                 cardContent,
-                button: root.querySelector(`button[data-button="${ChoiceButtons.buttonId(index)}"]`)
+                button: root.querySelector(`button[data-action="${ChoiceButtons.buttonId(index)}"]`)
             }))
             .filter(entry => entry.button);
     }

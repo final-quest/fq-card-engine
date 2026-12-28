@@ -3,16 +3,17 @@ import XyPills from "../../src/domain/interface/window/xy-pills.js";
 import {makeXyRowsHtml} from "../factories.js";
 
 /**
- * Construit la racine jsdom d'un dialogue : les rangées de pastilles demandées,
- * le bouton « Jouer » et un bouton étranger au jeu de la carte.
+ * Construit la racine jsdom d'un dialogue, comme Foundry la monte : UN
+ * formulaire, qui enveloppe les rangées de pastilles demandées et le pied des
+ * boutons — « Jouer » et un bouton étranger au jeu de la carte.
  *
  * @param {string[]} [variables] Les variables demandées (`XXX`, `YYY`).
  * @returns {HTMLElement} La racine du dialogue.
  */
 function makeRoot(variables = ["XXX"]) {
-    const root = document.createElement("div");
-    root.innerHTML = `<form class="cards-dialog">${makeXyRowsHtml(variables)}</form>
-        <div class="dialog-buttons"><button data-button="ok"><i></i> Jouer</button><button data-button="discard"></button></div>`;
+    const root = document.createElement("dialog");
+    root.innerHTML = `<form><div class="cards-dialog">${makeXyRowsHtml(variables)}</div>
+        <footer><button data-action="ok"><i></i> Jouer</button><button data-action="discard"></button></footer></form>`;
     return root;
 }
 
@@ -35,7 +36,7 @@ function pill(root, value, variable = "XXX") {
     return pills(root, variable).find(candidate => candidate.dataset.value === String(value));
 }
 
-const isPlayButton = button => button.dataset.button === "ok";
+const isPlayButton = button => button.dataset.action === "ok";
 
 describe("XyPills", () => {
     let root;
@@ -267,20 +268,23 @@ describe("XyPills", () => {
             XyPills.bind(root, vi.fn());
             XyPills.render(root, "XXX", {min: 1, max: 4});
             XyPills.guardPlay(root, isPlayButton);
-            // L'écouteur de Foundry sur le bouton : il soumettrait le dialogue.
+            // L'écouteur de Foundry, posé sur la fenêtre : il soumettrait le dialogue
+            // au clic d'un de ses boutons.
             foundryClick = vi.fn();
-            root.querySelectorAll(".dialog-buttons button").forEach(button => button.addEventListener("click", foundryClick));
+            root.addEventListener("click", (event) => {
+                if (event.target.closest("footer button")) foundryClick();
+            });
         });
 
         test("tant que X attend sa valeur, le clic sur « Jouer » n'atteint pas le bouton et fait clignoter la rangée", () => {
-            root.querySelector("button[data-button=\"ok\"]").click();
+            root.querySelector("button[data-action=\"ok\"]").click();
 
             expect(foundryClick).not.toHaveBeenCalled();
             expect(root.querySelector(".fq-play-xy-row").classList.contains(XyPills.NUDGE_CLASS)).toBe(true);
         });
 
         test("le clic sur l'icône du bouton est arrêté lui aussi", () => {
-            root.querySelector("button[data-button=\"ok\"] i").click();
+            root.querySelector("button[data-action=\"ok\"] i").click();
 
             expect(foundryClick).not.toHaveBeenCalled();
         });
@@ -288,13 +292,13 @@ describe("XyPills", () => {
         test("une fois X choisi, le clic sur « Jouer » poursuit sa route", () => {
             pill(root, 2).click();
 
-            root.querySelector("button[data-button=\"ok\"]").click();
+            root.querySelector("button[data-action=\"ok\"]").click();
 
             expect(foundryClick).toHaveBeenCalledTimes(1);
         });
 
         test("les autres boutons du dialogue ne sont jamais arrêtés", () => {
-            root.querySelector("button[data-button=\"discard\"]").click();
+            root.querySelector("button[data-action=\"discard\"]").click();
 
             expect(foundryClick).toHaveBeenCalledTimes(1);
             expect(root.querySelector(".fq-play-xy-row").classList.contains(XyPills.NUDGE_CLASS)).toBe(false);
@@ -308,7 +312,7 @@ describe("XyPills", () => {
             XyPills.guardPlay(root, isPlayButton);
             pill(root, 1, "XXX").click();
 
-            root.querySelector("button[data-button=\"ok\"]").click();
+            root.querySelector("button[data-action=\"ok\"]").click();
 
             const [xRow, yRow] = root.querySelectorAll(".fq-play-xy-row");
             expect(xRow.classList.contains(XyPills.NUDGE_CLASS)).toBe(false);
