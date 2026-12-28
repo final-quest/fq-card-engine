@@ -508,7 +508,21 @@ describe("PlayCard", () => {
             expect(statuses()).not.toContain("FQCARDENGINE.InfoMsgReplayableSpell");
         });
 
-        test("la dernière charge part à la défausse", async () => {
+        test("l'avant-dernière charge : la carte reste en main et annonce la charge qui lui reste", async () => {
+            const cardContent = {replayable: "2"};
+            const card = makeCard();
+            const currentCards = {pass: vi.fn().mockResolvedValue()};
+
+            await PlayCard.callBackplayCard({}, {}, cardContent, false, [{replayable: "2"}], currentCards, card);
+
+            expect(currentCards.pass).not.toHaveBeenCalled();
+            expect(CardEffect.rewriteCardContent).toHaveBeenCalledWith(
+                card, expect.anything(), {replayable: 1, hasBeenPlayed: true});
+            expect(statuses()).toContain("FQCARDENGINE.InfoMsgRemainingCharge");
+            expect(statuses()).toContain("\"remainingCharge\":1");
+        });
+
+        test("la dernière charge part à la défausse, sans annoncer qu'elle reste en main", async () => {
             const cardContent = {replayable: "1"};
             const card = makeCard();
             const currentCards = {pass: vi.fn().mockResolvedValue()};
@@ -517,6 +531,23 @@ describe("PlayCard", () => {
 
             expect(CardEffect.rewriteCardContent).not.toHaveBeenCalled();
             expect(currentCards.pass).toHaveBeenCalled();
+            expect(statuses()).not.toContain("FQCARDENGINE.InfoMsgRemainingCharge");
+        });
+
+        test.each([
+            ["0", "une caractéristique à 0"],
+            ["-1", "une caractéristique négative"]
+        ])("un nombre de charges de %s (%s) : la carte se joue une fois et part, sans charge négative annoncée", async replayable => {
+            const cardContent = {replayable};
+            const card = makeCard();
+            const currentCards = {pass: vi.fn().mockResolvedValue()};
+
+            await PlayCard.callBackplayCard({}, {}, cardContent, false, [{replayable}], currentCards, card);
+
+            expect(CardEffect.rewriteCardContent).not.toHaveBeenCalled();
+            expect(currentCards.pass).toHaveBeenCalled();
+            expect(statuses()).not.toContain("FQCARDENGINE.InfoMsgRemainingCharge");
+            expect(statuses()).not.toContain("remainingCharge");
         });
     });
 

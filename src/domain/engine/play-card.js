@@ -157,14 +157,19 @@ export default class PlayCard {
                     {actor: Constants.actorCurrent, color: SUCCESS_COLOR});
             } else if (cardContent?.replayable) {
                 cardContent.replayable = RollService.rollResultSync(cardContent.replayable);
+                // Le message dit « reste dans votre main » : il ne paraît que si une
+                // charge reste vraiment. La dernière charge part à la défausse sans
+                // un mot, comme une carte ordinaire — et un nombre de charges qui se
+                // résout à 0 ou moins (`@cha` avec un modificateur nul) aussi, au lieu
+                // d'annoncer « 0 » ou « -1 charge(s) restante(s) ».
                 if (Number(cardContent?.replayable) > 1) {
                     CardEffect.rewriteCardContent(card, initCardContents, {
                         replayable: Number(cardContent?.replayable) - 1, hasBeenPlayed: true
                     });
+                    createStatus(game.i18n.format("FQCARDENGINE.InfoMsgRemainingCharge",
+                        {remainingCharge: Number(cardContent.replayable) - 1}),
+                    {actor: Constants.actorCurrent, color: SUCCESS_COLOR});
                 }
-                createStatus(game.i18n.format("FQCARDENGINE.InfoMsgRemainingCharge",
-                    {remainingCharge: Number(cardContent.replayable) - 1}),
-                {actor: Constants.actorCurrent, color: SUCCESS_COLOR});
             }
         }
 
