@@ -123,7 +123,7 @@
               ],
               "minionsOnZone": false,
               "executeEval": "",
-              "sound": "modules/fq-card-engine/sounds/specific_spells/incantation.mp3",
+              "sound": "specific_spells/incantation.mp3",
               "visual": {
                 "path": "jb2a.magic_signs.circle.02.transmutation.intro.yellow",
                 "onTarget": false

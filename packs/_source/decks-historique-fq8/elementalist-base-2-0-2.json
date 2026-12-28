@@ -1455,7 +1455,7 @@
                 }
               ],
               "replayable": "passif",
-              "sound": "modules/fq-card-engine/sounds/specific_spells/incantation.mp3",
+              "sound": "specific_spells/incantation.mp3",
               "name": "",
               "messages": [],
               "minions": [],
