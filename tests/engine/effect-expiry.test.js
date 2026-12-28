@@ -37,6 +37,18 @@ function delayedHeal(duration = {value: 1, units: "rounds"}) {
 }
 
 describe("EffectExpiry.forCarrier", () => {
+    it("reconnaît le tic d'un effet recopié d'un objet, dont les changements sont sous system.changes", () => {
+        const effect = {
+            name: "Regrowth",
+            system: {changes: [{key: "system.fq.bonus.dot", value: "-3", type: "add"}]},
+            duration: {value: 2, units: "rounds", expiry: null}
+        };
+
+        expect(EffectExpiry.forCarrier(effect, CASTER, combatOf(CASTER)).duration)
+            .toEqual({value: 2, units: "rounds", expiry: "turnEnd"});
+        expect(EffectExpiry.forCarrier(effect, ALLY, combatOf(CASTER))).toBe(effect);
+    });
+
     it("posé sur le combattant dont c'est le tour : expire à la fin de ce tour", () => {
         const effect = delayedHeal();
 

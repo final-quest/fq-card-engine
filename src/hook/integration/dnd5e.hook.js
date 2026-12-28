@@ -8,6 +8,7 @@ import {socket} from "./socketlib.hook.js";
 import Constants from "../../domain/constants.js";
 import Facing from "../../domain/engine/shared/facing.js";
 import Fx from "../../domain/engine/shared/fx.js";
+import ActivityEffects from "../../domain/engine/shared/activity-effects.js";
 import TargetingPredicates from "../../domain/engine/shared/targeting-predicates.js";
 import TokenRef from "../../domain/engine/shared/token-ref.js";
 import CombatRef from "../../domain/engine/shared/combat-ref.js";
@@ -129,6 +130,34 @@ const activityReachInCases = (range, actor) => {
 const fqPublishesDamageRoll = (activity) => !!activity?.item?.actor
     && ROLL_CONSUMING_TYPES.includes(activity?.type);
 
+/**
+ * L'activité a-t-elle quelque chose à JETER — une formule de dégâts ou de soin ?
+ *
+ * Un tir paralysant ou un cri étourdissant n'en ont pas : dnd5e ne leur jette
+ * alors aucun dé, `dnd5e.rollDamageV2` ne vient jamais, et c'est ce hook qui
+ * porte la résolution du moteur. Une telle activité se résout donc sans jet
+ * (cf. `dnd5e.postUseActivity`).
+ *
+ * C'est dnd5e qui le dit (`getDamageConfig`), pour ne pas refaire sa lecture
+ * des dégâts de base d'une arme ou de ses munitions. Dans le doute — une
+ * activité qui ne sait pas répondre — elle est tenue pour jetable : rien ne
+ * change pour elle.
+ *
+ * @param {object} activity - L'activité dnd5e.
+ *
+ * @returns {boolean} False si aucun dé ne sera jeté pour elle.
+ */
+const rollsDamage = (activity) => {
+    if (typeof activity?.getDamageConfig !== "function") {
+        return true;
+    }
+    try {
+        return (activity.getDamageConfig({})?.rolls?.length ?? 0) > 0;
+    } catch {
+        return true;
+    }
+};
+
 // Sous « Limitation des droits du joueur », les menus contextuels des feuilles
 // ne proposent plus ce que le mode jeu verrouillé interdit déjà : modifier,
 // dupliquer ou supprimer un objet, un effet ou une activité.
@@ -201,8 +230,22 @@ Hooks.on("dnd5e.postUseActivity", (activity) => {
     // qui attend un clic sur le bouton [Dégâts] de sa carte d'usage. Cette carte
     // n'étant plus publiée, le moteur déclenche le jet lui-même : sans quoi un
     // sort à sauvegarde ne se résoudrait jamais.
-    if (activity?.type === "save" && fqPublishesDamageRoll(activity)) {
-        activity.rollDamage({}, {configure: false});
+    if (fqPublishesDamageRoll(activity)) {
+        // Rien à jeter : aucun dé ne viendra déclencher la résolution, qui
+        // part donc d'ici — coût, sauvegardes, résultat, effets.
+        if (!rollsDamage(activity)) {
+            resolveActivity([null], activity);
+        } else if (activity.type === "save") {
+            activity.rollDamage({}, {configure: false});
+        }
+        return;
+    }
+    // Ce que le moteur ne résout pas (un utilitaire) garde sa carte d'usage,
+    // et avec elle le bouton qui pose ses effets sur autrui. Ses effets « sur
+    // soi » n'ont pas à l'attendre : celui qui agit les reçoit d'office, ce
+    // qu'un PNJ joué par une IA ne saurait pas cliquer.
+    if (activity?.actor && ActivityEffects.has(activity)) {
+        ActivityEffects.prepare(activity, {selfOnly: true}).then(pending => ActivityEffects.apply(pending));
     }
 });
 
@@ -216,7 +259,10 @@ Hooks.on("dnd5e.preRollAttackV2", (config, _dialog, _message) => {
     if (!fqPublishesDamageRoll(activity)) {
         return true;
     }
-    activity.rollDamage({}, {configure: false});
+    // Une attaque sans dégâts n'a rien à jeter : `postUseActivity` l'a résolue.
+    if (rollsDamage(activity)) {
+        activity.rollDamage({}, {configure: false});
+    }
     return false;
 });
 
@@ -237,7 +283,22 @@ Hooks.on("dnd5e.preRollDamageV2", (config, dialog, message) => {
     return true;
 });
 
-Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
+/**
+ * Résout une activité dnd5e dans le moteur : coût, jets par cible, résultat
+ * montré, puis ce qu'elle change dans la partie — effets, points de vie, FX —
+ * et ce qu'il en reste, le chat et le journal.
+ *
+ * Une activité qui jette des dégâts ou un soin passe ici une fois par jet
+ * (`dnd5e.rollDamageV2`). Celle qui n'a rien à jeter y passe une fois, avec un
+ * jet absent (`null`) : son coût, ses sauvegardes et ses effets se règlent de
+ * la même façon, sans montant.
+ *
+ * @param {Array<?object>} rolls   - Les jets de dnd5e, ou `[null]` sans jet.
+ * @param {object}         subject - L'activité dnd5e.
+ *
+ * @returns {Promise<void>}
+ */
+const resolveActivity = async (rolls, subject) => {
     const opportunity = OpportunityAttack.consumeContextFor(subject);
     const opportunityTarget = opportunity?.target ?? null;
     const item = subject.item;
@@ -263,6 +324,9 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
         heal: 0, damage: 0, minReach, maxReach, bonusCrit: 0, bonusEva: 0,
         hitProfile: HitProfile.ofActivity(subject)
     };
+    // Les effets de l'activité se décident une fois, au premier jet : une
+    // activité à plusieurs jets ne les pose pas plusieurs fois.
+    let effectsSettled = false;
     if (opportunityTarget) {
         cardContent.forcedTargets = [opportunityTarget];
     } else {
@@ -290,7 +354,12 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
             });
             let fxType;
             let playFx = false;
-            if (subject.type === "heal") {
+            if (!roll) {
+                // Rien à jeter : seule la sauvegarde des cibles se joue, pour
+                // savoir lesquelles subissent les effets — comme une carte
+                // sans dégâts (cf. `Damage.rollSaves`).
+                await Damage.rollSaves(item.actor, cardContent, report);
+            } else if (subject.type === "heal") {
                 cardContent.heal = roll.formula;
                 // Détail des dés relevé AVANT le jet de bonus : celui-ci repart du seul
                 // total et n'a plus de dés, alors que ce sont ceux de dnd5e qu'il faut montrer.
@@ -324,6 +393,15 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
                     {types: fxType ? [fxType] : [], properties}));
                 playFx = true;
             }
+            // Les effets que l'activité pose, décidés maintenant que les
+            // sauvegardes sont consignées : le rapport les montre, mais ils
+            // n'apparaîtront sur les jetons qu'une fois le résultat vu.
+            const pendingEffects = !effectsSettled && ActivityEffects.has(subject)
+                ? await ActivityEffects.prepare(subject,
+                    {targets: TargetingPredicates.resolveTargets(cardContent, item.actor), report})
+                : [];
+            effectsSettled = true;
+
             // Cibles figées avant l'animation. `forcedTargets` en porte déjà la
             // plupart — sélection retenue à l'usage, cible d'une attaque
             // d'opportunité — mais pas le cas d'un sort sans portée, qui retombe
@@ -356,6 +434,10 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
                 await socket.executeAsGM("consumeAttackEffects", ...consumption);
             }
 
+            // Les effets AVANT les points de vie, et après ceux que l'attaque
+            // vient de consommer — l'ordre d'une carte (`CardResolution`).
+            await ActivityEffects.apply(pendingEffects, frozenScene);
+
             if (token && playFx) {
                 await Fx.handleSpecialEffect(cardContent, resultArray, token, fxType, frozenTargets);
             }
@@ -385,7 +467,9 @@ Hooks.on("dnd5e.rollDamageV2", async (rolls, {subject}) => {
             loggedCost = null;
         }
     }
-});
+};
+
+Hooks.on("dnd5e.rollDamageV2", (rolls, {subject}) => resolveActivity(rolls, subject));
 
 /**
  * Les brouillons de l'étape « Cartes » en attente, par ACTEUR, de la fin de la

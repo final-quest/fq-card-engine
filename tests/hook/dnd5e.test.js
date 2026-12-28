@@ -8,6 +8,7 @@ import {registerResultPresenter} from "../../src/domain/engine/roll/result-prese
 import RollReport from "../../src/domain/engine/roll/roll-report.js";
 import Fx from "../../src/domain/engine/shared/fx.js";
 import OpportunityAttack from "../../src/domain/engine/reaction/opportunity-attack.js";
+import TargetingPredicates from "../../src/domain/engine/shared/targeting-predicates.js";
 
 vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
     socket: {
@@ -889,6 +890,281 @@ describe("integration/dnd5e", () => {
             expect(result).toBe(true);
             expect(dialog.configure).toBe(true);
             expect(message.create).toBe(true);
+        });
+    });
+
+    describe("effets d'une activité", () => {
+        const FQ_COST = {action: -3};
+        const cible = {id: "token-cible", name: "Lyrkhan", uuid: "Scene.s.Token.token-cible", actor: {effects: []}};
+        const autre = {id: "token-autre", name: "Momie", uuid: "Scene.s.Token.token-autre", actor: {effects: []}};
+
+        beforeEach(() => {
+            globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+            globalThis.ActiveEffect = {implementation: {create: vi.fn()}};
+            game.system = {grid: {distance: 5}};
+            game.canvas = {scene: {tokens: [{actorId: "actor-1", id: "token-1", name: "Scorpion"}]}};
+            socket.executeAsGM.mockReset();
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+            vi.spyOn(Constants, "myTargets").mockReturnValue([cible, autre]);
+            vi.spyOn(TargetingPredicates, "resolveTargets").mockReturnValue([cible, autre]);
+            vi.spyOn(Damage, "addCriticalEvasionToDamage").mockResolvedValue([
+                {targetTokenId: "token-cible", value: 4, type: "damageFQ"}
+            ]);
+        });
+
+        afterEach(() => {
+            socket.executeAsGM.mockReset();
+            registerResultPresenter(null);
+        });
+
+        /**
+         * L'effet d'un sort de PNJ, tel que son compendium le porte.
+         *
+         * @param {object}  [options]
+         * @param {boolean} [options.self] - Réglage DAE « s'applique à soi ».
+         *
+         * @returns {object} L'effet.
+         */
+        function effectOf({self = false} = {}) {
+            return {
+                _id: "effect-1", name: "Poisoned Sting", origin: null,
+                duration: {value: 4, units: "rounds", expiry: null},
+                flags: {dae: {selfTarget: self, stackable: "multi"}},
+                system: {changes: [{key: "system.fq.bonus.dot", value: "+1[poison]", type: "add"}]}
+            };
+        }
+
+        /**
+         * Une activité dnd5e qui désigne un effet de son objet.
+         *
+         * @param {object}   [options]
+         * @param {string}   [options.type]   - Le type d'activité.
+         * @param {object}   [options.effect] - L'effet de l'objet.
+         * @param {object[]} [options.rolls]  - Les jets que dnd5e lui prévoit ; aucun : rien à jeter.
+         *
+         * @returns {object} L'activité.
+         */
+        function activityOf({type = "attack", effect = effectOf(), rolls = [{}]} = {}) {
+            const actor = {id: "actor-1", system: {fq: {bonus: {damage: "", heal: ""}}}, effects: [], getRollData: () => ({})};
+            const item = {actor, name: "Poisoned Sting", system: {fq: FQ_COST}, effects: {get: () => effect}};
+            return {
+                item, actor, type, range: {value: 0, reach: 5}, target: {},
+                effects: [{_id: effect._id}],
+                getDamageConfig: () => ({rolls}),
+                rollDamage: vi.fn()
+            };
+        }
+
+        /**
+         * Les appels au MJ, dans l'ordre, par leur nom.
+         *
+         * @returns {string[]} Les noms des fonctions demandées au MJ.
+         */
+        function gmCalls() {
+            return socket.executeAsGM.mock.calls.map(call => call[0]);
+        }
+
+        describe("activité à dégâts (dnd5e.rollDamageV2)", () => {
+            const roll = {formula: "1d4", total: 3, options: {type: "poison"}};
+
+            it("pose l'effet sur chaque cible, par le MJ, avant les points de vie", async () => {
+                const hook = getHook("dnd5e.rollDamageV2");
+
+                await hook([roll], {subject: activityOf()});
+
+                const added = socket.executeAsGM.mock.calls.filter(call => call[0] === "addEffectForTarget");
+                expect(added.map(call => call[2])).toEqual(["Scene.s.Token.token-cible", "Scene.s.Token.token-autre"]);
+                expect(added[0][1]).toEqual(expect.objectContaining({name: "Poisoned Sting", origin: "FQ Effect"}));
+                expect(gmCalls().indexOf("addEffectForTarget")).toBeLessThan(gmCalls().indexOf("applyActorHpModification"));
+            });
+
+            it("ne pose l'effet qu'une fois le résultat montré", async () => {
+                const hook = getHook("dnd5e.rollDamageV2");
+                let presented = false;
+                let presentedWhenPosed;
+                registerResultPresenter(async () => {
+                    await new Promise(resolve => setTimeout(resolve, 5));
+                    presented = true;
+                });
+                socket.executeAsGM.mockImplementation((name) => {
+                    if (name === "addEffectForTarget") {
+                        presentedWhenPosed = presented;
+                    }
+                });
+
+                await hook([roll], {subject: activityOf()});
+
+                expect(presentedWhenPosed).toBe(true);
+            });
+
+            it("inscrit l'effet au rapport publié, sous chaque cible", async () => {
+                const hook = getHook("dnd5e.rollDamageV2");
+
+                await hook([roll], {subject: activityOf()});
+
+                const [, report] = ResultChatLog.publish.mock.calls[0];
+                expect(report.effects.map(entry => [entry.targetName, entry.effects])).toEqual([
+                    ["Lyrkhan", [{label: "Poisoned Sting", count: 1}]],
+                    ["Momie", [{label: "Poisoned Sting", count: 1}]]
+                ]);
+            });
+
+            it("une activité à plusieurs jets ne pose ses effets qu'une fois", async () => {
+                const hook = getHook("dnd5e.rollDamageV2");
+
+                await hook([roll, roll], {subject: activityOf()});
+
+                expect(gmCalls().filter(name => name === "addEffectForTarget")).toHaveLength(2);
+                expect(gmCalls().filter(name => name === "logCardPlayed")).toHaveLength(2);
+            });
+
+            it("un effet « sur soi » va à celui qui agit, sans passer par le MJ", async () => {
+                const hook = getHook("dnd5e.rollDamageV2");
+                const subject = activityOf({effect: effectOf({self: true})});
+
+                await hook([roll], {subject});
+
+                expect(ActiveEffect.implementation.create)
+                    .toHaveBeenCalledWith(expect.objectContaining({name: "Poisoned Sting"}), {parent: subject.actor});
+                expect(gmCalls()).not.toContain("addEffectForTarget");
+            });
+
+            it("une activité sans effet ne pose rien, et se résout comme avant", async () => {
+                const hook = getHook("dnd5e.rollDamageV2");
+                const subject = activityOf();
+                subject.effects = [];
+
+                await hook([roll], {subject});
+
+                expect(gmCalls()).not.toContain("addEffectForTarget");
+                expect(ActiveEffect.implementation.create).not.toHaveBeenCalled();
+                expect(gmCalls()).toEqual(["applyActorHpModification", "logCardPlayed"]);
+            });
+        });
+
+        describe("activité sans rien à jeter (dnd5e.postUseActivity)", () => {
+            /**
+             * Attend la fin de la résolution, que le hook lance sans l'attendre.
+             *
+             * @returns {Promise<void>}
+             */
+            async function resolved() {
+                await vi.waitFor(() => expect(gmCalls()).toContain("logCardPlayed"));
+            }
+
+            it("une attaque sans dégâts se résout quand même : coût payé, effet posé, résultat publié", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({rolls: []});
+
+                hook(activity);
+                await resolved();
+
+                expect(ResourceHandler.consumeResources).toHaveBeenCalledWith(FQ_COST, activity.actor);
+                expect(gmCalls().filter(name => name === "addEffectForTarget")).toHaveLength(2);
+                expect(ResultChatLog.publish).toHaveBeenCalledWith(activity.actor, expect.any(RollReport));
+                // Le coût est journalisé, et aucun montant : il n'y a pas eu de dégâts.
+                expect(socket.executeAsGM).toHaveBeenCalledWith("logCardPlayed", [],
+                    expect.objectContaining({damage: 0, heal: 0}), "actor-1", expect.any(Array), null, "token-1",
+                    expect.objectContaining({action: -3}), null);
+                // Ni dés, ni points de vie, ni FX de dégâts.
+                expect(activity.rollDamage).not.toHaveBeenCalled();
+                expect(Damage.addCriticalEvasionToDamage).not.toHaveBeenCalled();
+                expect(gmCalls()).not.toContain("applyActorHpModification");
+                expect(Fx.handleSpecialEffect).not.toHaveBeenCalled();
+            });
+
+            it("une sauvegarde sans dégâts fait sauvegarder les cibles, et l'effet épargne celle qui réussit", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                vi.spyOn(Damage, "rollSaves").mockImplementation(async (_actor, _content, report) => {
+                    report.hits.push(
+                        {kind: "save", targetTokenId: "token-cible", defended: true},
+                        {kind: "save", targetTokenId: "token-autre", defended: false});
+                });
+                const activity = activityOf({type: "save", rolls: []});
+
+                hook(activity);
+                await resolved();
+
+                expect(Damage.rollSaves).toHaveBeenCalledWith(activity.actor, expect.any(Object), expect.any(RollReport));
+                const added = socket.executeAsGM.mock.calls.filter(call => call[0] === "addEffectForTarget");
+                expect(added.map(call => call[2])).toEqual(["Scene.s.Token.token-autre"]);
+                expect(activity.rollDamage).not.toHaveBeenCalled();
+            });
+
+            it("une sauvegarde qui a des dégâts garde son chemin : son jet est déclenché, rien n'est résolu ici", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({type: "save"});
+
+                hook(activity);
+                await Promise.resolve();
+
+                expect(activity.rollDamage).toHaveBeenCalledWith({}, {configure: false});
+                expect(socket.executeAsGM).not.toHaveBeenCalled();
+            });
+
+            it("une attaque qui a des dégâts n'est pas résolue ici : son jet viendra", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf();
+
+                hook(activity);
+                await Promise.resolve();
+
+                expect(activity.rollDamage).not.toHaveBeenCalled();
+                expect(socket.executeAsGM).not.toHaveBeenCalled();
+            });
+
+            it("une activité qui ne sait pas dire ses jets est tenue pour jetable : rien ne change pour elle", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({type: "save"});
+                activity.getDamageConfig = () => {
+                    throw new Error("données de jet indisponibles");
+                };
+
+                hook(activity);
+                await Promise.resolve();
+
+                expect(activity.rollDamage).toHaveBeenCalledWith({}, {configure: false});
+                expect(socket.executeAsGM).not.toHaveBeenCalled();
+            });
+
+            it("le jet d'attaque de dnd5e reste écarté, sans demander un jet de dégâts qui n'existe pas", () => {
+                const hook = getHook("dnd5e.preRollAttackV2");
+                const activity = activityOf({rolls: []});
+
+                const result = hook({subject: activity}, {}, {});
+
+                expect(result).toBe(false);
+                expect(activity.rollDamage).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("activité que le moteur ne résout pas (utilitaire)", () => {
+            it("pose d'office son effet « sur soi » : un PNJ mené par l'IA ne clique sur rien", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({type: "utility", effect: effectOf({self: true})});
+
+                hook(activity);
+
+                await vi.waitFor(() => expect(ActiveEffect.implementation.create).toHaveBeenCalled());
+                expect(ActiveEffect.implementation.create)
+                    .toHaveBeenCalledWith(expect.objectContaining({name: "Poisoned Sting"}), {parent: activity.actor});
+                // Son coût a déjà été prélevé à l'usage : rien n'est résolu ici.
+                expect(socket.executeAsGM).not.toHaveBeenCalled();
+                expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
+            });
+
+            it("laisse son effet sur autrui à la carte d'usage de dnd5e", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({type: "utility"});
+
+                hook(activity);
+                await new Promise(resolve => setTimeout(resolve, 5));
+
+                expect(ActiveEffect.implementation.create).not.toHaveBeenCalled();
+                expect(socket.executeAsGM).not.toHaveBeenCalled();
+            });
         });
     });
 

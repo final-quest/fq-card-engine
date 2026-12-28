@@ -43,7 +43,10 @@ export default class EffectExpiry {
         if (!duration || duration.expiry || duration.units !== "rounds" || !(Number(duration.value) > 0)) {
             return effectData;
         }
-        if (!(effectData.changes ?? []).some(change => change?.key === TICK_KEY)) {
+        // Les deux formes de données : `changes` à la racine pour un effet de
+        // carte, `system.changes` pour un effet recopié d'un objet (cf.
+        // `ActivityEffects`).
+        if (!(effectData.system?.changes ?? effectData.changes ?? []).some(change => change?.key === TICK_KEY)) {
             return effectData;
         }
         const current = combat?.started ? combat.combatant?.actor : null;

@@ -1,6 +1,7 @@
 import ResourceHandler from "./resource-handler.js";
 import RollReport from "../roll/roll-report.js";
 import EffectExpiry from "./effect-expiry.js";
+import FormulaEffect from "./formula-effect.js";
 import RollService from "../roll/roll-service.js";
 import WeaponDamage from "../roll/weapon-damage.js";
 import HitProfile from "../roll/hit-profile.js";
@@ -610,8 +611,8 @@ export default class CardEffect {
             for (const change of effect.changes ?? []) {
                 // Les champs FORMULE ne sont jamais numérisés : leur valeur reste un
                 // morceau de formule, signé pour survivre à la concaténation.
-                if (CardEffect.#FORMULA_KEYS.includes(change.key)) {
-                    change.value = CardEffect.#signFormulaPart(change.value);
+                if (FormulaEffect.carries(change.key)) {
+                    change.value = FormulaEffect.sign(change.value);
                     continue;
                 }
                 if (change.key === "macro.execute") {
@@ -872,33 +873,6 @@ export default class CardEffect {
             return card.faces[card.face].img;
         }
         return card?.back?.img ?? null;
-    }
-
-    /**
-     * Les champs d'acteur qui portent une FORMULE et non un nombre : bonus de
-     * dégâts, bonus de soin et dégâts par tour.
-     *
-     * @type {ReadonlyArray<string>}
-     */
-    static #FORMULA_KEYS = Object.freeze(["system.fq.bonus.damage", "system.fq.bonus.heal", "system.fq.bonus.dot"]);
-
-    /**
-     * Prépare la valeur d'un changement sur un champ formule (`#FORMULA_KEYS`) :
-     * Foundry « additionne » un champ texte en le CONCATÉNANT, chaque morceau
-     * doit donc ouvrir sur son opérateur (`+1[poison]`, `-6`, `* 2`) — sans quoi
-     * trois effets `1` empilés feraient `111` au lieu de `+1+1+1`.
-     *
-     * Rien n'y est figé : la formule, types et dés compris, est lancée à chaque
-     * usage (jet de dégâts ou de soin, début de tour du porteur pour les dégâts
-     * par tour), et une référence `@` restante se résout sur le porteur.
-     *
-     * @param {string|number} value - La valeur saisie sur la carte.
-     *
-     * @returns {string} La valeur prête à être concaténée.
-     */
-    static #signFormulaPart(value) {
-        const text = String(value ?? "").trim();
-        return !text || /^[+\-*/%]/.test(text) ? text : `+${text}`;
     }
 
     /**
