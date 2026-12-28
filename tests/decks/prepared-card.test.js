@@ -203,6 +203,18 @@ describe("Carte réactive préparée — déclenchement automatique", () => {
         expect(card.unsetFlag).toHaveBeenCalledWith("fq-card-engine", PREPARED_FLAG);
     });
 
+    test("entre dans le jeu marquée comme déclenchée, sans toucher à l'instantané de sa préparation", async () => {
+        const card = fakeReactiveCard({fd: {XXX: 3}});
+        const {pile, playSpy} = mountPreparedTurn([card]);
+        const snapshot = PreparedCard.getPreparation(card).fd;
+
+        await PreparedCard.triggerPreparedCards();
+
+        // C'est cette marque qui fait révéler la carte à la table au lieu de l'envoyer de la main.
+        expect(playSpy.mock.calls[0][1]).toEqual({...snapshot, to: pile.id, triggered: true});
+        expect(snapshot.triggered).toBeUndefined();
+    });
+
     test("ne fait rien pendant le tour du porteur — aucune condition n'y est évaluée", async () => {
         const card = fakeReactiveCard();
         const {playSpy} = mountPreparedTurn([card], {

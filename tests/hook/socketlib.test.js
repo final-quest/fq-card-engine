@@ -1,8 +1,13 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import SocketGuard from "../../src/hook/integration/socket-guard.js";
+import ReactiveReveal from "../../src/domain/interface/window/reactive-reveal.js";
+import ReactiveAnnounce, {
+    registerReactiveRevealBroadcaster
+} from "../../src/domain/engine/reaction/reactive-announce.js";
+import Constants from "../../src/domain/constants.js";
 
-// Les 21 handlers enregistrés côté MJ par socket-lib.js au hook "socketlib.ready".
+// Les 22 handlers enregistrés côté MJ par socket-lib.js au hook "socketlib.ready".
 // Cette liste sert aussi de verrou pour T-04-03 (surface exposée) : tout
 // ajout/retrait de handler doit être reflété ici consciemment, et chacun ne
 // s'enregistre que sous le contrôle de `SocketGuard`.
@@ -40,7 +45,10 @@ const HANDLER_NAMES = [
     "vanishToken",
     // Purement visuel : n'écrit rien, se contente d'afficher chez les spectateurs
     // le rapport de jet que le lanceur vient de leur diffuser.
-    "showResultWindow"
+    "showResultWindow",
+    // Purement visuel : n'écrit rien, révèle chez chaque client, au-dessus du
+    // jeton de son porteur, la carte réactive qui vient de se déclencher.
+    "revealReactiveCard"
 ];
 
 describe("socket-lib", () => {
@@ -51,7 +59,7 @@ describe("socket-lib", () => {
         globalThis.FqCardEngineModule = undefined;
     });
 
-    it("enregistre les 21 handlers socket au hook socketlib.ready", () => {
+    it("enregistre les 22 handlers socket au hook socketlib.ready", () => {
         const registeredSocket = {register: vi.fn()};
         globalThis.socketlib = {registerModule: vi.fn(() => registeredSocket)};
         globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
@@ -72,6 +80,53 @@ describe("socket-lib", () => {
         expect(registeredSocket.register).toHaveBeenCalledTimes(HANDLER_NAMES.length);
         // Liaison vive (export let socket) : mise à jour après invocation du callback.
         expect(socket).toBeDefined();
+    });
+
+    describe("carte réactive qui se déclenche", () => {
+        const ANNOUNCEMENT = {
+            token: "Scene.fight.Token.tAmseht", card: "Cards.handAmseht.Card.riposte",
+            choice: "contre", xValue: 3, yValue: null, hidden: false
+        };
+
+        /**
+         * Joue le hook `socketlib.ready` et rend le socket qui en sort.
+         *
+         * @returns {object} Le socket enregistré.
+         */
+        function readySocket() {
+            const registeredSocket = {register: vi.fn(), executeForEveryone: vi.fn()};
+            globalThis.socketlib = {registerModule: vi.fn(() => registeredSocket)};
+            globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+            Hooks.once.mock.calls.find(c => c[0] === "socketlib.ready")[1]();
+            return registeredSocket;
+        }
+
+        afterEach(() => {
+            registerReactiveRevealBroadcaster(null);
+            vi.restoreAllMocks();
+        });
+
+        it("l'annonce du moteur part chez TOUS les clients, celui du porteur compris", () => {
+            const registeredSocket = readySocket();
+            vi.spyOn(Constants, "myToken", "get").mockReturnValue({uuid: ANNOUNCEMENT.token});
+
+            ReactiveAnnounce.announce({uuid: ANNOUNCEMENT.card, face: 0}, {name: "contre"}, {XXX: 3});
+
+            expect(registeredSocket.executeForEveryone)
+                .toHaveBeenCalledExactlyOnceWith("revealReactiveCard", ANNOUNCEMENT);
+        });
+
+        it("chaque client révèle la carte annoncée, sans rien attendre de sa mise en scène", () => {
+            const registeredSocket = readySocket();
+            // Une révélation qui ne finirait jamais ne doit retenir personne.
+            const show = vi.spyOn(ReactiveReveal, "show").mockReturnValue(new Promise(() => {}));
+            game.users.get = id => ({id, isGM: true});
+            const [, reveal] = registeredSocket.register.mock.calls.find(([name]) => name === "revealReactiveCard");
+
+            expect(reveal.call({socketdata: {userId: "gm"}}, ANNOUNCEMENT)).toBeUndefined();
+
+            expect(show).toHaveBeenCalledExactlyOnceWith(ANNOUNCEMENT);
+        });
     });
 
     it("ne tient de règle de contrôle que pour les actions enregistrées, et pour toutes", () => {

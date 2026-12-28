@@ -13,6 +13,7 @@ import {socket} from "../../src/hook/integration/socketlib.hook.js";
 import CardEffect from "../../src/domain/engine/shared/card-effect.js";
 import CardResolution from "../../src/domain/engine/shared/card-resolution.js";
 import CardPlayAnimation from "../../src/domain/interface/window/card-play-animation.js";
+import ReactiveAnnounce from "../../src/domain/engine/reaction/reactive-announce.js";
 import UiSound from "../../src/domain/interface/ui-sound.js";
 // La résolution de la carte est remplacée : ces tests s'arrêtent au moment où
 // le jeu lui passe la main.
@@ -223,6 +224,85 @@ describe("PlayCard", () => {
                 playableCard());
 
             expect(play).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("carte réactive qui se déclenche : annoncée à la table, pas envolée de la main", () => {
+        let play;
+        let announce;
+
+        beforeEach(() => {
+            play = vi.spyOn(CardPlayAnimation, "play").mockResolvedValue();
+            announce = vi.spyOn(ReactiveAnnounce, "announce").mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            play.mockRestore();
+            announce.mockRestore();
+            DiscardCost.pay.mockRestore?.();
+            CardEffect.checkIfCanUseCard.mockReturnValue(true);
+        });
+
+        const playableCard = () => ({
+            id: "mockCardId", _id: "mockCardId",
+            back: {img: "mockImg"}, origin: {name: "mockName"}, flags: {}
+        });
+        const hand = () => ({pass: vi.fn().mockResolvedValue()});
+
+        test("elle s'annonce avec la carte, le choix joué et l'instantané de sa préparation", async () => {
+            const card = playableCard();
+            const cardContent = {name: "contre", damage: "2d6[fire]"};
+            const fd = {XXX: 3, triggered: true};
+
+            await PlayCard.callBackplayCard({}, fd, cardContent, true, {}, hand(), card);
+
+            expect(announce).toHaveBeenCalledExactlyOnceWith(card, cardContent, fd);
+            // Une seule mise en scène : la révélation remplace l'envol.
+            expect(play).not.toHaveBeenCalled();
+        });
+
+        test("une carte jouée de la main s'envole et ne s'annonce pas", async () => {
+            await PlayCard.callBackplayCard({}, {XXX: 3}, {name: "contre"}, true, {}, hand(), playableCard());
+
+            expect(play).toHaveBeenCalledTimes(1);
+            expect(announce).not.toHaveBeenCalled();
+        });
+
+        test("elle s'annonce AVANT la résolution : la table la voit pendant que l'effet tombe", async () => {
+            const order = [];
+            announce.mockImplementation(() => order.push("annonce"));
+            CardResolution.resolve.mockImplementationOnce(async () => {
+                order.push("résolution");
+            });
+
+            await PlayCard.callBackplayCard({}, {triggered: true}, {}, true, {}, hand(), playableCard());
+
+            expect(order).toEqual(["annonce", "résolution"]);
+        });
+
+        test("le son du jeu l'accompagne comme pour toute carte", async () => {
+            const sound = vi.spyOn(UiSound, "play").mockImplementation(() => {});
+
+            await PlayCard.callBackplayCard({}, {triggered: true}, {}, true, {}, hand(), playableCard());
+
+            expect(sound).toHaveBeenCalledExactlyOnceWith(UiSound.EVENT.PLAY);
+            sound.mockRestore();
+        });
+
+        test("une carte refusée ne s'annonce pas", async () => {
+            CardEffect.checkIfCanUseCard.mockReturnValue(false);
+
+            await PlayCard.callBackplayCard({}, {triggered: true}, {}, true, {}, hand(), playableCard());
+
+            expect(announce).not.toHaveBeenCalled();
+        });
+
+        test("un coût en défausse qui n'est pas payé n'annonce rien", async () => {
+            vi.spyOn(DiscardCost, "pay").mockResolvedValue(false);
+
+            await PlayCard.callBackplayCard({}, {triggered: true}, {drop: -1}, true, {}, hand(), playableCard());
+
+            expect(announce).not.toHaveBeenCalled();
         });
     });
 

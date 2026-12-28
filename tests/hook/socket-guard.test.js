@@ -98,6 +98,11 @@ beforeEach(() => {
         orphan: {system: {fq: {type: "DECK"}}}
     };
 
+    // Une carte dans chaque main : c'est sa main qui dit à qui elle est.
+    documents[RIPOSTE] = {uuid: RIPOSTE, parent: stacks.handAmseht};
+    documents[PARADE] = {uuid: PARADE, parent: stacks.handPakhur};
+    documents[STRAY] = {uuid: STRAY, parent: stacks.orphan};
+
     globalThis.FqCardEngineModule = {moduleName: MODULE};
     globalThis.fromUuidSync = uuid => documents[uuid];
     game.users.get = id => USERS[id];
@@ -124,6 +129,10 @@ const SKELETON = "Scene.fight.Token.tSkeleton";
 const PAKHUR = "Scene.elsewhere.Token.tPakhur";
 const FAMILIAR = "Scene.elsewhere.Token.tFamiliar";
 const GONE = "Scene.fight.Token.gone";
+const RIPOSTE = "Cards.handAmseht.Card.riposte";
+const PARADE = "Cards.handPakhur.Card.parade";
+const STRAY = "Cards.orphan.Card.stray";
+const DISCARDED = "Cards.handAmseht.Card.gone";
 
 describe("SocketGuard — l'enveloppe", () => {
     it("refuse d'envelopper une action qui n'a pas de règle", () => {
@@ -219,6 +228,19 @@ describe("SocketGuard — les règles", () => {
         ["createZoneWalls", "alice", [{sceneId: "elsewhere", walls: [[0, 0, 1, 1]]}], false],
         ["createZoneWalls", "alice", [{sceneId: "nowhere", walls: [[0, 0, 1, 1]]}], false],
         ["createZoneWalls", "alice", [], false],
+        // Une carte réactive qui se déclenche : la sienne, au-dessus de son propre jeton.
+        ["revealReactiveCard", "alice", [{token: AMSEHT, card: RIPOSTE}], true],
+        ["revealReactiveCard", "bob", [{token: PAKHUR, card: PARADE}], true],
+        ["revealReactiveCard", "bob", [{token: AMSEHT, card: RIPOSTE}], false],
+        ["revealReactiveCard", "bob", [{token: PAKHUR, card: RIPOSTE}], false],
+        ["revealReactiveCard", "alice", [{token: AMSEHT, card: PARADE}], false],
+        ["revealReactiveCard", "alice", [{token: AMSEHT, card: STRAY}], false],
+        ["revealReactiveCard", "alice", [{token: GOBLIN, card: RIPOSTE}], false],
+        // Un jeton ou une carte déjà partis : plus rien à montrer, rien à refuser.
+        ["revealReactiveCard", "bob", [{token: GONE, card: RIPOSTE}], true],
+        ["revealReactiveCard", "bob", [{token: AMSEHT, card: DISCARDED}], true],
+        ["revealReactiveCard", "bob", [{token: AMSEHT, card: {uuid: RIPOSTE}}], true],
+        ["revealReactiveCard", "bob", [], true],
         // Les jeux et le journal d'un personnage : il faut le posséder.
         ["drawCard", "alice", ["handAmseht", "deckAmseht", 2], true],
         ["drawCard", "bob", ["handAmseht", "deckAmseht", 2], false],

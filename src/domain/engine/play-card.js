@@ -10,6 +10,7 @@ import TargetingPredicates from "./shared/targeting-predicates.js";
 import DiscardJournal from "./shared/discard-journal.js";
 import CombatRef from "./shared/combat-ref.js";
 import CombatJournal from "./shared/combat-journal.js";
+import ReactiveAnnounce from "./reaction/reactive-announce.js";
 import CardPlayAnimation from "../interface/window/card-play-animation.js";
 import UiSound from "../interface/ui-sound.js";
 
@@ -64,7 +65,8 @@ export default class PlayCard {
      * Callback principal du jeu d'une carte, déclenché à la validation du dialogue.
      * Le contenu est déjà entièrement recalculé en amont (bonus de caractéristiques,
      * variables X/Y, données dérivées) par `playValidatedCard` ; cette méthode vérifie
-     * que la carte peut être utilisée, lance l'envol de la carte à l'écran, gère la
+     * que la carte peut être utilisée, lance l'envol de la carte à l'écran (ou
+     * l'annonce à la table d'une carte réactive qui se déclenche), gère la
      * logique de rejouabilité (passive ou à charges), transfère la carte vers la
      * défausse le cas échéant, puis applique
      * les effets de la carte. Un choix éphémère ne passe jamais par la défausse :
@@ -72,7 +74,8 @@ export default class PlayCard {
      * (cf. {@link PlayCard.destroyPlayedCard}).
      *
      * @param {Cards}    to               - La pile de défausse cible.
-     * @param {object}   fd               - Les données du formulaire du dialogue (XXX, YYY, down…).
+     * @param {object}   fd               - Les données du formulaire du dialogue (XXX, YYY, down…) ;
+     *                                      `triggered` y marque une carte préparée que le moteur joue seul.
      * @param {object}   cardContent      - Le contenu (choix) sélectionné de la carte.
      * @param {boolean}  hasVariables     - True si le contenu contient des variables X/Y à résoudre.
      * @param {object[]} initCardContents - Les contenus d'origine de la carte (avant recalcul), pour réécriture.
@@ -97,8 +100,14 @@ export default class PlayCard {
 
         // La carte est jouée pour de bon : elle s'envole de la main, pour le
         // seul joueur qui la joue, et le son du jeu l'accompagne. Rien n'attend
-        // la fin de l'animation.
-        CardPlayAnimation.play(card, cardContent);
+        // la fin de l'animation. Une carte réactive qui se déclenche n'est jouée
+        // par personne : au lieu de s'envoler, elle se révèle au-dessus de son
+        // porteur, chez toute la table — une seule mise en scène, pas deux.
+        if (fd.triggered) {
+            ReactiveAnnounce.announce(card, cardContent, fd);
+        } else {
+            CardPlayAnimation.play(card, cardContent);
+        }
         UiSound.play(UiSound.EVENT.PLAY);
 
         // AVANT le traitement passif/charges : la copie de la carte prise dans les

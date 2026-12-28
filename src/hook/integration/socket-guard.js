@@ -61,6 +61,8 @@ export default class SocketGuard {
         applyActorHpModification: {allows: (user, targetRef) => SocketGuard.inPlayWith(user, [targetRef])},
         blinkToken: {allows: (user, tokenUuid) => SocketGuard.inPlayWith(user, [tokenUuid])},
         vanishToken: {allows: (user, tokenUuid) => SocketGuard.inPlayWith(user, [tokenUuid])},
+        // On n'annonce que la carte d'un personnage à soi, au-dessus de son propre jeton.
+        revealReactiveCard: {allows: (user, announcement) => SocketGuard.announces(user, announcement)},
         createZoneWalls: {
             allows: (user, request) => SocketGuard.hasTokenIn(user, game.scenes?.get?.(request?.sceneId)),
             refused: 0
@@ -196,6 +198,29 @@ export default class SocketGuard {
     static ownsStacks(user, handId, deckId) {
         const owner = game.cards?.get?.(handId)?.system?.fq?.owner;
         return !!owner && owner === game.cards?.get?.(deckId)?.system?.fq?.owner && SocketGuard.ownsActor(user, owner);
+    }
+
+    /**
+     * Dit si un utilisateur peut annoncer cette carte réactive : le jeton est
+     * celui d'un personnage qu'il possède, et la carte sort d'un jeu de ce
+     * même personnage. Il ne fait donc paraître chez les autres ni la carte
+     * d'un autre, ni une carte au-dessus du jeton d'un autre.
+     *
+     * Un jeton ou une carte qui n'existe plus ne se refuse pas : il n'y a plus
+     * rien à montrer, et la carte quitte la main dans l'instant qui suit l'annonce.
+     *
+     * @param {object}  user           - L'utilisateur.
+     * @param {?object} [announcement] - L'annonce (cf. `ReactiveAnnouncement`).
+     *
+     * @returns {boolean} Vrai si l'annonce est la sienne.
+     */
+    static announces(user, announcement) {
+        const token = TokenRef.resolve(announcement?.token);
+        const card = typeof announcement?.card === "string" ? fromUuidSync(announcement.card) : null;
+        if (!token || !card) {
+            return true;
+        }
+        return SocketGuard.owns(user, token.actor) && card.parent?.system?.fq?.owner === token.actor.id;
     }
 
     /**

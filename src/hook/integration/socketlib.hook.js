@@ -14,6 +14,8 @@ import ResultWindow from "../../domain/interface/window/result-window.js";
 import {registerResultBroadcaster} from "../../domain/engine/roll/result-presenter.js";
 import ZoneWall from "../../domain/engine/shared/zone-wall.js";
 import Fx from "../../domain/engine/shared/fx.js";
+import ReactiveReveal from "../../domain/interface/window/reactive-reveal.js";
+import {registerReactiveRevealBroadcaster} from "../../domain/engine/reaction/reactive-announce.js";
 import SocketGuard from "./socket-guard.js";
 
 /**
@@ -71,6 +73,15 @@ Hooks.once("socketlib.ready", () => {
         // dégâts sur son animation, les autres ne font que regarder.
         ResultWindow.present(report);
     });
+    // Une carte réactive qui se déclenche se révèle au-dessus de son porteur
+    // chez TOUT LE MONDE, lui compris : personne n'a fait un geste, et la table
+    // ne verrait sinon que des points de vie qui bougent. Seules des références
+    // voyagent — chaque client dessine la carte d'après son propre exemplaire.
+    register("revealReactiveCard", announcement => {
+        // Pas d'attente : la révélation est un décor, rien n'en dépend.
+        ReactiveReveal.show(announcement);
+    });
+    registerReactiveRevealBroadcaster(announcement => socket.executeForEveryone("revealReactiveCard", announcement));
     // La reconstruction des jeux crée et détruit des documents `Cards` du
     // monde : elle est menée par le MJ, et par lui seul, pour qu'un joueur sans
     // droit de création n'échoue pas à mi-chemin et que deux clients ne se

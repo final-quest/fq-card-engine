@@ -1,0 +1,155 @@
+/* ============================================================
+   FQ CARD ENGINE — Révélation d'une carte réactive
+   Une carte préparée part d'elle-même, hors du tour de son porteur :
+   elle jaillit de son jeton en tournant sur elle-même comme une
+   toupie, s'arrête net face visible au-dessus de lui, y reste
+   lisible un instant, puis s'efface. Toute la table la voit.
+
+   La carte est un élément de la page posé sur le jeton
+   (reactive-reveal.js), qui lui donne sa place à chaque image :
+     .fq-reactive-reveal              l'ancrage : le haut du jeton, à l'écran
+     .fq-reactive-reveal--below       l'ancrage quand la place manque au-dessus : ses pieds
+     .fq-reactive-reveal-card         la carte : son trajet, sa taille, sa disparition
+     .fq-reactive-reveal-card--single une carte sans dos connu : un seul côté
+     .fq-reactive-reveal-spin         ce qui tourne
+     .fq-reactive-reveal-side         un côté de la carte ; --back, son dos
+   ============================================================ */
+
+.fq-reactive-reveal {
+    /* Durée de la révélation : à garder calée sur REVEAL_MS (reactive-reveal.js). */
+    --fq-reactive-reveal-ms: 1750ms;
+    /* L'écart entre la carte et son jeton : calé sur TOKEN_GAP (reactive-reveal.js). */
+    --reveal-gap: 10px;
+    /* Le sens de la carte par rapport à son jeton : 1 au-dessus, -1 en dessous. */
+    --reveal-side: 1;
+    position: fixed;
+    left: var(--reveal-x, 50%);
+    top: var(--reveal-y, 50%);
+    width: var(--reveal-w, 164px);
+    aspect-ratio: 508 / 693;
+    /* L'ancrage est le haut du jeton : la carte se tient au-dessus, centrée sur lui. */
+    transform: translate(-50%, calc(-100% - var(--reveal-gap)));
+    pointer-events: none;
+    /* Sur le plateau et l'interface du jeu, sous la fenêtre de résultat et les fenêtres. */
+    z-index: 65;
+}
+
+/* Trop près du haut de la fenêtre : l'ancrage est le bas du jeton, la carte se tient dessous. */
+.fq-reactive-reveal--below {
+    --reveal-side: -1;
+    transform: translate(-50%, var(--reveal-gap));
+}
+
+.fq-reactive-reveal-card,
+.fq-reactive-reveal-spin,
+.fq-reactive-reveal-side {
+    position: absolute;
+    inset: 0;
+}
+
+/* ── Le trajet : elle part du centre du jeton, toute petite, grandit en s'en
+   écartant, se pose, tient le temps d'être lue, puis s'efface en s'éloignant encore ── */
+.fq-reactive-reveal-card {
+    will-change: transform, opacity;
+    animation: fq-reactive-reveal-travel var(--fq-reactive-reveal-ms) both;
+}
+
+@keyframes fq-reactive-reveal-travel {
+    0% {
+        opacity: 0;
+        transform: translateY(calc((50% + var(--reveal-gap) + var(--reveal-token-half, 0px)) * var(--reveal-side))) scale(0.28);
+        animation-timing-function: cubic-bezier(0.2, 0.8, 0.25, 1);
+    }
+    8% {
+        opacity: 1;
+    }
+    30% {
+        transform: translateY(0) scale(1.08);
+        animation-timing-function: ease-out;
+    }
+    36% {
+        transform: translateY(0) scale(1);
+    }
+    76% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        animation-timing-function: ease-in;
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(calc(-12px * var(--reveal-side))) scale(0.9);
+    }
+}
+
+/* ── La toupie : trois tours sur elle-même, lancés vite, qui s'arrêtent net face visible ── */
+.fq-reactive-reveal-spin {
+    transform-style: preserve-3d;
+    will-change: transform;
+    animation: fq-reactive-reveal-spin var(--fq-reactive-reveal-ms) both;
+}
+
+@keyframes fq-reactive-reveal-spin {
+    0% {
+        transform: rotateY(-1080deg);
+        animation-timing-function: cubic-bezier(0.12, 0.6, 0.3, 1);
+    }
+    32%, 100% {
+        transform: rotateY(0deg);
+    }
+}
+
+/* ── Les deux côtés : celui qu'on lit à l'arrêt, et le dos qui passe pendant
+   qu'elle tourne. Chacun porte l'orange des cartes réactives prêtes, celui du
+   halo de la main : le halo tourne avec la carte. ── */
+.fq-reactive-reveal-side {
+    backface-visibility: hidden;
+    filter: drop-shadow(0 6px 14px rgba(var(--fq-black-rgb), 0.85))
+        drop-shadow(0 0 7px rgba(var(--fq-warning-rgb), 1))
+        drop-shadow(0 0 22px rgba(var(--fq-warning-rgb), 0.8));
+}
+
+.fq-reactive-reveal-side--back {
+    transform: rotateY(180deg);
+}
+
+/* Sans dos connu, le seul côté de la carte se voit des deux. */
+.fq-reactive-reveal-card--single .fq-reactive-reveal-side {
+    backface-visibility: visible;
+}
+
+.fq-reactive-reveal-side svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* Le dos a la taille et les coins de la carte dessinée par `card-svg.hbs`, qui
+   garde une marge autour d'elle. */
+.fq-reactive-reveal-side img {
+    position: absolute;
+    inset: 1.44% 1.97%;
+    width: 96.06%;
+    height: 97.12%;
+    border-radius: 7% / 5%;
+    object-fit: cover;
+}
+
+/* Mouvement réduit : la carte paraît et s'efface sur place, sans trajet ni toupie. */
+@media (prefers-reduced-motion: reduce) {
+    .fq-reactive-reveal-card {
+        animation: fq-reactive-reveal-fade var(--fq-reactive-reveal-ms) ease both;
+    }
+
+    .fq-reactive-reveal-spin {
+        animation: none;
+    }
+}
+
+@keyframes fq-reactive-reveal-fade {
+    0%, 100% {
+        opacity: 0;
+    }
+    15%, 80% {
+        opacity: 1;
+    }
+}

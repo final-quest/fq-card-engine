@@ -31,7 +31,9 @@ import ReactiveTargets from "./reaction/reactive-targets.js";
  *
  * Le jeu s'exécute sur le client d'un propriétaire du PORTEUR et emprunte le
  * chemin commun à toutes les cartes (`playValidatedCard`), appelé via la façade
- * globale pour ne pas fermer le cycle `engine` → `interface`.
+ * globale pour ne pas fermer le cycle `engine` → `interface`. Il y entre marqué
+ * `triggered` : personne ne joue cette carte de sa main, et c'est à toute la
+ * table qu'elle s'annonce (cf. `ReactiveAnnounce`).
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class PreparedCard {
@@ -226,9 +228,10 @@ export default class PreparedCard {
         await PreparedCard.cancel(card);
         // Une garde du pipeline (bornes X/Y, sbires…) laisse simplement la
         // préparation retombée : le joueur est averti et peut la refaire
-        // (voir `invokePlayPipeline`).
-        await Constants.withTargets(targets, () => invokePlayPipeline(to, {...fd, to: to.id}, cardContent,
-            {cardContents, hasVariables, initCardContents, currentCards: hand, card}));
+        // (voir `invokePlayPipeline`). `triggered` dit au jeu que la carte part
+        // d'elle-même : elle se révèle à la table au lieu de s'envoler de la main.
+        await Constants.withTargets(targets, () => invokePlayPipeline(to, {...fd, to: to.id, triggered: true},
+            cardContent, {cardContents, hasVariables, initCardContents, currentCards: hand, card}));
     }
 
     /**
