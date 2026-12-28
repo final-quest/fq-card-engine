@@ -2642,7 +2642,7 @@
                           "changes": [
                             {
                               "key": "system.fq.attributes.critical",
-                              "value": "1+@int",
+                              "value": "-max(1, 1+@int)",
                               "type": "add",
                               "priority": null
                             },
