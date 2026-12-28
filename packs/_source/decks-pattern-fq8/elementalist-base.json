@@ -2654,7 +2654,7 @@
                             }
                           ],
                           "duration": {
-                            "value": "2*@int",
+                            "value": "max(1, 2*@int)",
                             "units": "rounds"
                           },
                           "expireOnDamage": false

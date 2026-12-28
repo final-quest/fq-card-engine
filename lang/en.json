@@ -1090,7 +1090,7 @@
   "FQCARDTITLE.Vortex": "Vortex",
   "FQCARDDESCRIPTION.Vortex": "Deal {0_damage} damage, and the range is also increased by @wis.\n1d4: from 1 to 3 air effects (-1 square of movement each), and on a 4 the target is restrained for 2 turns: it can no longer move.",
   "FQCARDTITLE.RockThrow": "Rock Throw",
-  "FQCARDDESCRIPTION.RockThrow": "Deal {0_damage} damage.\n1d3 chance to apply an earth effect that reduces the target's critical hit by 1, plus @int, for a number of turns equal to twice your Intelligence. Xmax = {0_xmax}",
+  "FQCARDDESCRIPTION.RockThrow": "Deal {0_damage} damage.\n1d3 chance to apply an earth effect that reduces the target's critical hit by 1, plus @int, for a number of turns equal to twice your Intelligence (minimum 1). Xmax = {0_xmax}",
   "FQCARDTITLE.BurningHand": "Burning Hand",
   "FQCARDDESCRIPTION.BurningHand": "Deal {0_damage} damage, then draw a card.\n1d3 burn effects: the target takes 1 damage per turn per effect for 3 turns.",
   "FQCARDTITLE.GiantStalactite": "Giant Stalactite",

@@ -1090,7 +1090,7 @@
   "FQCARDTITLE.Vortex": "Tourbillon",
   "FQCARDDESCRIPTION.Vortex": "Inflige {0_damage} points de dégâts, la portée est également augmentée de @wis\n1d4 : de 1 à 3 effets d’air (-1 case de déplacement chacun), et sur un 4 la cible est entravée pendant 2 tours : elle ne peut plus se déplacer",
   "FQCARDTITLE.RockThrow": "Jet De Roche",
-  "FQCARDDESCRIPTION.RockThrow": "Inflige {0_damage} points de dégâts\n1d3 de chance d’appliquer un effet de terre réduisant le critique de la cible de 1, plus @int, pendant une durée égale au double de votre Intelligence en tours. Xmax = {0_xmax}",
+  "FQCARDDESCRIPTION.RockThrow": "Inflige {0_damage} points de dégâts\n1d3 de chance d’appliquer un effet de terre réduisant le critique de la cible de 1, plus @int, pendant une durée égale au double de votre Intelligence en tours (minimum 1). Xmax = {0_xmax}",
   "FQCARDTITLE.BurningHand": "Main Brulante",
   "FQCARDDESCRIPTION.BurningHand": "Inflige {0_damage} points de dégâts, piochez une carte\n1d3 effets de brûlure : la cible subit 1 dégât par tour et par effet pendant 3 tours",
   "FQCARDTITLE.GiantStalactite": "Stalactite Géante",
