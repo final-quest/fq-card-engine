@@ -71,7 +71,7 @@
                   "type": "beast",
                   "data": {
                     "hp": "10+@cha",
-                    "damageBonus": "+ceil(@cha/3)",
+                    "damageBonus": "+max(0, ceil(@cha/3))",
                     "movement": "5*(trunc(@cha/2)+4)"
                   }
                 }
@@ -1473,7 +1473,7 @@
               "zoneSize": "",
               "zoneAngle": "",
               "zoneWidth": "",
-              "damage": "(@wpnR + (2 * @cha) + 1d6 - XXX)[bludgeoning]",
+              "damage": "max(1, @wpnR + (2 * @cha) + 1d6 - XXX)[bludgeoning]",
               "heal": "",
               "magical": false,
               "bonusCrit": "",
@@ -2058,7 +2058,7 @@
               "zoneSize": "",
               "zoneAngle": "",
               "zoneWidth": "",
-              "damage": "5+@cha[poison]",
+              "damage": "max(1, 5+@cha)[poison]",
               "heal": "",
               "magical": true,
               "bonusCrit": "",
@@ -4209,7 +4209,7 @@
                   "type": "beast",
                   "data": {
                     "hp": "70+5*@cha",
-                    "damageBonus": "+ceil(@cha/3)",
+                    "damageBonus": "+max(0, ceil(@cha/3))",
                     "movement": ""
                   }
                 }
@@ -4730,7 +4730,7 @@
               "zoneSize": "",
               "zoneAngle": "",
               "zoneWidth": "",
-              "damage": "(3*@cha + 3d8)[piercing]",
+              "damage": "max(1, 3*@cha + 3d8)[piercing]",
               "heal": "",
               "magical": true,
               "bonusCrit": "",
