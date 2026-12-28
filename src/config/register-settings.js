@@ -5,6 +5,7 @@ import CharacterFrames from "../domain/interface/window/character-frames.js";
 import TokenResources from "../domain/interface/token-resources.js";
 import ReachPreview from "../domain/interface/targeting/reach-preview.js";
 import HandLayout from "../domain/interface/window/hand-layout.js";
+import SpellbookSummary from "../domain/interface/window/spellbook-summary.js";
 import {HAND_STATS_SETTING} from "../domain/interface/window/hand-stats.js";
 
 /**
@@ -265,6 +266,14 @@ export function registerSettings() {
     // rendent par le bouton de leur poignée (`CharacterFrames.toggle`). Un
     // réglage client est gardé dans le stockage local du navigateur.
     game.settings.register(FqCardEngineModule.moduleName, CharacterFrames.SETTING, {
+        scope: "client",
+        config: false,
+        type: Boolean,
+        default: true,
+    });
+    // Par joueur, hors du menu : le résumé du deck se replie et se déplie par
+    // son bouton de la barre d'outils du grimoire (`SpellbookSummary.toggle`).
+    game.settings.register(FqCardEngineModule.moduleName, SpellbookSummary.SETTING, {
         scope: "client",
         config: false,
         type: Boolean,

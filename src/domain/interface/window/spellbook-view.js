@@ -7,6 +7,7 @@ import {
 import TradingCards from "../../trading/trading-cards.js";
 import {prefersReducedMotion} from "../../../core/utils/motion.utils.js";
 import GridGlide from "./grid-glide.js";
+import SpellbookSummary from "./spellbook-summary.js";
 
 /** Icône Font Awesome par état de distribution (aucune pour "none"). */
 const COPY_STATE_ICONS = {
@@ -145,6 +146,7 @@ export default class SpellbookView {
         }
         SpellbookView.applyDeckSize(rootElement, TradingCards.countDeckCards(this.deck),
             TradingCards.deckMinSize(this.deck));
+        SpellbookSummary.mount(rootElement, this.deck);
         if (this.#preparedGroups.isEmpty) {
             return;
         }
@@ -893,14 +895,15 @@ export default class SpellbookView {
 
     /**
      * Rafraîchit la grille après une mutation du deck : le badge de la carte
-     * mutée, l'indicateur de taille, puis les verrous de toutes les cartes —
-     * et signale enfin les deux chiffres que le geste vient de changer.
+     * mutée, l'indicateur de taille, le résumé du deck, puis les verrous de
+     * toutes les cartes — et signale enfin les deux chiffres que le geste vient
+     * de changer.
      *
-     * Les trois gestes vont ensemble — un ajout change à la fois le badge de sa
-     * carte, la taille du deck et le verrou de TOUTES les autres — et c'est
-     * pourquoi ils ne se dupliquent pas d'un point de mutation à l'autre
-     * (ajout d'un exemplaire, bascule du lot) : les oublier séparément ferait
-     * mentir la grille de trois façons différentes.
+     * Ces gestes vont ensemble — un ajout change à la fois le badge de sa
+     * carte, la taille du deck, son résumé et le verrou de TOUTES les autres —
+     * et c'est pourquoi ils ne se dupliquent pas d'un point de mutation à
+     * l'autre (ajout d'un exemplaire, bascule du lot) : les oublier séparément
+     * ferait mentir la grille d'autant de façons différentes.
      *
      * @param {Element} cardElement  - L'élément racine de la carte mutée.
      * @param {Card}    card         - La carte du grimoire concernée.
@@ -912,6 +915,7 @@ export default class SpellbookView {
     static repaintAfterMutation(cardElement, card, deck, spellBook) {
         SpellbookView.patchCopyState(cardElement, computeCopyState(card, deck));
         SpellbookView.patchDeckSize(cardElement, deck);
+        SpellbookSummary.patch(cardElement, deck);
         SpellbookView.refreshLocks(cardElement, spellBook, deck);
         SpellbookView.signalChange(cardElement);
     }

@@ -36,7 +36,15 @@
             <span class="fq-spellbook-deck-size" data-tooltip="{{localize "FQCARDENGINE.SpellBookDeckSizeTooltip"}}">
                 <i class="fa-solid fa-layer-group"></i>
             </span>
+            <button type="button" class="fq-spellbook-summary-toggle" aria-expanded="true"
+                    data-tooltip="{{localize "FQCARDENGINE.SpellBookSummaryToggleTooltip"}}">
+                <i class="fa-solid fa-chart-simple"></i>
+                <span>{{localize "FQCARDENGINE.SpellBookSummary"}}</span>
+                <i class="fa-solid fa-chevron-up fq-spellbook-summary-chevron"></i>
+            </button>
         </div>
+        {{!-- Le résumé du deck : peint par `SpellbookSummary`, repliable par le bouton ci-dessus. --}}
+        <div class="fq-spellbook-summary"></div>
     {{/unless}}
     <div class="fq-spellbook-content">
         <div class="fq-spellbook-grid">

@@ -116,6 +116,250 @@
 }
 
 /* ============================================================
+   RÉSUMÉ DU DECK — une bande entre la barre d'outils et la grille, hors zone
+   scrollable : la courbe des coûts en points d'action, le mana et le zèle,
+   les rôles des cartes (`SpellbookSummary`). Elle se replie par son bouton de
+   la barre d'outils. Rien n'y bouge : elle se repeint d'un bloc.
+   ============================================================ */
+.fq-spellbook-summary-toggle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    padding: 4px 10px;
+    border: 1px solid var(--fq-border-subtle);
+    border-radius: 3px;
+    background: rgba(var(--fq-ink-rgb), 0.9);
+    color: rgba(var(--fq-cream-rgb), 0.9);
+    font-size: 16px;
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+.fq-spellbook-summary-toggle:hover,
+.fq-spellbook-summary-toggle:focus-visible {
+    border-color: var(--fq-border);
+    color: var(--fq-gold-bright);
+}
+
+.fq-spellbook-summary-toggle[aria-expanded="false"] {
+    color: rgba(var(--fq-cream-rgb), 0.65);
+}
+
+.fq-spellbook-summary-toggle i {
+    font-size: 13px;
+}
+
+.fq-spellbook-summary {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px 0;
+    margin-bottom: 14px;
+    padding: 6px 0;
+    /* Chaque bloc porte son filet à gauche, décalé d'un pixel hors de la bande :
+       celui du premier bloc de chaque ligne est rogné ici, quel que soit le
+       nombre de lignes sur lesquelles la bande se replie. */
+    overflow: hidden;
+    background: rgba(var(--fq-panel-c-rgb), 0.85);
+    border: 1px solid var(--fq-border-subtle);
+    border-radius: 4px;
+    color: rgba(var(--fq-cream-rgb), 0.85);
+    font-size: 14px;
+}
+
+/* `display: flex` l'emporterait sur l'attribut : la bande repliée ne prend aucune place. */
+.fq-spellbook-summary[hidden] {
+    display: none;
+}
+
+.fq-spellbook-summary-block {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-left: -1px;
+    padding: 0 16px;
+    border-left: 1px solid var(--fq-border-subtle);
+}
+
+.fq-spellbook-summary-head,
+.fq-spellbook-summary-line {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.fq-spellbook-summary-glyph {
+    width: 16px;
+    font-size: 15px;
+    text-align: center;
+}
+
+.fq-spellbook-summary-glyph--action {
+    color: var(--fq8-color-action-2);
+}
+
+.fq-spellbook-summary-glyph--mana {
+    color: var(--fq8-color-mana-2);
+}
+
+.fq-spellbook-summary-glyph--zeal {
+    color: var(--fq8-color-zeal-2);
+}
+
+.fq-spellbook-summary-title {
+    font-family: 'Palatino Linotype', Georgia, serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fq-gold-light);
+}
+
+.fq-spellbook-summary-side {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.fq-spellbook-summary-note {
+    padding-left: 22px;
+    font-size: 13px;
+    color: rgba(var(--fq-cream-rgb), 0.6);
+}
+
+/* La courbe : une colonne par tranche de coût, le compte au-dessus de la
+   barre, la tranche en dessous. */
+.fq-spellbook-summary-bars {
+    /* La hauteur de la plus haute barre. */
+    --fq-summary-bar-height: 28px;
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+}
+
+/* Chaque colonne réserve la hauteur de la plus haute barre, plus celle de son
+   compte et de son libellé (34px) : la bande garde la même taille d'un deck
+   vide à un deck plein, et la grille ne saute pas à la première carte. */
+.fq-spellbook-summary-bar {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    width: 34px;
+    min-height: calc(var(--fq-summary-bar-height) + 34px);
+    cursor: default;
+}
+
+.fq-spellbook-summary-count {
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--fq-gold-bright);
+}
+
+/* `--fq-summary-share` : la part de la tranche la plus fournie, de 0 à 1
+   (`SpellbookSummary`). */
+.fq-spellbook-summary-fill {
+    width: 100%;
+    height: calc(var(--fq-summary-bar-height) * var(--fq-summary-share, 0));
+    min-height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(to top, var(--fq8-color-action-3), var(--fq8-color-action-2));
+}
+
+.fq-spellbook-summary-label {
+    width: 100%;
+    margin-top: 3px;
+    padding-top: 2px;
+    border-top: 1px solid var(--fq-border-subtle);
+    font-size: 11px;
+    line-height: 1.2;
+    text-align: center;
+    color: rgba(var(--fq-cream-rgb), 0.6);
+}
+
+.fq-spellbook-summary-bar--empty .fq-spellbook-summary-count {
+    color: rgba(var(--fq-cream-rgb), 0.3);
+}
+
+.fq-spellbook-summary-bar--empty .fq-spellbook-summary-fill {
+    background: rgba(var(--fq-cream-rgb), 0.18);
+}
+
+/* Les coûts variables n'ont pas de place sur l'échelle : leur barre quitte la
+   couleur des points d'action. */
+.fq-spellbook-summary-bar--variable:not(.fq-spellbook-summary-bar--empty) .fq-spellbook-summary-fill {
+    background: rgba(var(--fq-cream-rgb), 0.45);
+}
+
+.fq-spellbook-summary-bar:hover .fq-spellbook-summary-fill {
+    filter: brightness(1.25);
+}
+
+/* Le mana et le zèle : une ligne chacun. */
+.fq-spellbook-summary-reserves {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+}
+
+.fq-spellbook-summary-line .fq-spellbook-summary-title {
+    min-width: 44px;
+}
+
+.fq-spellbook-summary-value {
+    font-weight: 700;
+    color: var(--fq-gold-bright);
+}
+
+.fq-spellbook-summary-unit {
+    color: rgba(var(--fq-cream-rgb), 0.7);
+}
+
+.fq-spellbook-summary-separator {
+    color: rgba(var(--fq-cream-rgb), 0.35);
+}
+
+/* Les rôles : une pastille par rôle que le deck tient. Le bloc prend la place
+   qui reste et replie ses pastilles sur plusieurs lignes au besoin. */
+.fq-spellbook-summary-roles {
+    flex: 1 1 260px;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 6px 8px;
+}
+
+.fq-spellbook-summary-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border: 1px solid var(--fq-border-subtle);
+    border-radius: 12px;
+    background: rgba(var(--fq-ink-rgb), 0.55);
+    white-space: nowrap;
+    cursor: default;
+}
+
+.fq-spellbook-summary-chip i {
+    font-size: 12px;
+    color: rgba(var(--fq-cream-rgb), 0.6);
+}
+
+.fq-spellbook-summary-chip-count {
+    color: var(--fq-gold-bright);
+}
+
+.fq-spellbook-summary-chip:hover {
+    border-color: var(--fq-border);
+}
+
+/* ============================================================
    RANGÉE GRILLE/PANNEAU — remplace le rôle que jouait .fq-spellbook-grid
    seule en phase 1/2 (UI-SPEC §1). Porte désormais la flexibilité déplacée
    depuis .fq-spellbook-grid : seule modification non strictement additive de
