@@ -1301,7 +1301,7 @@
   "FQCARDTITLE.HealingTransfer": "Healing Transfer",
   "FQCARDDESCRIPTION.HealingTransfer": "Transfers X of your hit points to an adjacent target.\nYou gain 1 zeal point.\nXmax = {0_xmax}.",
   "FQCARDTITLE.Hook": "Hook",
-  "FQCARDDESCRIPTION.Hook": "Deals {0_damage} damage and grants you 1d2 zeal points.\nYou may play this card again if you have already spent 4 action points this turn.",
+  "FQCARDDESCRIPTION.Hook": "Deals {0_damage} damage and grants you 1d3 zeal points.\nYou may play this card again if you have already spent 4 action points this turn.",
   "FQCARDTITLE.DawnPalm": "Dawn Palm",
   "FQCARDDESCRIPTION.DawnPalm": "Spend X action points and restore X hit points to a target in contact.",
   "FQCARDTITLE.SecretRemedies": "Secret Remedies",
