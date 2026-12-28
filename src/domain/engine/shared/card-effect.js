@@ -541,7 +541,8 @@ export default class CardEffect {
      * poser PLUSIEURS effets, l'acide en empile trois), puis numérise les
      * valeurs, renseigne le nom et la durée, importe les macros référencées et
      * évalue les formules des changements (sauf bonus de dégâts/soin conservés
-     * tels quels).
+     * tels quels). Un effet qui porte le nom d'un statut FQ ne montre pas son
+     * icône sur le jeton : il y est compté.
      *
      * @param {object}   currentEffect       - L'effet source.
      *
@@ -553,6 +554,12 @@ export default class CardEffect {
         return Promise.all(effectDataList.map(async effect => {
             // Champ de référence du registre, pas un champ ActiveEffect.
             delete effect.status;
+            // Un effet compté sous le jeton (cf. `TokenStatuses`) n'y montre pas
+            // son icône en plus — y compris l'effet écrit à la main sur une
+            // carte sous le nom d'un statut FQ, compté avec eux.
+            if (StatusEffects.isCounted(effect.name)) {
+                effect.showIcon = 0;
+            }
             // Les données d'effet sont déjà alignées sur le schéma v14 des ActiveEffect
             // (`name`, `img`, `showIcon`, `changes`, `duration`) : aucun renommage ici.
             // `expireOnDamage` est un concept FQ (pas un champ ActiveEffect) : on le porte

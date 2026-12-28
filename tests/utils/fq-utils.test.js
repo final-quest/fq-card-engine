@@ -185,6 +185,24 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
         expect(res.showIcon).toBe(2);
     });
 
+    it("un effet compté sous le jeton n'y montre pas son icône : statut du registre, ou effet écrit à la main sous son nom", async () => {
+        const input = {
+            data: [
+                {status: "empowered"},
+                {name: "Frost", img: "icons/x.webp", showIcon: 2, changes: []},
+                {name: "Curse", img: "icons/y.webp", changes: []},
+                {name: "Bénédiction", img: "icons/z.webp", showIcon: 1, changes: []},
+            ],
+        };
+
+        const [empowered, frost, curse, blessing] = await CardEffect.createEffectsFromData(input);
+
+        expect([empowered.name, empowered.showIcon]).toEqual(["Empowered", 0]);
+        expect(frost.showIcon).toBe(0);
+        expect(curse.showIcon).toBe(0);
+        expect(blessing.showIcon).toBe(1);
+    });
+
     it("porte expireOnDamage dans flags[fq-card-engine] et retire le champ à plat", async () => {
         const input = {
             data: [

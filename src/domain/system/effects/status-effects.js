@@ -78,6 +78,11 @@ export default class StatusEffects {
      * Données d'effets actifs canoniques par statut. Chaque entrée est un
      * TABLEAU : un statut peut poser plusieurs effets (l'acide en empile trois
      * à durées échelonnées pour obtenir des dégâts dégressifs).
+     *
+     * Aucun ne montre son icône sur le jeton (`showIcon: 0`, « Jamais ») : les
+     * statuts FQ y sont COMPTÉS, dans une pastille sous le jeton (cf.
+     * {@link StatusEffects.counted}). Foundry ne lit ce champ que pour dessiner
+     * l'icône : la durée de l'effet, elle, n'en dépend pas.
      */
     static #REGISTRY = {
         // Poison : 1 dégât par tour, durée illimitée, et chaque effet se
@@ -95,12 +100,13 @@ export default class StatusEffects {
             ],
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1,
+            showIcon: 0,
             flags: {dae: {macroRepeat: "endEveryTurn"}}
         }],
         // Acide : 4 dégâts au prochain tour, puis 2, puis 1 — trois effets
         // empilés (dot 2+1+1) dont les expirations échelonnées produisent la
-        // décroissance. Seul l'effet le plus long porte l'icône de token.
+        // décroissance. Le compteur sous le jeton les compte tous : 3, puis 2,
+        // puis 1.
         acid: [
             {
                 name: "Acid",
@@ -124,7 +130,7 @@ export default class StatusEffects {
                 changes: [{key: "system.fq.bonus.dot", value: "+1[acid]", type: "add", priority: null}],
                 duration: {value: "3", units: "rounds"},
                 expireOnDamage: false,
-                showIcon: 1
+                showIcon: 0
             }
         ],
         // Brûlure : 1 dégât par tour pendant 3 tours, aura de feu.
@@ -137,7 +143,7 @@ export default class StatusEffects {
             ],
             duration: {value: "3", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }],
         // Gel : -1 point d'action max pendant 3 tours, aura de froid.
         frost: [{
@@ -149,7 +155,7 @@ export default class StatusEffects {
             ],
             duration: {value: "3", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }],
         // Malédiction : aucun effet mécanique direct — une marque persistante
         // (durée illimitée) que les cartes combo exploitent par son nom.
@@ -161,7 +167,7 @@ export default class StatusEffects {
             ],
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }],
         // Hantise : aucun effet mécanique direct — une marque persistante (durée
         // illimitée) que les cartes de la spécialisation du Mage Blanc comptent
@@ -177,7 +183,7 @@ export default class StatusEffects {
             ],
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }],
         // Virus : la cible ne peut plus se soigner — ses PV max sont rabattus
         // (override) sur ses PV restants, jusqu'à la fin du combat. La valeur
@@ -195,7 +201,7 @@ export default class StatusEffects {
             ],
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }],
         // Terre : -1 d'esquive pendant 4 tours, aura de bois.
         earth: [{
@@ -207,7 +213,7 @@ export default class StatusEffects {
             ],
             duration: {value: "4", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }],
         // En élan : le porteur attaque avec avantage (règle `fqAttackAdvantage`),
         // jusqu'à son PROCHAIN jet d'attaque, qui consomme l'effet. Sans durée
@@ -220,7 +226,7 @@ export default class StatusEffects {
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
             expireOnAttack: "made",
-            showIcon: 1
+            showIcon: 0
         }],
         // Garde brisée : on attaque le porteur avec avantage (règle
         // `fqAttackedAdvantage`), jusqu'au PROCHAIN jet d'attaque qui le vise,
@@ -233,7 +239,7 @@ export default class StatusEffects {
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
             expireOnAttack: "received",
-            showIcon: 1
+            showIcon: 0
         }],
         // Sous égide : on attaque le porteur avec désavantage (règle
         // `fqAttackedDisadvantage`). Aucun jet ne le consomme : il protège de
@@ -245,7 +251,7 @@ export default class StatusEffects {
             changes: [],
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }],
         // Ébranlé : le porteur jette sa PROCHAINE sauvegarde avec désavantage
         // (règle `fqSaveDisadvantage`) ; c'est ce jet qui consomme l'effet.
@@ -257,7 +263,7 @@ export default class StatusEffects {
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
             expireOnSave: true,
-            showIcon: 1
+            showIcon: 0
         }],
         // Désengagé : le porteur ne provoque aucune attaque d'opportunité en se
         // déplaçant (règle `fqNoOpportunity`, lue par `OpportunityAttack.onMoveToken`).
@@ -272,7 +278,7 @@ export default class StatusEffects {
             changes: [],
             duration: {value: "", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }],
         // Air : -5 de déplacement pendant 2 tours, aura de métal.
         air: [{
@@ -284,9 +290,48 @@ export default class StatusEffects {
             ],
             duration: {value: "2", units: "rounds"},
             expireOnDamage: false,
-            showIcon: 1
+            showIcon: 0
         }]
     };
+
+    /**
+     * Les statuts FQ comptés sous le jeton, dans l'ordre du formulaire de
+     * carte : la clé du statut, le NOM de ses effets — c'est par lui qu'ils se
+     * comptent, comme dans les conditions des cartes — et son icône.
+     */
+    static #COUNTED = Object.freeze(Object.keys(StatusEffects.STATUS_CHOICES)
+        .filter(key => Object.hasOwn(StatusEffects.#REGISTRY, key))
+        .map(key => Object.freeze({
+            key,
+            name: StatusEffects.#REGISTRY[key][0].name,
+            img: StatusEffects.#REGISTRY[key][0].img
+        })));
+
+    /** Les noms d'effets comptés sous le jeton. */
+    static #COUNTED_NAMES = new Set(StatusEffects.#COUNTED.map(status => status.name));
+
+    /**
+     * Les statuts FQ comptés sous le jeton (cf. `TokenStatuses`) : tous ceux du
+     * registre, les conditions dnd5e gardant l'affichage de dnd5e.
+     *
+     * @returns {ReadonlyArray<{key: string, name: string, img: string}>} Les statuts comptés.
+     */
+    static counted() {
+        return StatusEffects.#COUNTED;
+    }
+
+    /**
+     * Indique si un effet de ce nom est compté sous le jeton. Vrai aussi pour
+     * un effet écrit à la main sur une carte sous le nom d'un statut FQ : il
+     * est compté avec eux.
+     *
+     * @param {string} [name] - Le nom de l'effet.
+     *
+     * @returns {boolean} True s'il est compté sous le jeton.
+     */
+    static isCounted(name) {
+        return StatusEffects.#COUNTED_NAMES.has(name);
+    }
 
     /**
      * Indique si une valeur est une clé de statut normalisé du registre. La

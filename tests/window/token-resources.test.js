@@ -1,11 +1,13 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import TokenResources from "../../src/domain/interface/token-resources.js";
+import TokenStatuses from "../../src/domain/interface/token-statuses.js";
+import StatusEffects from "../../src/domain/system/effects/status-effects.js";
 
 /**
- * Couvre les plaques de réserves sous les jetons : quels jetons en reçoivent,
- * ce qu'elles affichent, et leur cycle de vie sur le jeton — dessin, redessin,
- * placement, retrait. PIXI est remplacé par des doublures qui gardent ce que le
- * module y écrit ; le dessin réel se vérifie dans un navigateur.
+ * Couvre les plaques sous les jetons — réserves, puis états : quels jetons en
+ * reçoivent, ce qu'elles affichent, et leur cycle de vie sur le jeton — dessin,
+ * redessin, placement, retrait. PIXI est remplacé par des doublures qui gardent
+ * ce que le module y écrit ; le dessin réel se vérifie dans un navigateur.
  */
 
 class FakeDisplay {
@@ -75,6 +77,13 @@ class FakeText extends FakeDisplay {
     }
 }
 
+class FakeSprite extends FakeDisplay {
+    constructor(texture) {
+        super();
+        this.texture = texture;
+    }
+}
+
 class FakeStyle {
     constructor(values = {}) {
         Object.assign(this, values);
@@ -100,18 +109,44 @@ function makeTicker() {
 }
 
 /**
- * Construit un acteur pourvu de réserves FQ.
+ * Construit un acteur pourvu de réserves FQ, et des effets dont on donne le nom.
  *
  * @param {object} [options] - Ses traits.
  *
  * @returns {object} L'acteur.
  */
-function makeActor({action = [7, 10], mana = [2, 5], zeal = [3, 8], isOwner = true, hasPlayerOwner = false, fq = undefined} = {}) {
+function makeActor({action = [7, 10], mana = [2, 5], zeal = [3, 8], isOwner = true, hasPlayerOwner = false, fq = undefined, effects = []} = {}) {
     const reserve = ([value, max]) => ({value, max});
     return {
         isOwner, hasPlayerOwner,
+        effects: effects.map(name => ({name})),
         system: {fq: fq === null ? undefined : (fq ?? {action: reserve(action), mana: reserve(mana), zeal: reserve(zeal)})}
     };
+}
+
+/**
+ * Construit un adversaire : ses réserves ne se lisent pas, ses états si.
+ *
+ * @param {...string} effects - Les noms de ses effets.
+ *
+ * @returns {object} L'acteur.
+ */
+function makeFoe(...effects) {
+    return makeActor({isOwner: false, hasPlayerOwner: false, effects});
+}
+
+/**
+ * Les pastilles d'états d'un acteur porteur des effets donnés, comme
+ * `TokenStatuses.pills` les rend.
+ *
+ * @param {Object<string, number>} counts - Le nombre d'effets par clé de statut.
+ *
+ * @returns {object[]} Les pastilles.
+ */
+function statusPills(counts) {
+    return StatusEffects.counted()
+        .filter(status => counts[status.key] > 0)
+        .map(status => ({key: `status.${status.key}`, status: status.key, img: status.img, value: counts[status.key]}));
 }
 
 /**
@@ -133,7 +168,10 @@ beforeEach(() => {
     settings = {};
     game.settings.get = vi.fn((module, key) => settings[`${module}.${key}`]);
     globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
-    globalThis.PIXI = {Container: FakeDisplay, Graphics: FakeGraphics, Text: FakeText, TextStyle: FakeStyle};
+    globalThis.PIXI = {
+        Container: FakeDisplay, Graphics: FakeGraphics, Text: FakeText, TextStyle: FakeStyle,
+        Sprite: FakeSprite, Texture: {EMPTY: {valid: false}}
+    };
     globalThis.CONFIG.canvasTextStyle = new FakeStyle({fontFamily: "Signika", fontSize: 36, dropShadow: true});
     ticker = makeTicker();
     globalThis.canvas = {dimensions: {size: 100}, tokens: {placeables: []}, app: {ticker}};
@@ -446,6 +484,18 @@ describe("refresh — la plaque suit son jeton", () => {
         TokenResources.refresh(token);
 
         expect(token[TokenResources.PLATE]).not.toBe(old);
+    });
+
+    it("la teinte d'une réserve change — la feuille de style arrive après le premier dessin : la plaque est redessinée", () => {
+        const token = makeToken();
+        TokenResources.refresh(token);
+        const old = token[TokenResources.PLATE];
+
+        document.documentElement.style.setProperty("--fq8-color-mana-2", "#123456");
+        TokenResources.refresh(token);
+
+        expect(token[TokenResources.PLATE]).not.toBe(old);
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
     });
 
     it("plaque détruite avec son jeton redessiné : une nouvelle est posée", () => {
@@ -1045,5 +1095,472 @@ describe("ce qui met les plaques à jour", () => {
         TokenResources.onEffectChanged(undefined);
 
         expect(refresh).not.toHaveBeenCalled();
+    });
+});
+
+describe("draw — les états, sous les réserves", () => {
+    const m = TokenResources.METRICS;
+    const reserves = () => TokenResources.pills(makeActor());
+    const backsOf = plate => plate.children.filter(child => child instanceof FakeGraphics).map(back => back.calls[2]);
+    const rowsOf = plate => [...new Set(backsOf(plate).map(rect => rect[2]))];
+
+    it("état porté une fois : un fond et son icône, sans chiffre", () => {
+        const plate = TokenResources.draw([], 1, {}, statusPills({curse: 1}));
+        const [back, icon] = plate.children;
+
+        expect(plate.children).toHaveLength(2);
+        expect(back).toBeInstanceOf(FakeGraphics);
+        expect(icon.children[0]).toBeInstanceOf(FakeSprite);
+        expect([icon.children[0].width, icon.children[0].height]).toEqual([m.status, m.status]);
+    });
+
+    it("état porté plusieurs fois : son nombre suit l'icône", () => {
+        const plate = TokenResources.draw([], 1, {}, statusPills({burn: 3}));
+        const [, icon, count] = plate.children;
+
+        expect(plate.children).toHaveLength(3);
+        expect(count.text).toBe("3");
+        expect(count.style).toMatchObject({fontSize: m.font, fill: 0xffffff});
+        expect(count.x).toBe(icon.x + m.status + m.inner);
+    });
+
+    it("le fond est cerné d'un trait clair et discret, pas à la teinte d'une réserve", () => {
+        const [back] = TokenResources.draw([], 1, {}, statusPills({burn: 3})).children;
+
+        expect(back.calls[0]).toEqual(["lineStyle", m.line, 0xfff4d6, 0.5]);
+        expect(back.calls[1]).toEqual(["beginFill", 0x08080c, 0.9]);
+        expect(back.calls[2].slice(4)).toEqual([m.height, m.height / 2]);
+    });
+
+    it("l'icône est centrée en hauteur, à la marge serrée des états ; la pastille s'ajuste à son contenu", () => {
+        const single = TokenResources.draw([], 1, {}, statusPills({curse: 1}));
+        const counted = TokenResources.draw([], 1, {}, statusPills({burn: 3}));
+        const [back, icon] = single.children;
+
+        expect([icon.x, icon.y]).toEqual([m.statusPadding, (m.height - m.status) / 2]);
+        expect(back.calls[2][3]).toBe(m.statusPadding * 2 + m.status);
+        expect(counted.children[0].calls[2][3]).toBe(m.statusPadding * 2 + m.status + m.inner + counted.children[2].width);
+    });
+
+    it("l'icône demandée est celle du statut, au côté voulu", () => {
+        const icon = vi.spyOn(TokenStatuses, "icon");
+
+        TokenResources.draw([], 2, {}, statusPills({frost: 1}));
+
+        expect(icon).toHaveBeenCalledWith(StatusEffects.expand("frost")[0].img, m.status * 2);
+    });
+
+    it("les états se rangent sous les réserves, à une ligne de pastilles plus bas", () => {
+        const plate = TokenResources.draw(reserves(), 1, {}, statusPills({burn: 3, curse: 1}));
+
+        expect(rowsOf(plate)).toEqual([0, m.height + m.gap]);
+        expect(backsOf(plate).map(rect => rect[2])).toEqual([0, 0, 0, m.height + m.gap, m.height + m.gap]);
+    });
+
+    it("sans réserves à lire : les états prennent la première ligne", () => {
+        const plate = TokenResources.draw([], 1, {}, statusPills({burn: 3, curse: 1}));
+
+        expect(rowsOf(plate)).toEqual([0]);
+        expect(backsOf(plate)[0][1]).toBe(0);
+    });
+
+    it("chaque ligne est centrée sur la plus longue, dont la largeur est gardée", () => {
+        const plate = TokenResources.draw(reserves(), 1, {}, statusPills({curse: 1}));
+        const backs = backsOf(plate);
+        const reservesWidth = backs[2][1] + backs[2][3];
+        const [, x, , width] = backs[3];
+
+        expect(plate.fqWidth).toBeCloseTo(reservesWidth);
+        expect(backs[0][1]).toBe(0);
+        expect(x).toBeCloseTo((reservesWidth - width) / 2);
+    });
+
+    it("des états plus longs que les réserves : ce sont les réserves qui sont centrées", () => {
+        const all = Object.fromEntries(StatusEffects.counted().map(status => [status.key, 2]));
+        const plate = TokenResources.draw(reserves(), 1, {}, statusPills(all));
+        const backs = backsOf(plate);
+
+        expect(backs[0][1]).toBeGreaterThan(0);
+        expect(backs[3][1]).toBe(0);
+        expect(plate.fqWidth).toBeCloseTo(backs.at(-1)[1] + backs.at(-1)[3]);
+    });
+
+    it("au-delà de la limite, les états vont à la ligne, sans jamais la dépasser", () => {
+        const all = Object.fromEntries(StatusEffects.counted().map(status => [status.key, 1]));
+        const width = m.statusPadding * 2 + m.status;
+        const limit = width * 4 + m.gap * 3;
+
+        const plate = TokenResources.draw([], 1, {}, statusPills(all), limit);
+
+        const perRow = rowsOf(plate).map(y => backsOf(plate).filter(rect => rect[2] === y).length);
+        expect(perRow).toEqual([4, 4, 4, 2]);
+        expect(plate.fqWidth).toBeCloseTo(limit);
+        expect(rowsOf(plate)).toEqual([0, 1, 2, 3].map(row => row * (m.height + m.gap)));
+    });
+
+    it("une pastille de trop pour la ligne, à un pixel près, ouvre la suivante", () => {
+        const width = m.statusPadding * 2 + m.status;
+
+        const plate = TokenResources.draw([], 1, {}, statusPills({burn: 1, frost: 1, curse: 1}), width * 3 + m.gap * 2 - 1);
+
+        expect(rowsOf(plate)).toHaveLength(2);
+    });
+
+    it("des réserves plus larges que la limite la repoussent : les états s'alignent sur elles", () => {
+        const all = Object.fromEntries(StatusEffects.counted().map(status => [status.key, 1]));
+        const reservesWidth = TokenResources.draw(reserves(), 1).fqWidth;
+
+        const plate = TokenResources.draw(reserves(), 1, {}, statusPills(all), 10);
+
+        expect(plate.fqWidth).toBeCloseTo(reservesWidth);
+        expect(backsOf(plate).filter(rect => rect[2] === m.height + m.gap).length).toBeGreaterThan(1);
+    });
+
+    it("limite plus étroite qu'une pastille : une par ligne, aucune perdue", () => {
+        const plate = TokenResources.draw([], 1, {}, statusPills({burn: 3, frost: 2, curse: 1}), 1);
+
+        expect(rowsOf(plate)).toHaveLength(3);
+        expect(backsOf(plate).every(rect => rect[1] >= 0)).toBe(true);
+    });
+
+    it("sans limite : tous les états sur une ligne", () => {
+        const all = Object.fromEntries(StatusEffects.counted().map(status => [status.key, 1]));
+
+        expect(rowsOf(TokenResources.draw([], 1, {}, statusPills(all)))).toEqual([0]);
+    });
+
+    it("tout est à l'échelle de la grille", () => {
+        const pills = () => statusPills({burn: 3, curse: 1});
+        const small = TokenResources.draw(reserves(), 1, {}, pills()), large = TokenResources.draw(reserves(), 2, {}, pills());
+
+        expect(large.fqWidth).toBeCloseTo(small.fqWidth * 2);
+        expect(backsOf(large).at(-1)[2]).toBe((m.height + m.gap) * 2);
+        expect(backsOf(large).at(-1)[3]).toBeCloseTo(backsOf(small).at(-1)[3] * 2);
+    });
+
+    it("état chiffré qui vient de bouger : voile sur sa pastille, et c'est son chiffre qui enflera", () => {
+        const plate = TokenResources.draw([], 1, {"status.burn": {direction: TokenResources.UP, start: 0}}, statusPills({burn: 3}));
+        const [back, flash, , count] = plate.children;
+
+        expect(flash.calls[0]).toEqual(["beginFill", 0xffffff, 1]);
+        expect(flash.calls[1]).toEqual(back.calls[2]);
+        expect(flash.alpha).toBe(0);
+        expect(plate.fqParts["status.burn"]).toEqual({count, flash, x: count.x, y: count.y, width: count.width, height: count.height});
+    });
+
+    it("état sous les réserves qui vient de bouger : son voile est sur sa pastille, à sa ligne", () => {
+        const plate = TokenResources.draw(reserves(), 1, {"status.burn": {direction: TokenResources.UP, start: 0}}, statusPills({burn: 3}));
+        const [back, flash] = plate.children.slice(9);
+
+        expect(back.calls[2][2]).toBe(m.height + m.gap);
+        expect(flash.calls[1]).toEqual(back.calls[2]);
+    });
+
+    it("état porté une fois qui vient d'être posé : c'est son icône qui enflera, autour de son centre", () => {
+        const plate = TokenResources.draw([], 1, {"status.curse": {direction: TokenResources.UP, start: 0}}, statusPills({curse: 1}));
+        const [, flash, icon] = plate.children;
+
+        expect(plate.children).toHaveLength(3);
+        expect(plate.fqParts["status.curse"]).toEqual({count: icon, flash, x: icon.x, y: icon.y, width: m.status, height: m.status});
+    });
+
+    it("un effet de moins : voile rouge orangé, comme une dépense", () => {
+        const plate = TokenResources.draw([], 1, {"status.burn": {direction: TokenResources.DOWN, start: 0}}, statusPills({burn: 2}));
+
+        expect(plate.fqParts["status.burn"].flash.calls[0]).toEqual(["beginFill", 0xff8f6b, 1]);
+    });
+});
+
+describe("marks — un état qui bouge", () => {
+    const T0 = 50000;
+    const plateOf = (values, marks = {}) => ({fqValues: values, fqMarks: marks});
+
+    it("un état qui n'était pas là vient d'être posé : il part de zéro et se signale", () => {
+        const marks = TokenResources.marks(statusPills({burn: 1}), plateOf({action: 7}), T0);
+
+        expect(marks).toEqual({"status.burn": {direction: TokenResources.UP, start: T0}});
+    });
+
+    it("un effet de plus, un effet de moins : chacun dans son sens", () => {
+        const marks = TokenResources.marks(statusPills({burn: 4, frost: 1}), plateOf({"status.burn": 3, "status.frost": 2}), T0);
+
+        expect(marks).toEqual({
+            "status.burn": {direction: TokenResources.UP, start: T0},
+            "status.frost": {direction: TokenResources.DOWN, start: T0}
+        });
+    });
+
+    it("état inchangé : rien ne bouge ; en plein éclat : il le garde", () => {
+        const running = {direction: TokenResources.UP, start: T0 - 200};
+
+        expect(TokenResources.marks(statusPills({burn: 3}), plateOf({"status.burn": 3}), T0)).toEqual({});
+        expect(TokenResources.marks(statusPills({burn: 3}), plateOf({"status.burn": 3}, {"status.burn": running}), T0))
+            .toEqual({"status.burn": running});
+    });
+
+    it("premier dessin du jeton — rien avant : un état déjà porté paraît sans éclat", () => {
+        expect(TokenResources.marks(statusPills({burn: 3}), null, T0)).toEqual({});
+    });
+
+    it("une réserve qui n'avait pas de pastille paraît toujours sans éclat, à côté d'un état qui se signale", () => {
+        const pills = [...TokenResources.pills(makeActor()), ...statusPills({curse: 1})];
+
+        expect(Object.keys(TokenResources.marks(pills, plateOf({}), T0))).toEqual(["status.curse"]);
+    });
+
+    it("animations réduites : rien ne bouge", () => {
+        window.matchMedia = vi.fn(() => ({matches: true}));
+
+        expect(TokenResources.marks(statusPills({burn: 1}), plateOf({}), T0)).toEqual({});
+    });
+});
+
+describe("refresh — les états d'un jeton", () => {
+    const T0 = 160000;
+    const textsOf = plate => plate.children.filter(child => child instanceof FakeText).map(text => text.text);
+    const iconsOf = plate => plate.children.filter(child => child.children[0] instanceof FakeSprite);
+
+    beforeEach(() => {
+        vi.spyOn(Date, "now").mockReturnValue(T0);
+    });
+
+    it("jeton d'un adversaire : pas de réserves, mais ses états, sous le jeton", () => {
+        const token = makeToken(makeFoe("Burn", "Burn", "Burn", "Curse"));
+
+        TokenResources.refresh(token);
+
+        const plate = token[TokenResources.PLATE];
+        expect(token.children).toEqual([plate]);
+        expect(textsOf(plate)).toEqual(["3"]);
+        expect(iconsOf(plate)).toHaveLength(2);
+        expect(plate.fqValues).toEqual({"status.burn": 3, "status.curse": 1});
+        expect(plate.y).toBe(100 + TokenResources.METRICS.offset);
+    });
+
+    it("jeton d'un joueur : ses réserves, puis ses états", () => {
+        const token = makeToken(makeActor({effects: ["Warded", "Frost", "Frost"]}));
+
+        TokenResources.refresh(token);
+
+        expect(textsOf(token[TokenResources.PLATE])).toEqual(["⚡", "7", "✦", "2", "☀", "3", "2"]);
+        expect(token[TokenResources.PLATE].fqValues).toEqual({action: 7, mana: 2, zeal: 3, "status.frost": 2, "status.warded": 1});
+    });
+
+    it.each([
+        ["réglage des réserves éteint", () => {
+            settings["fq-card-engine.ShowTokenResources"] = false;
+            return makeActor({effects: ["Haunt", "Haunt"]});
+        }],
+        ["acteur sans réserves FQ", () => makeActor({fq: null, effects: ["Haunt", "Haunt"]})]
+    ])("%s : les états restent, seuls", (_label, arrange) => {
+        const token = makeToken(arrange());
+
+        TokenResources.refresh(token);
+
+        expect(textsOf(token[TokenResources.PLATE])).toEqual(["2"]);
+        expect(token[TokenResources.PLATE].fqValues).toEqual({"status.haunt": 2});
+    });
+
+    it("adversaire sans état, ou porteur d'effets qui ne sont pas comptés : pas de plaque", () => {
+        const bare = makeToken(makeFoe()), other = makeToken(makeFoe("Prone", "Bénédiction"));
+
+        TokenResources.refresh(bare);
+        TokenResources.refresh(other);
+
+        expect(bare[TokenResources.PLATE]).toBeUndefined();
+        expect(other.children).toHaveLength(0);
+    });
+
+    it("jeton sans acteur : rien, aucune erreur", () => {
+        const token = makeToken(null);
+
+        expect(() => TokenResources.refresh(token)).not.toThrow();
+        expect(token.children).toHaveLength(0);
+    });
+
+    it("premier dessin d'un jeton qui porte déjà des états : sans éclat", () => {
+        const token = makeToken(makeFoe("Burn", "Burn"));
+
+        TokenResources.refresh(token);
+
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
+        expect(ticker.add).not.toHaveBeenCalled();
+    });
+
+    it("un effet de plus : la plaque est redessinée, le nombre suit et se signale", () => {
+        const token = makeToken(makeFoe("Burn", "Burn"));
+        TokenResources.refresh(token);
+        const old = token[TokenResources.PLATE];
+
+        token.actor.effects.push({name: "Burn"});
+        TokenResources.refresh(token);
+
+        const plate = token[TokenResources.PLATE];
+        expect(old.destroyed).toBe(true);
+        expect(textsOf(plate)).toEqual(["3"]);
+        expect(plate.fqMarks).toEqual({"status.burn": {direction: TokenResources.UP, start: T0}});
+        expect(plate.fqParts["status.burn"].count.scale.x).toBe(TokenResources.PULSE.swell);
+        expect(plate.fqParts["status.burn"].flash.alpha).toBe(TokenResources.PULSE.flash);
+        expect(ticker.add).toHaveBeenCalledTimes(1);
+    });
+
+    it("un premier état posé sur un jeton déjà dessiné, qui n'avait pas de plaque : il se signale, son icône enflée", () => {
+        const token = makeToken(makeFoe());
+        TokenResources.refresh(token);
+
+        token.actor.effects.push({name: "Curse"});
+        TokenResources.refresh(token);
+
+        const plate = token[TokenResources.PLATE];
+        expect(plate.fqMarks).toEqual({"status.curse": {direction: TokenResources.UP, start: T0}});
+        expect(plate.fqParts["status.curse"].count).toBe(iconsOf(plate)[0]);
+        expect(plate.fqParts["status.curse"].count.scale.x).toBe(TokenResources.PULSE.swell);
+        expect(ticker.add).toHaveBeenCalledTimes(1);
+    });
+
+    it("un nouvel état à côté des réserves : lui seul se signale", () => {
+        const token = makeToken();
+        TokenResources.refresh(token);
+
+        token.actor.effects.push({name: "Warded"});
+        TokenResources.refresh(token);
+
+        expect(Object.keys(token[TokenResources.PLATE].fqMarks)).toEqual(["status.warded"]);
+    });
+
+    it("un effet de moins : le nombre baisse, d'un éclat de retrait", () => {
+        const token = makeToken(makeFoe("Frost", "Frost"));
+        TokenResources.refresh(token);
+
+        token.actor.effects.pop();
+        TokenResources.refresh(token);
+
+        const plate = token[TokenResources.PLATE];
+        expect(textsOf(plate)).toEqual([]);
+        expect(plate.fqMarks).toEqual({"status.frost": {direction: TokenResources.DOWN, start: T0}});
+    });
+
+    it("le dernier effet tombe : sa pastille part, et la plaque avec elle s'il ne reste rien", () => {
+        const token = makeToken(makeFoe("Curse"));
+        TokenResources.refresh(token);
+        const old = token[TokenResources.PLATE];
+
+        token.actor.effects.pop();
+        TokenResources.refresh(token);
+
+        expect(old.destroyed).toBe(true);
+        expect(token[TokenResources.PLATE]).toBeNull();
+        expect(token.children).toHaveLength(0);
+    });
+
+    it("état retiré puis reposé : il se signale de nouveau", () => {
+        const token = makeToken(makeFoe("Curse"));
+        TokenResources.refresh(token);
+        token.actor.effects.pop();
+        TokenResources.refresh(token);
+
+        token.actor.effects.push({name: "Curse"});
+        TokenResources.refresh(token);
+
+        expect(Object.keys(token[TokenResources.PLATE].fqMarks)).toEqual(["status.curse"]);
+    });
+
+    it("jeton redessiné par Foundry — sa plaque est détruite avec lui : mêmes états, sans éclat", () => {
+        const token = makeToken(makeFoe("Burn", "Burn"));
+        TokenResources.refresh(token);
+        token[TokenResources.PLATE].destroyed = true;
+
+        TokenResources.refresh(token);
+
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
+        expect(ticker.add).not.toHaveBeenCalled();
+    });
+
+    it("rafraîchissements sans changement : la plaque n'est pas redessinée", () => {
+        const token = makeToken(makeFoe("Burn", "Frost"));
+        TokenResources.refresh(token);
+        const plate = token[TokenResources.PLATE];
+        const draw = vi.spyOn(TokenResources, "draw");
+
+        for (let i = 0; i < 50; i++) {
+            TokenResources.refresh(token);
+        }
+
+        expect(draw).not.toHaveBeenCalled();
+        expect(token[TokenResources.PLATE]).toBe(plate);
+    });
+
+    it("les états vont à la ligne un peu au-delà de la largeur du jeton", () => {
+        const draw = vi.spyOn(TokenResources, "draw");
+
+        TokenResources.refresh(makeToken(makeFoe("Burn"), {w: 200}));
+
+        expect(draw).toHaveBeenCalledWith([], 1, {}, [expect.objectContaining({status: "burn"})], 200 * TokenResources.WRAP);
+    });
+
+    it("le jeton change de largeur : ses états sont rangés de nouveau", () => {
+        const token = makeToken(makeFoe("Burn"));
+        TokenResources.refresh(token);
+        const old = token[TokenResources.PLATE];
+
+        token.w = 200;
+        TokenResources.refresh(token);
+
+        expect(token[TokenResources.PLATE]).not.toBe(old);
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
+    });
+
+    it("jeton sans largeur connue : aucun retour à la ligne", () => {
+        const draw = vi.spyOn(TokenResources, "draw");
+
+        TokenResources.refresh(makeToken(makeFoe("Burn"), {w: 0}));
+
+        expect(draw.mock.calls[0][4]).toBe(Infinity);
+    });
+
+    it("trois états chiffrés tiennent sur une ligne sous un jeton d'une case", () => {
+        const token = makeToken(makeFoe("Burn", "Burn", "Frost", "Frost", "Curse", "Curse"));
+
+        TokenResources.refresh(token);
+
+        const rows = new Set(token[TokenResources.PLATE].children.filter(child => child instanceof FakeGraphics).map(back => back.calls[2][2]));
+        expect(rows.size).toBe(1);
+    });
+
+    it("plaque d'états plus large que le jeton : ramenée à sa largeur", () => {
+        const token = makeToken(makeFoe(...Array(12).fill("Burn"), "Frost", "Frost", "Curse", "Curse"));
+
+        TokenResources.refresh(token);
+
+        const plate = token[TokenResources.PLATE];
+        expect(plate.fqWidth).toBeGreaterThan(100);
+        expect(plate.scale.x).toBeCloseTo(100 / plate.fqWidth);
+        expect(plate.x).toBeCloseTo(0);
+    });
+
+    it("animations réduites : le nombre change d'un coup, sans voile ni horloge", () => {
+        window.matchMedia = vi.fn(() => ({matches: true}));
+        const token = makeToken(makeFoe("Burn"));
+        TokenResources.refresh(token);
+
+        token.actor.effects.push({name: "Burn"});
+        TokenResources.refresh(token);
+
+        expect(textsOf(token[TokenResources.PLATE])).toEqual(["2"]);
+        expect(token[TokenResources.PLATE].fqMarks).toEqual({});
+        expect(ticker.add).not.toHaveBeenCalled();
+    });
+
+    it("un effet posé ou retiré met à jour les jetons de son acteur", () => {
+        const actor = makeFoe("Burn");
+        const token = makeToken(actor);
+        actor.getActiveTokens = () => [token];
+        actor.documentName = "Actor";
+        TokenResources.refresh(token);
+
+        actor.effects.push({name: "Burn"});
+        TokenResources.onEffectChanged({parent: actor});
+
+        expect(textsOf(token[TokenResources.PLATE])).toEqual(["2"]);
     });
 });

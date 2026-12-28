@@ -129,6 +129,69 @@ describe("StatusEffects — registre des statuts normalisés", () => {
     });
 });
 
+describe("StatusEffects — statuts comptés sous le jeton", () => {
+    const fqKeys = () => Object.keys(StatusEffects.STATUS_CHOICES)
+        .filter(key => key !== "" && !StatusEffects.isCondition(key));
+
+    test("counted : tous les statuts FQ du registre, dans l'ordre du formulaire de carte", () => {
+        expect(StatusEffects.counted().map(status => status.key)).toEqual(fqKeys());
+    });
+
+    test("counted : chaque statut porte le nom et l'icône de ses effets", () => {
+        for (const status of StatusEffects.counted()) {
+            const [first] = StatusEffects.expand(status.key);
+            expect(status).toEqual({key: status.key, name: first.name, img: first.img});
+        }
+    });
+
+    test("tous les effets d'un statut portent le même nom : compter par nom n'en oublie aucun", () => {
+        for (const {key, name} of StatusEffects.counted()) {
+            expect(StatusEffects.expand(key).map(data => data.name), key).toEqual(StatusEffects.expand(key).map(() => name));
+        }
+    });
+
+    test("un nom par statut : deux statuts ne se confondent pas dans une même pastille", () => {
+        const names = StatusEffects.counted().map(status => status.name);
+
+        expect(new Set(names).size).toBe(names.length);
+    });
+
+    test("la liste et ses entrées ne peuvent pas être altérées", () => {
+        const counted = StatusEffects.counted();
+
+        expect(Object.isFrozen(counted)).toBe(true);
+        expect(counted.every(status => Object.isFrozen(status))).toBe(true);
+        expect(StatusEffects.counted()).toBe(counted);
+    });
+
+    test("isCounted : vrai pour le nom d'un effet de statut FQ", () => {
+        for (const {name} of StatusEffects.counted()) {
+            expect(StatusEffects.isCounted(name), name).toBe(true);
+        }
+    });
+
+    test("isCounted : faux pour une condition dnd5e, un autre effet, la clé d'un statut, un nom absent", () => {
+        expect(StatusEffects.isCounted(StatusEffects.expand("prone")[0].name)).toBe(false);
+        expect(StatusEffects.isCounted("Bénédiction")).toBe(false);
+        expect(StatusEffects.isCounted("burn")).toBe(false);
+        expect(StatusEffects.isCounted(undefined)).toBe(false);
+        expect(StatusEffects.isCounted("toString")).toBe(false);
+    });
+
+    test("aucun statut FQ ne montre son icône sur le jeton : il y est compté", () => {
+        for (const key of fqKeys()) {
+            for (const data of StatusEffects.expand(key)) {
+                expect(data.showIcon, key).toBe(0);
+            }
+        }
+    });
+
+    test("les conditions dnd5e gardent leur icône : elles ne sont pas comptées", () => {
+        expect(StatusEffects.expand("prone")[0].showIcon).toBe(1);
+        expect(StatusEffects.counted().some(status => StatusEffects.isCondition(status.key))).toBe(false);
+    });
+});
+
 describe("StatusEffects — conditions dnd5e", () => {
 
     const CONDITIONS = ["blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated",
