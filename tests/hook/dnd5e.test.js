@@ -364,6 +364,52 @@ describe("integration/dnd5e", () => {
             }
         });
 
+        it("annonce l'activité résolue une seule fois, tous jets confondus, avec le jeton de celui qui l'a jouée", async () => {
+            const hook = getHook("dnd5e.rollDamageV2");
+            vi.spyOn(Damage, "addCriticalEvasionToDamage").mockResolvedValue([]);
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+            const token = {id: "own-token"};
+            const actor = {id: "actor-1", token, system: {fq: {bonus: {damage: ""}}}};
+            const subject = {item: {actor}, actor, type: "attack", range: {value: 0, reach: 5}};
+            Hooks.callAll.mockClear();
+
+            // Une attaque manquée compte aussi : c'est d'avoir attaqué qui est annoncé.
+            await hook([
+                {formula: "2d6", total: 7, options: {type: "slashing"}},
+                {formula: "1d4", total: 2, options: {type: "fire"}}
+            ], {subject});
+
+            const announced = Hooks.callAll.mock.calls
+                .filter(call => call[0] === TargetingPredicates.ACTIVITY_RESOLVED_HOOK);
+            expect(announced).toEqual([[TargetingPredicates.ACTIVITY_RESOLVED_HOOK,
+                {activity: subject, token, damaging: true, opportunity: false}]]);
+        });
+
+        it("annonce un soin comme une activité qui n'inflige pas de dégâts", async () => {
+            const hook = getHook("dnd5e.rollDamageV2");
+            vi.spyOn(Damage, "addCriticalToHeal").mockResolvedValue([]);
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+            const actor = {id: "actor-1", system: {fq: {bonus: {heal: ""}}}};
+            const subject = {item: {actor}, actor, type: "heal", range: {value: 0, reach: 0}};
+            Hooks.callAll.mockClear();
+
+            await hook([{formula: "1d8", total: 8, options: {type: "healing"}}], {subject});
+
+            expect(Hooks.callAll).toHaveBeenCalledWith(TargetingPredicates.ACTIVITY_RESOLVED_HOOK,
+                expect.objectContaining({activity: subject, damaging: false, opportunity: false}));
+        });
+
+        it("n'annonce rien pour une activité sans objet", async () => {
+            const hook = getHook("dnd5e.rollDamageV2");
+            Hooks.callAll.mockClear();
+
+            await hook([], {subject: {item: undefined, actor: {id: "actor-1"}, range: {value: 0, reach: 0}, type: "attack"}});
+
+            expect(Hooks.callAll).not.toHaveBeenCalledWith(TargetingPredicates.ACTIVITY_RESOLVED_HOOK, expect.anything());
+        });
+
         it("journalise le jeton propre d'un PNJ non lié, pas celui d'un jumeau du même acteur", async () => {
             const hook = getHook("dnd5e.rollDamageV2");
             vi.spyOn(Damage, "addCriticalToHeal").mockResolvedValue([]);

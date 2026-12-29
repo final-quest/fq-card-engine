@@ -499,6 +499,12 @@ const resolveActivity = async (rolls, subject) => {
             loggedCost = null;
         }
     }
+    // L'activité est résolue, tous jets confondus : les règles « chaque fois
+    // qu'il attaque » d'un autre module partent d'ici.
+    Hooks.callAll(TargetingPredicates.ACTIVITY_RESOLVED_HOOK, {
+        activity: subject, token, damaging: DAMAGING_TYPES.includes(subject.type),
+        opportunity: Boolean(opportunityTarget)
+    });
 };
 
 Hooks.on("dnd5e.rollDamageV2", (rolls, {subject}) => resolveActivity(rolls, subject));

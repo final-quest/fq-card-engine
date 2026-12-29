@@ -125,7 +125,62 @@ describe("SummonedCreature.stamp", () => {
     });
 });
 
+describe("SummonedCreature.stampFrom", () => {
+    it("marque un jeton créé sans activité : c'est le jeton donné qui le fait venir", () => {
+        game.combat = makeCombat("fightId", [{tokenId: "oozeTokenId"}]);
+        const tokenData = {name: "Double"};
+
+        expect(SummonedCreature.stampFrom(tokenData, {id: "oozeTokenId"})).toBe(true);
+
+        expect(tokenData.flags[MODULE].summoned).toEqual({combatId: "fightId", summonerTokenId: "oozeTokenId"});
+    });
+
+    it("note la demande d'entrer avant celui qui la fait venir", () => {
+        game.combat = makeCombat("fightId", [{tokenId: "oozeTokenId"}]);
+        const tokenData = {};
+
+        SummonedCreature.stampFrom(tokenData, {id: "oozeTokenId"}, {before: true});
+
+        expect(tokenData.flags[MODULE].summoned)
+            .toEqual({combatId: "fightId", summonerTokenId: "oozeTokenId", before: true});
+    });
+
+    it("remplace la marque d'une copie de créature invoquée, sans toucher aux autres flags", () => {
+        game.combat = makeCombat("fightId", [{tokenId: "copyTokenId"}]);
+        const tokenData = {flags: {[MODULE]: {
+            other: 1, summoned: {combatId: "fightId", summonerTokenId: "oozeTokenId", before: true}
+        }}};
+
+        SummonedCreature.stampFrom(tokenData, {id: "copyTokenId"});
+
+        expect(tokenData.flags[MODULE]).toEqual({other: 1, summoned: {combatId: "fightId", summonerTokenId: "copyTokenId"}});
+    });
+
+    it("ne marque rien hors combat, ni sans jeton", () => {
+        const tokenData = {};
+
+        expect(SummonedCreature.stampFrom(tokenData, {id: "oozeTokenId"})).toBe(false);
+        expect(SummonedCreature.stampFrom(tokenData, undefined)).toBe(false);
+        expect(tokenData.flags).toBeUndefined();
+    });
+});
+
 describe("SummonedCreature.enrol", () => {
+    it("inscrit juste AVANT celui qui la fait venir une créature dont la marque le demande", async () => {
+        const combat = makeCombat("fightId", [
+            {tokenId: "heroTokenId", initiative: 19},
+            {tokenId: "oozeTokenId", initiative: 14}
+        ]);
+        game.combats = new Map([["fightId", combat]]);
+        const token = summonedToken({combatId: "fightId", summonerTokenId: "oozeTokenId", before: true});
+
+        expect(await SummonedCreature.enrol(token)).toBe(true);
+
+        expect(combat.createEmbeddedDocuments).toHaveBeenCalledWith("Combatant", [
+            expect.objectContaining({tokenId: "ghoulTokenId", initiative: 14 + Minion.SUMMON_INITIATIVE_STEP})
+        ]);
+    });
+
     it("inscrit la créature au combat, juste après son invocateur", async () => {
         const combat = makeCombat("fightId", [
             {tokenId: "heroTokenId", initiative: 19},
@@ -251,6 +306,17 @@ describe("SummonedCreature.dismissAll", () => {
 
         expect(await SummonedCreature.dismissAll(undefined)).toBe(0);
         expect(scene.deleteEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+});
+
+describe("Minion.initiativeBefore", () => {
+    it("place la créature juste au-dessus du combattant donné", () => {
+        expect(Minion.initiativeBefore({initiative: 12})).toBe(12 + Minion.SUMMON_INITIATIVE_STEP);
+    });
+
+    it("ne déduit rien sans combattant ou sans initiative jetée", () => {
+        expect(Minion.initiativeBefore(undefined)).toBeNull();
+        expect(Minion.initiativeBefore({initiative: null})).toBeNull();
     });
 });
 

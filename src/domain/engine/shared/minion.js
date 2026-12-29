@@ -545,6 +545,34 @@ export default class Minion {
      * @returns {number|null} L'initiative à poser, ou null si elle ne peut pas se déduire.
      */
     static initiativeAfter(summoner) {
+        return Minion.#initiativeBeside(summoner, -Minion.SUMMON_INITIATIVE_STEP);
+    }
+
+    /**
+     * L'initiative qui fait agir une créature juste AVANT un combattant donné.
+     *
+     * Le pendant de {@link Minion.initiativeAfter}, pour une créature qui ne doit
+     * pas agir dans la foulée de celui qui la fait venir : née pendant le tour de
+     * ce combattant, sa place dans l'ordre est déjà passée, et elle n'agit qu'au
+     * round suivant.
+     *
+     * @param {object} [summoner] - Le combattant qui invoque.
+     *
+     * @returns {number|null} L'initiative à poser, ou null si elle ne peut pas se déduire.
+     */
+    static initiativeBefore(summoner) {
+        return Minion.#initiativeBeside(summoner, Minion.SUMMON_INITIATIVE_STEP);
+    }
+
+    /**
+     * L'initiative d'un combattant, décalée d'un pas.
+     *
+     * @param {object} [summoner] - Le combattant qui invoque.
+     * @param {number} step       - Le décalage : négatif pour agir après lui, positif pour agir avant.
+     *
+     * @returns {number|null} L'initiative à poser, ou null si elle ne peut pas se déduire.
+     */
+    static #initiativeBeside(summoner, step) {
         // `Number(null)` vaut 0 : sans cette garde, un invocateur dont l'initiative
         // n'est pas encore jetée en donnerait une NÉGATIVE à son sbire, qui jouerait
         // alors bon dernier au lieu de se faire jeter une initiative comme les autres.
@@ -552,7 +580,7 @@ export default class Minion {
             return null;
         }
         const initiative = Number(summoner.initiative);
-        return Number.isFinite(initiative) ? initiative - Minion.SUMMON_INITIATIVE_STEP : null;
+        return Number.isFinite(initiative) ? initiative + step : null;
     }
 
     /**

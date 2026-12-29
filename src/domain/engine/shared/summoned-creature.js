@@ -16,6 +16,11 @@ import Minion from "./minion.js";
  * où dnd5e prépare le jeton, et c'est le MJ qui l'inscrit au combat puis la
  * retire. Hors combat, rien ne change : l'invocation reste celle de dnd5e.
  *
+ * Un autre module peut faire venir une créature sans passer par une activité
+ * (`stampFrom`) : il marque lui-même le jeton qu'il crée, et la créature suit
+ * la même règle. Il peut alors demander qu'elle entre juste AVANT celui qui la
+ * fait venir : elle n'agit pas dans la foulée, mais au round suivant.
+ *
  * Toutes les méthodes sont statiques : la classe sert de namespace.
  */
 export default class SummonedCreature {
@@ -31,7 +36,7 @@ export default class SummonedCreature {
      *
      * @param {object} [token] - Le jeton (document ou données brutes).
      *
-     * @returns {{combatId: string, summonerTokenId: string}|null} La marque, ou null.
+     * @returns {{combatId: string, summonerTokenId: string, before?: boolean}|null} La marque, ou null.
      */
     static stampOf(token) {
         const stamp = token?.flags?.[FqCardEngineModule.moduleName]?.[SummonedCreature.FLAG];
@@ -91,7 +96,24 @@ export default class SummonedCreature {
      * @returns {boolean} Vrai si le jeton a été marqué.
      */
     static stamp(tokenData, activity) {
-        const summoner = SummonedCreature.summonerTokenOf(activity);
+        return SummonedCreature.stampFrom(tokenData, SummonedCreature.summonerTokenOf(activity));
+    }
+
+    /**
+     * Marque un jeton à créer comme venu d'un jeton donné, sans activité
+     * d'invocation : le point d'entrée d'un autre module qui fait naître une
+     * créature en plein combat (un monstre qui se dédouble, par exemple). Une
+     * marque déjà portée — celle d'une copie de créature invoquée — est remplacée.
+     *
+     * @param {object}  tokenData        - Les données du jeton, modifiées EN PLACE.
+     * @param {object}  [summoner]       - Le jeton de celui qui la fait venir.
+     * @param {object}  [options]        - Les options.
+     * @param {boolean} [options.before] - Vrai pour l'inscrire juste AVANT lui dans
+     *                                     l'ordre des tours (cf. {@link Minion.initiativeBefore}).
+     *
+     * @returns {boolean} Vrai si le jeton a été marqué.
+     */
+    static stampFrom(tokenData, summoner, {before = false} = {}) {
         const combat = SummonedCreature.combatOf(summoner);
         if (!tokenData || !combat) {
             return false;
@@ -100,14 +122,17 @@ export default class SummonedCreature {
         tokenData.flags = tokenData.flags ?? {};
         tokenData.flags[moduleName] = {
             ...(tokenData.flags[moduleName] ?? {}),
-            [SummonedCreature.FLAG]: {combatId: combat.id, summonerTokenId: summoner.id}
+            [SummonedCreature.FLAG]: {
+                combatId: combat.id, summonerTokenId: summoner.id, ...(before ? {before: true} : {})
+            }
         };
         return true;
     }
 
     /**
      * Inscrit au combat une créature qui vient d'être invoquée, juste après son
-     * invocateur. Exécutée côté MJ, à la création du jeton.
+     * invocateur — juste avant lui si sa marque le demande. Exécutée côté MJ, à
+     * la création du jeton.
      *
      * Une marque qui désigne un combat disparu, ou un invocateur qui n'y figure
      * pas, n'inscrit rien : le jeton reste une invocation ordinaire de dnd5e.
@@ -129,7 +154,7 @@ export default class SummonedCreature {
             sceneId: token.parent?.id ?? combat.scene?.id,
             actorId: token.actorId,
             hidden: token.hidden === true,
-            initiative: Minion.initiativeAfter(summoner)
+            initiative: stamp.before ? Minion.initiativeBefore(summoner) : Minion.initiativeAfter(summoner)
         }]);
         return true;
     }

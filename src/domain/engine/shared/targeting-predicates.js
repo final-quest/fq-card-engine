@@ -41,6 +41,24 @@ export default class TargetingPredicates {
     static AIM_ACTIVITY_HOOK = "fq-card-engine.aimActivity";
 
     /**
+     * Nom du hook par lequel le moteur annonce qu'il a fini de résoudre une
+     * activité dnd5e : jets, effets et points de vie sont écrits. Appelé une
+     * fois par usage, chez le client qui a joué l'activité, avec un objet
+     * `{activity, token, damaging, opportunity}` : l'activité, le jeton de
+     * celui qui l'a jouée, si elle inflige des dégâts (attaque, sauvegarde ou
+     * dégâts directs — qu'elle ait touché ou non), et si c'était une attaque
+     * d'opportunité.
+     *
+     * C'est le point d'accroche des règles « chaque fois qu'il attaque » d'un
+     * autre module. Porté ici, à côté du hook de ciblage : l'un ouvre la
+     * résolution d'une activité, l'autre la ferme, et le module qui les écoute
+     * les importe du même endroit.
+     *
+     * @type {string}
+     */
+    static ACTIVITY_RESOLVED_HOOK = "fq-card-engine.activityResolved";
+
+    /**
      * Sélections de cibles figées à l'USAGE d'une activité, indexées par activité.
      *
      * La résolution des dégâts arrive bien après `activity.use()` : les handlers de
