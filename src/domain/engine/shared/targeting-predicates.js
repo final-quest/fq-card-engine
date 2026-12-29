@@ -19,8 +19,16 @@ export default class TargetingPredicates {
     /**
      * Nom du hook par lequel un autre module prend à sa charge le ciblage d'une
      * activité dnd5e (voir le garde `dnd5e.preUseActivity`). Appelé avec un
-     * objet `{activity, handled}` : l'écouteur qui règle lui-même la sélection
-     * de cibles y pose `handled = true` ; celui qui refuse l'usage rend `false`.
+     * objet `{activity, handled, targets}` : l'écouteur qui règle lui-même la
+     * sélection de cibles y pose `handled = true` ; celui qui refuse l'usage
+     * rend `false`.
+     *
+     * L'écouteur peut aussi dire lui-même qui est touché, en posant `targets` :
+     * les jetons, sous la forme où la sélection les donne. C'est alors cette
+     * liste qui est figée, et non la sélection — un jeton qui y figure
+     * plusieurs fois est touché autant de fois, chaque fois avec ses propres
+     * jets de défense (un rayon renvoyé qui recroise la même créature).
+     *
      * Porté ici, à côté de la sélection qu'il fait figer, pour que le module
      * qui écoute l'importe au lieu d'en recopier le nom.
      *
@@ -51,17 +59,22 @@ export default class TargetingPredicates {
     static #targetsByActivity = new ActivityMemo();
 
     /**
-     * Fige la sélection de cibles courante pour l'activité donnée.
+     * Fige les cibles de l'activité donnée : la sélection courante, ou la liste
+     * fournie quand un autre module a dit lui-même qui est touché
+     * ({@link TargetingPredicates.AIM_ACTIVITY_HOOK}).
      *
-     * @param {object} activity - L'activité dnd5e dont l'usage vient d'être approuvé.
+     * @param {object}    activity  - L'activité dnd5e dont l'usage vient d'être approuvé.
+     * @param {?object[]} [targets] - Les jetons touchés, répétitions comprises ;
+     *        absents, la sélection courante.
      *
      * @returns {void}
      */
-    static rememberTargetsFor(activity) {
+    static rememberTargetsFor(activity, targets = null) {
         if (!activity) {
             return;
         }
-        TargetingPredicates.#targetsByActivity.remember(activity, Constants.currentTargets);
+        TargetingPredicates.#targetsByActivity.remember(activity,
+            Array.isArray(targets) ? [...targets] : Constants.currentTargets);
     }
 
     /**

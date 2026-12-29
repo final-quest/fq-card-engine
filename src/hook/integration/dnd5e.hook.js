@@ -209,14 +209,16 @@ Hooks.on("dnd5e.preUseActivity", (activity, _usageConfig, _dialogConfig, message
     // d'une activité dont le moteur ne connaît pas la forme — une ligne, par
     // exemple. Il règle alors lui-même la sélection de cibles et répond de sa
     // portée (`aim.handled = true`) : le moteur ne la rejuge pas, il la fige et
-    // approuve l'usage. Un écouteur qui rend `false` refuse l'usage, sans coût.
-    const aim = {activity, handled: false};
+    // approuve l'usage. S'il dit lui-même qui est touché (`aim.targets`), c'est
+    // sa liste qui est figée — une cible nommée deux fois y est touchée deux
+    // fois. Un écouteur qui rend `false` refuse l'usage, sans coût.
+    const aim = {activity, handled: false, targets: null};
     if (Hooks.call(TargetingPredicates.AIM_ACTIVITY_HOOK, aim) === false) {
         return false;
     }
     if (aim.handled === true) {
         consumeUnlessRolled(activity);
-        TargetingPredicates.rememberTargetsFor(activity);
+        TargetingPredicates.rememberTargetsFor(activity, aim.targets);
         return true;
     }
     const {minReach: minRange, maxReach: maxRange} = activityReachInCases(activity.range, activity.actor);

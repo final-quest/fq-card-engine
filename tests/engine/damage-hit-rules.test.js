@@ -122,6 +122,31 @@ describe("Damage — carte inesquivable (unavoidable)", () => {
     });
 });
 
+describe("Damage — une cible imposée plusieurs fois", () => {
+
+    /** Lanceur sans critique : seuls les dés d'esquive sont jetés. */
+    const DULL = {_id: "dull", system: {fq: {attributes: {critical: 0}, bonus: {damage: "", heal: ""}}}};
+
+    it("est touchée autant de fois, chaque fois avec son propre jet d'esquive", async () => {
+        // Un rayon renvoyé qui recroise la même créature : un autre module la
+        // nomme deux fois dans les cibles qu'il impose (`AIM_ACTIVITY_HOOK`).
+        const goblin = makeTarget("t1", "Gobelin", 4);
+        const troll = makeTarget("t2", "Troll", 0);
+        stubRolls([{total: 20}, {total: 2}]);
+        const report = new RollReport();
+
+        const result = await Damage.addCriticalEvasionToDamage(
+            DULL, 10, {...CHOICE, forcedTargets: [goblin, troll, goblin]}, report);
+
+        expect(result.map(entry => entry.targetTokenId)).toEqual(["t1", "t2", "t1"]);
+        // Premier coup esquivé (dégâts réduits), second encaissé plein.
+        expect(result.map(entry => entry.evasion)).toEqual([true, false, false]);
+        expect(result[0].value).toBeLessThan(10);
+        expect(result[2].value).toBe(10);
+        expect(report.results).toHaveLength(3);
+    });
+});
+
 describe("Damage — une case n'est cochée que par un vrai booléen", () => {
 
     it("la chaîne « false » d'un contenu sérialisé ne ferme pas le critique", async () => {

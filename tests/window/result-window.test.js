@@ -494,6 +494,23 @@ describe("ResultWindow", () => {
             expect(win.innerHTML).toContain("FQCARDENGINE.ColumnKeySave");
         });
 
+        it("une cible touchée deux fois a deux lignes, chacune avec SA sauvegarde", async () => {
+            // Un rayon renvoyé qui recroise la même créature : deux coups, donc
+            // deux sauvegardes — la première ne doit pas s'afficher deux fois.
+            await ResultWindow.present(reportWith([
+                {targetTokenId: "t1", targetName: "Gobelin", kind: "save", roll: 4, modifier: 3, total: 7, threshold: 13, defended: false},
+                {targetTokenId: "t1", targetName: "Gobelin", kind: "save", roll: 15, modifier: 3, total: 18, threshold: 13, defended: true}
+            ], [evasionOf("t1", "Gobelin", 3, false), evasionOf("t1", "Gobelin", 5, false)]));
+
+            const win = windowEl();
+            const first = win.querySelector("[data-def-mark=\"0-0\"]");
+            const second = win.querySelector("[data-def-mark=\"1-0\"]");
+            expect(first.textContent).toBe("7");
+            expect(first.classList).toContain("is-failure");
+            expect(second.textContent).toBe("18");
+            expect(second.classList).toContain("is-success");
+        });
+
         it("la colonne de défense se réduit à l'esquive quand rien ne demande de toucher", async () => {
             await ResultWindow.present(reportWith([], [evasionOf("t1", "Gobelin", 18, true)]));
 

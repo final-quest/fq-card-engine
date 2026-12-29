@@ -1214,7 +1214,8 @@ describe("integration/dnd5e", () => {
 
             getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
 
-            expect(Hooks.call).toHaveBeenCalledWith("fq-card-engine.aimActivity", {activity, handled: false});
+            expect(Hooks.call).toHaveBeenCalledWith("fq-card-engine.aimActivity",
+                {activity, handled: false, targets: null});
         });
 
         it("approuve sans rejuger la portée quand un module a réglé la sélection", () => {
@@ -1231,7 +1232,37 @@ describe("integration/dnd5e", () => {
 
             expect(result).toBe(true);
             expect(evaluate).not.toHaveBeenCalled();
-            expect(remember).toHaveBeenCalledWith(activity);
+            expect(remember).toHaveBeenCalledWith(activity, null);
+        });
+
+        it("fige la liste de cibles que le module a dressée, répétitions comprises", () => {
+            const plant = {id: "p1"};
+            const hero = {id: "h1"};
+            Hooks.call.mockImplementation((name, aim) => {
+                if (name === "fq-card-engine.aimActivity") {
+                    aim.handled = true;
+                    aim.targets = [hero, plant, hero];
+                }
+            });
+            vi.spyOn(Constants, "currentTargets", "get").mockReturnValue([hero]);
+            const activity = lineActivity();
+
+            getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
+
+            expect(TargetingPredicates.consumeTargetsFor(activity)).toEqual([hero, plant, hero]);
+        });
+
+        it("fige la sélection courante quand le module n'a dressé aucune liste", () => {
+            const hero = {id: "h1"};
+            Hooks.call.mockImplementation((_name, aim) => {
+                aim.handled = true;
+            });
+            vi.spyOn(Constants, "currentTargets", "get").mockReturnValue([hero]);
+            const activity = lineActivity();
+
+            getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
+
+            expect(TargetingPredicates.consumeTargetsFor(activity)).toEqual([hero]);
         });
 
         it("prélève le coût d'une activité sans dés dont un module a réglé la sélection", () => {

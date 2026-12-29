@@ -891,6 +891,11 @@ export default class ResultWindow {
      * toutes. Une carte SANS dégâts n'a pas d'esquive : ce sont alors ses jets de
      * sauvegarde seuls qui font les lignes.
      *
+     * Un même ennemi peut être touché plusieurs fois par une résolution (un
+     * rayon renvoyé qui le recroise) : il a alors une ligne par coup, et chaque
+     * esquive retrouve SON jet pour toucher — le premier avec la première, le
+     * deuxième avec la deuxième.
+     *
      * @param {object} report - Le rapport de la résolution.
      *
      * @returns {{targetName: string, hit: ?object, evasion: ?object}[]} Les ennemis, dans l'ordre.
@@ -901,10 +906,13 @@ export default class ResultWindow {
         if (evasions.length === 0) {
             return hits.map(hit => ({targetName: hit.targetName, hit, evasion: null}));
         }
-        const byTarget = new Map(hits.map(hit => [hit.targetTokenId, hit]));
+        const byTarget = new Map();
+        for (const hit of hits) {
+            byTarget.set(hit.targetTokenId, [...(byTarget.get(hit.targetTokenId) ?? []), hit]);
+        }
         return evasions.map(evasion => ({
             targetName: evasion.targetName,
-            hit: byTarget.get(evasion.targetTokenId) ?? null,
+            hit: byTarget.get(evasion.targetTokenId)?.shift() ?? null,
             evasion
         }));
     }
