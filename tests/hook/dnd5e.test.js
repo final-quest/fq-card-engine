@@ -1215,7 +1215,7 @@ describe("integration/dnd5e", () => {
             getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
 
             expect(Hooks.call).toHaveBeenCalledWith("fq-card-engine.aimActivity",
-                {activity, handled: false, targets: null});
+                {activity, handled: false, targets: null, trace: null});
         });
 
         it("approuve sans rejuger la portée quand un module a réglé la sélection", () => {
@@ -1250,6 +1250,55 @@ describe("integration/dnd5e", () => {
             getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
 
             expect(TargetingPredicates.consumeTargetsFor(activity)).toEqual([hero, plant, hero]);
+        });
+
+        it("fige le tracé de l'effet que le module a dressé", () => {
+            const trace = {file: "jb2a.energy_beam.normal.blue.01", segments: [{x: 50, y: 50, endX: 950, endY: 50, delay: 0}]};
+            Hooks.call.mockImplementation((name, aim) => {
+                if (name === "fq-card-engine.aimActivity") {
+                    aim.handled = true;
+                    aim.trace = trace;
+                }
+            });
+            const activity = lineActivity();
+
+            getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
+
+            expect(Fx.consumeTraceFor(activity)).toBe(trace);
+        });
+
+        it("sans tracé, n'en laisse aucun : celui d'un usage précédent ne ressert pas", () => {
+            const activity = lineActivity();
+            Fx.rememberTraceFor(activity, {segments: [{x: 50, y: 50, endX: 950, endY: 50}]});
+            Hooks.call.mockImplementation((_name, aim) => {
+                aim.handled = true;
+            });
+
+            getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
+
+            expect(Fx.consumeTraceFor(activity)).toBeNull();
+        });
+
+        it("à la résolution, le tracé figé arrive aux FX et ne part pas dans le journal", async () => {
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(Damage, "addCriticalEvasionToDamage").mockResolvedValue([]);
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+            const actor = {id: "actor-1", system: {fq: {bonus: {damage: ""}}}};
+            const subject = {item: {actor, system: {fq: {action: -7}}}, actor, type: "save", range: {value: 120}};
+            const trace = {segments: [{x: 50, y: 50, endX: 950, endY: 50, delay: 0}]};
+            const casterToken = {actorId: "actor-1", id: "token-1"};
+            game.canvas = {scene: {tokens: [casterToken]}};
+            Fx.rememberTraceFor(subject, trace);
+
+            await getHook("dnd5e.rollDamageV2")([{formula: "3d8", total: 13, options: {type: "radiant"}}], {subject});
+
+            expect(Fx.handleSpecialEffect).toHaveBeenCalledWith(
+                expect.objectContaining({trace}), expect.any(Array), casterToken, "radiant", expect.anything());
+            const logCall = socket.executeAsGM.mock.calls.findLast(call => call[0] === "logCardPlayed");
+            expect(logCall[2]).not.toHaveProperty("trace");
+            // …et une seconde résolution de la même activité n'en a plus.
+            expect(Fx.consumeTraceFor(subject)).toBeNull();
         });
 
         it("fige la sélection courante quand le module n'a dressé aucune liste", () => {

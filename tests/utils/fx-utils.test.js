@@ -25,7 +25,7 @@ function makeChainableSequence() {
     const chainMethods = [
         "effect", "file", "atLocation", "size", "stretchTo", "waitUntilFinished",
         "animation", "on", "fadeIn", "opacity", "duration", "sound", "rotate", "thenDo", "wait",
-        "scaleToObject"
+        "scaleToObject", "delay"
     ];
     chainMethods.forEach(method => {
         chainable[method] = vi.fn(() => chainable);
@@ -426,6 +426,149 @@ describe("Fx", () => {
             Fx._createTargetFeedback({id: "t1"}, {heal: "1d4"}, false);
 
             expect(globalThis.Sequence).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("effet le long d'un tracé (cardContent.trace)", () => {
+
+        const BEAM = "jb2a.energy_beam.normal.blue.01";
+        const caster = {id: "arbre"};
+        const hero = {id: "heros", document: {uuid: "Scene.s1.Token.heros"}};
+        const squire = {id: "ecuyer", document: {uuid: "Scene.s1.Token.ecuyer"}};
+        // Le trait du tir, puis les deux que renvoie un miroir posé en (850, 550).
+        const segments = [
+            {x: 550, y: 550, endX: 1450, endY: 550, delay: 0},
+            {x: 850, y: 550, endX: 850, endY: 1250, delay: 250},
+            {x: 850, y: 550, endX: 850, endY: 50, delay: 250}
+        ];
+
+        /** Les séquences jouées qui étirent un visuel, dans l'ordre. */
+        const stretched = () => globalThis.Sequence.mock.results.map(result => result.value)
+            .filter(seq => seq.stretchTo.mock.calls.length > 0);
+
+        beforeEach(() => {
+            game.modules.set("sequencer", {active: true});
+            globalThis.Sequence = vi.fn().mockImplementation(function () {
+                return makeChainableSequence();
+            });
+        });
+
+        afterEach(() => {
+            delete globalThis.Sequencer;
+        });
+
+        it("_traceSegments écarte ce qui ne se lit pas : point manquant, segment de longueur nulle", () => {
+            const kept = {x: 0, y: 0, endX: 100, endY: 0};
+
+            expect(Fx._traceSegments({segments: [kept, {x: 0, y: 0, endX: "100", endY: 0}, {x: 5, y: 5, endX: 5, endY: 5},
+                null, {x: 0, y: 0}]})).toEqual([kept]);
+            expect(Fx._traceSegments(null)).toEqual([]);
+            expect(Fx._traceSegments({segments: "ligne"})).toEqual([]);
+        });
+
+        it("un segment -> le visuel part de son début et s'étire jusqu'à sa fin, après son délai", () => {
+            Fx._createSequencesForTrace(BEAM, {segments});
+
+            const [shot, south, north] = stretched();
+            expect(shot.file).toHaveBeenCalledWith(BEAM);
+            expect(shot.atLocation).toHaveBeenCalledWith({x: 550, y: 550});
+            expect(shot.stretchTo).toHaveBeenCalledWith({x: 1450, y: 550});
+            expect(shot.delay).not.toHaveBeenCalled();
+            expect(south.atLocation).toHaveBeenCalledWith({x: 850, y: 550});
+            expect(south.stretchTo).toHaveBeenCalledWith({x: 850, y: 1250});
+            expect(south.delay).toHaveBeenCalledWith(250);
+            expect(north.stretchTo).toHaveBeenCalledWith({x: 850, y: 50});
+            expect([shot, south, north].every(seq => seq.play.mock.calls.length === 1)).toBe(true);
+        });
+
+        it("handleSpecialEffect -> un visuel par segment, jamais du lanceur vers la cible", async () => {
+            const cardContent = {damage: "3d8", maxReach: 24, trace: {file: BEAM, segments}};
+
+            await Fx.handleSpecialEffect(cardContent, [{targetTokenId: "heros", value: 9}], caster, "radiant", [hero]);
+
+            const beams = stretched();
+            expect(beams).toHaveLength(3);
+            expect(beams.every(seq => seq.file.mock.calls[0][0] === BEAM)).toBe(true);
+            expect(beams.some(seq => seq.atLocation.mock.calls.some(call => call[0] === caster))).toBe(false);
+            expect(beams.some(seq => seq.stretchTo.mock.calls.some(call => call[0] === hero))).toBe(false);
+        });
+
+        it("sans visuel nommé -> le visuel À DISTANCE du type de dégâts, même pour une portée de mêlée", async () => {
+            await Fx.handleSpecialEffect({damage: "2d6", maxReach: 1, trace: {segments}}, [], caster, "piercing", [hero]);
+
+            expect(stretched().every(seq => seq.file.mock.calls[0][0] === visualEffectData.generics.range.piercing))
+                .toBe(true);
+        });
+
+        it("type de dégâts inconnu -> le visuel à distance par défaut", () => {
+            expect(Fx._getTraceFile({trace: {segments}}, "inconnu")).toBe(visualEffectData.generics.range.default);
+            expect(Fx._getTraceFile({trace: {segments}}, undefined)).toBe(visualEffectData.generics.range.default);
+        });
+
+        it("une cible touchée deux fois garde ses deux issues : une esquive ET un coup reçu", async () => {
+            const cardContent = {damage: "3d8", maxReach: 24, trace: {file: BEAM, segments}};
+            const results = [
+                {targetTokenId: "heros", evasion: true},
+                {targetTokenId: "ecuyer", value: 7},
+                {targetTokenId: "heros", value: 9}
+            ];
+
+            await Fx.handleSpecialEffect(cardContent, results, caster, "radiant", [hero, squire, hero]);
+
+            const feedback = globalThis.Sequence.mock.results.map(result => result.value)
+                .filter(seq => seq.stretchTo.mock.calls.length === 0);
+            // Le héros : une esquive (son effet) puis un clignotement ; l'écuyer : un clignotement.
+            expect(feedback.filter(seq => seq.file.mock.calls.some(call => call[0] === visualEffectData.generics.other.evasion)))
+                .toHaveLength(1);
+            expect(feedback.filter(seq => seq.thenDo.mock.calls.length > 0)).toHaveLength(2);
+        });
+
+        it("sans JB2A -> aucun trait, le clignotement des cibles reste joué", async () => {
+            game.modules.delete("JB2A_DnD5e");
+            const cardContent = {damage: "3d8", maxReach: 24, trace: {file: BEAM, segments}};
+
+            await Fx.handleSpecialEffect(cardContent, [{targetTokenId: "heros", value: 9}], caster, "radiant", [hero]);
+
+            const instances = globalThis.Sequence.mock.results.map(result => result.value);
+            expect(stretched()).toHaveLength(0);
+            expect(instances.some(seq => seq.thenDo.mock.calls.length > 0)).toBe(true);
+        });
+
+        it("un tracé illisible -> l'effet ordinaire, du lanceur vers la cible", async () => {
+            const cardContent = {damage: "3d8", maxReach: 24, trace: {file: BEAM, segments: [{x: 1}]}};
+
+            await Fx.handleSpecialEffect(cardContent, [], caster, "radiant", [hero]);
+
+            const [toTarget] = stretched();
+            expect(toTarget.atLocation).toHaveBeenCalledWith(caster);
+            expect(toTarget.stretchTo).toHaveBeenCalledWith(hero);
+        });
+
+        it("préchargement -> le visuel du tracé", () => {
+            globalThis.Sequencer = {Preloader: {preloadForClients: vi.fn()}};
+
+            Fx.preloadEffectAssets({damage: "3d8", maxReach: 24, trace: {file: BEAM, segments}}, "radiant");
+
+            expect(globalThis.Sequencer.Preloader.preloadForClients.mock.calls.map(call => call[0])).toEqual([BEAM]);
+        });
+
+        it("un tracé figé à l'usage ne sert qu'une résolution", () => {
+            const activity = {uuid: "Actor.a1.Item.i1.Activity.rayon"};
+            const trace = {file: BEAM, segments};
+
+            Fx.rememberTraceFor(activity, trace);
+
+            expect(Fx.consumeTraceFor(activity)).toBe(trace);
+            expect(Fx.consumeTraceFor(activity)).toBeNull();
+        });
+
+        it("un usage sans tracé jouable efface celui de l'usage précédent", () => {
+            const activity = {uuid: "Actor.a1.Item.i1.Activity.rayon"};
+
+            Fx.rememberTraceFor(activity, {file: BEAM, segments});
+            Fx.rememberTraceFor(activity, {file: BEAM, segments: []});
+
+            expect(Fx.consumeTraceFor(activity)).toBeNull();
         });
     });
 

@@ -1,4 +1,5 @@
 import TargetingPredicates from "./targeting-predicates.js";
+import ActivityMemo from "./activity-memo.js";
 import {socket} from "../../../hook/integration/socketlib.hook.js";
 import {visualEffectData} from "../../system/fx/visualEffectData.js";
 import {SOUND_PATH, soundEffectData} from "../../system/fx/soundEffectData.js";
@@ -98,6 +99,67 @@ export default class Fx {
      * @type {WeakSet<object>}
      */
     static #vanishing = new WeakSet();
+
+    /**
+     * Tracés d'effet figés à l'USAGE d'une activité, indexés par activité. Un
+     * module qui prend le ciblage d'une activité à sa charge
+     * (`TargetingPredicates.AIM_ACTIVITY_HOOK`) peut dire où son effet se
+     * trace : sans cela, il part du lanceur vers chaque cible, ce qui est faux
+     * pour une ligne qu'un miroir renvoie. Le tracé voyage avec l'activité
+     * jusqu'à sa résolution, comme ses cibles et pour la même raison
+     * (`TargetingPredicates#targetsByActivity`).
+     *
+     * @type {ActivityMemo}
+     */
+    static #traceByActivity = new ActivityMemo();
+
+    /**
+     * Fige le tracé de l'effet d'une activité dont l'usage vient d'être
+     * approuvé — ou l'efface, quand il n'y en a pas de jouable : un tracé
+     * resté d'un usage précédent ne doit pas servir à celui-ci.
+     *
+     * Un tracé est une liste de segments, en pixels de scène, joués chacun du
+     * départ vers l'arrivée : `{segments: [{x, y, endX, endY, delay}], file}`.
+     * `delay` (millisecondes) retarde un segment — le trait qu'un miroir
+     * renvoie part après celui qui l'a touché. `file` est le visuel à étirer
+     * sur chaque segment, chemin de fichier ou clé de la base Sequencer ;
+     * absent, c'est le visuel à distance du type de dégâts.
+     *
+     * @param {object}  activity - L'activité dnd5e dont l'usage vient d'être approuvé.
+     * @param {?object} [trace]  - Le tracé, ou rien.
+     *
+     * @returns {void}
+     */
+    static rememberTraceFor(activity, trace = null) {
+        Fx.#traceByActivity.remember(activity, Fx._traceSegments(trace).length ? trace : null);
+    }
+
+    /**
+     * Rend le tracé figé pour l'activité donnée, et l'oublie aussitôt : un tracé
+     * ne sert qu'une résolution.
+     *
+     * @param {object} activity - L'activité dnd5e en cours de résolution.
+     *
+     * @returns {?object} Le tracé figé, ou `null` s'il n'y en a pas.
+     */
+    static consumeTraceFor(activity) {
+        return Fx.#traceByActivity.consume(activity);
+    }
+
+    /**
+     * Les segments jouables d'un tracé : ceux dont les deux bouts sont des
+     * points lisibles et distincts. Le tracé vient d'un autre module ; ce qui
+     * ne se lit pas est écarté plutôt que confié à Sequencer.
+     *
+     * @param {?object} trace - Le tracé (voir {@link Fx.rememberTraceFor}).
+     *
+     * @returns {object[]} Les segments à jouer, dans l'ordre donné.
+     */
+    static _traceSegments(trace) {
+        const segments = Array.isArray(trace?.segments) ? trace.segments : [];
+        return segments.filter(segment => [segment?.x, segment?.y, segment?.endX, segment?.endY].every(Number.isFinite)
+            && (segment.x !== segment.endX || segment.y !== segment.endY));
+    }
 
     /**
      * True si la bibliothèque JB2A est installée et active dans le monde.
@@ -409,7 +471,8 @@ export default class Fx {
             return;
         }
         try {
-            const effectFiles = [Fx._getEffectFile(cardContent, typeEffect)];
+            const effectFiles = [Fx._traceSegments(cardContent.trace).length
+                ? Fx._getTraceFile(cardContent, typeEffect) : Fx._getEffectFile(cardContent, typeEffect)];
             if (Fx._isCasterVisual(cardContent)) {
                 effectFiles.push(Fx._getEffectFile(Fx._withoutCustomVisual(cardContent), typeEffect));
             }
@@ -453,6 +516,11 @@ export default class Fx {
      * critique sur le lanceur, puis un effet par cible (si portée) ou un effet
      * sur soi à défaut.
      *
+     * Un contenu qui porte un tracé (`cardContent.trace`, voir
+     * {@link Fx.rememberTraceFor}) joue son effet le long de ce tracé, et non
+     * du lanceur vers chaque cible ; les cibles gardent leur retour propre,
+     * chacune autant de fois qu'elle est touchée.
+     *
      * Une carte dont le visuel est réservé au lanceur (voir
      * {@link Fx._isCasterVisual}) le joue sur lui EN PLUS de l'habillage de ses
      * cibles, qui retombent sur le visuel générique. Sans cible à habiller, il
@@ -469,7 +537,8 @@ export default class Fx {
      */
     static _handleSequencerEffects(cardContent, myToken, targets, resultArray, typeEffect) {
         const hasTargets = targets.length > 0;
-        const reachesTargets = !!cardContent.zonePlacement || (hasTargets && !!cardContent.maxReach);
+        const traced = Fx._traceSegments(cardContent.trace).length > 0;
+        const reachesTargets = traced || !!cardContent.zonePlacement || (hasTargets && !!cardContent.maxReach);
         const casterVisual = reachesTargets && Fx._isCasterVisual(cardContent);
         const targetContent = casterVisual ? Fx._withoutCustomVisual(cardContent) : cardContent;
         const effectFile = Fx._getEffectFile(targetContent, typeEffect);
@@ -482,7 +551,15 @@ export default class Fx {
             }
         });
 
-        if (cardContent.zonePlacement) {
+        if (traced) {
+            const traceFile = Fx._getTraceFile(targetContent, typeEffect);
+            if (traceFile) {
+                Fx._createSequencesForTrace(traceFile, cardContent.trace);
+            }
+            Fx.#outcomesOf(targets, resultArray).forEach(({target, isEvade}) => {
+                Fx._createTargetFeedback(target, cardContent, isEvade);
+            });
+        } else if (cardContent.zonePlacement) {
             if (effectFile) {
                 Fx._createSequenceForZone(effectFile, cardContent.zonePlacement);
             }
@@ -507,6 +584,62 @@ export default class Fx {
         if (casterFile) {
             Fx._createSequenceForSelf(casterFile, myToken);
         }
+    }
+
+    /**
+     * Chaque cible avec SON issue. Une cible touchée plusieurs fois figure
+     * plusieurs fois parmi les cibles et a autant de résultats : ils lui sont
+     * rendus dans l'ordre, pour qu'un coup esquivé et un coup reçu montrent
+     * l'un son esquive, l'autre son clignotement.
+     *
+     * @param {object[]} targets     - Les tokens ciblés, répétitions comprises.
+     * @param {object[]} resultArray - Les résultats de l'effet, un par coup porté.
+     *
+     * @returns {{target: object, isEvade: (boolean|undefined)}[]} Une entrée par coup porté.
+     */
+    static #outcomesOf(targets, resultArray) {
+        const byTarget = new Map();
+        [...resultArray].forEach(result => {
+            byTarget.set(result.targetTokenId, [...(byTarget.get(result.targetTokenId) ?? []), result]);
+        });
+        return targets.map(target => ({target, isEvade: byTarget.get(target.id)?.shift()?.evasion}));
+    }
+
+    /**
+     * Le visuel à étirer le long d'un tracé : celui que le tracé nomme, sinon
+     * le visuel personnalisé du contenu, sinon le visuel À DISTANCE du type de
+     * dégâts — le seul des génériques qui supporte d'être étiré, quelle que
+     * soit la portée écrite sur l'activité.
+     *
+     * @param {object} cardContent - Le contenu joué, porteur du tracé.
+     * @param {string} typeEffect  - Le type d'effet/dégâts pilotant le fichier générique.
+     *
+     * @returns {string|null} Le chemin ou la clé du visuel, ou null sans JB2A.
+     */
+    static _getTraceFile(cardContent, typeEffect) {
+        const ranged = visualEffectData.generics.range;
+        return Fx._availableFile(cardContent.trace?.file || cardContent.visual?.path
+            || ranged[typeEffect] || ranged.default);
+    }
+
+    /**
+     * Construit et joue une séquence par segment d'un tracé : le visuel part du
+     * début du segment et s'étire jusqu'à sa fin, après son délai s'il en a un.
+     *
+     * @param {string} effectFile - Le chemin ou la clé Sequencer du visuel.
+     * @param {object} trace      - Le tracé (voir {@link Fx.rememberTraceFor}).
+     *
+     * @returns {void}
+     */
+    static _createSequencesForTrace(effectFile, trace) {
+        Fx._traceSegments(trace).forEach(segment => {
+            const seq = new Sequence().effect().file(effectFile)
+                .atLocation({x: segment.x, y: segment.y}).stretchTo({x: segment.endX, y: segment.endY});
+            if (segment.delay > 0) {
+                seq.delay(segment.delay);
+            }
+            seq.play();
+        });
     }
 
     /**

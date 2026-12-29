@@ -211,14 +211,17 @@ Hooks.on("dnd5e.preUseActivity", (activity, _usageConfig, _dialogConfig, message
     // portée (`aim.handled = true`) : le moteur ne la rejuge pas, il la fige et
     // approuve l'usage. S'il dit lui-même qui est touché (`aim.targets`), c'est
     // sa liste qui est figée — une cible nommée deux fois y est touchée deux
-    // fois. Un écouteur qui rend `false` refuse l'usage, sans coût.
-    const aim = {activity, handled: false, targets: null};
+    // fois. S'il dit où se trace l'effet (`aim.trace`), l'effet suit ce tracé
+    // au lieu de partir du lanceur vers chaque cible. Un écouteur qui rend
+    // `false` refuse l'usage, sans coût.
+    const aim = {activity, handled: false, targets: null, trace: null};
     if (Hooks.call(TargetingPredicates.AIM_ACTIVITY_HOOK, aim) === false) {
         return false;
     }
     if (aim.handled === true) {
         consumeUnlessRolled(activity);
         TargetingPredicates.rememberTargetsFor(activity, aim.targets);
+        Fx.rememberTraceFor(activity, aim.trace);
         return true;
     }
     const {minReach: minRange, maxReach: maxRange} = activityReachInCases(activity.range, activity.actor);
@@ -360,6 +363,12 @@ const resolveActivity = async (rolls, subject) => {
         if (remembered?.length) {
             cardContent.forcedTargets = remembered;
         }
+        // Le tracé de l'effet, figé au même moment par le module qui a pris le
+        // ciblage à sa charge (voir `Fx.rememberTraceFor`).
+        const trace = Fx.consumeTraceFor(subject);
+        if (trace) {
+            cardContent.trace = trace;
+        }
     }
     for (let roll of rolls) {
         if (item.actor) {
@@ -477,7 +486,7 @@ const resolveActivity = async (rolls, subject) => {
             Facing.faceTarget(token, frozenTargets?.[0]);
 
             ResultChatLog.publish(item.actor, report);
-            const {forcedTargets: _forcedTargets, hitProfile: _hitProfile, ...loggedContent} = cardContent;
+            const {forcedTargets: _forcedTargets, hitProfile: _hitProfile, trace: _trace, ...loggedContent} = cardContent;
             // Nom de carte null : une attaque dnd5e n'est pas une carte, et le journal
             // ne doit pas la faire reconnaître comme telle par les conditions de carte.
             // Le coût voyage à côté du contenu, pas dedans : `loggedContent` est ce
