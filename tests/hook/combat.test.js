@@ -1072,4 +1072,83 @@ describe("hook/combat.hook.js", () => {
             }));
         });
     });
+
+    describe("créatures invoquées par une activité de dnd5e", () => {
+        const MODULE = "fq-card-engine";
+        const STAMP = {combatId: "fightId", summonerTokenId: "necroTokenId"};
+        let combat;
+
+        beforeEach(() => {
+            globalThis.FqCardEngineModule = {moduleName: MODULE};
+            combat = {
+                id: "fightId",
+                combatants: [{tokenId: "necroTokenId", initiative: 14}],
+                createEmbeddedDocuments: vi.fn().mockResolvedValue([])
+            };
+            game.combats = new Map([["fightId", combat]]);
+        });
+
+        afterEach(() => {
+            globalThis.FqCardEngineModule = undefined;
+            game.combats = undefined;
+        });
+
+        /** Un jeton que dnd5e vient de créer, marqué ou non par le moteur. */
+        const createdToken = (stamp) => ({
+            id: "ghoulTokenId", actorId: "ghoulActorId", parent: {id: "sceneId"},
+            flags: stamp ? {[MODULE]: {summoned: stamp}} : {}
+        });
+
+        it("createToken : le premier MJ actif inscrit la créature juste après son invocateur", async () => {
+            getHook("createToken")(createdToken(STAMP));
+            await Promise.resolve();
+
+            expect(combat.createEmbeddedDocuments).toHaveBeenCalledWith("Combatant", [
+                expect.objectContaining({tokenId: "ghoulTokenId", sceneId: "sceneId", initiative: 13.99})
+            ]);
+        });
+
+        it("createToken : un autre client que le premier MJ actif n'inscrit rien", async () => {
+            game.users.activeGM = {id: "other-gm"};
+
+            getHook("createToken")(createdToken(STAMP));
+            await Promise.resolve();
+
+            expect(combat.createEmbeddedDocuments).not.toHaveBeenCalled();
+        });
+
+        it("createToken : un jeton ordinaire n'entre dans aucun combat", async () => {
+            getHook("createToken")(createdToken(null));
+            await Promise.resolve();
+
+            expect(combat.createEmbeddedDocuments).not.toHaveBeenCalled();
+        });
+
+        it("deleteCombat : les créatures invoquées pendant le combat quittent la scène", async () => {
+            const scene = {
+                tokens: [createdToken(STAMP), {id: "necroTokenId", flags: {}}],
+                deleteEmbeddedDocuments: vi.fn().mockResolvedValue([])
+            };
+            const scenes = game.scenes;
+            game.scenes = [scene];
+            game.cards = [];
+
+            await getHook("deleteCombat")({id: "fightId", combatants: []}, {});
+            game.scenes = scenes;
+
+            expect(scene.deleteEmbeddedDocuments).toHaveBeenCalledWith("Token", ["ghoulTokenId"]);
+        });
+
+        it("deleteCombat : un joueur ne retire rien", async () => {
+            game.users.activeGM = {id: "other-gm"};
+            const scene = {tokens: [createdToken(STAMP)], deleteEmbeddedDocuments: vi.fn()};
+            const scenes = game.scenes;
+            game.scenes = [scene];
+
+            await getHook("deleteCombat")({id: "fightId", combatants: []}, {});
+            game.scenes = scenes;
+
+            expect(scene.deleteEmbeddedDocuments).not.toHaveBeenCalled();
+        });
+    });
 });

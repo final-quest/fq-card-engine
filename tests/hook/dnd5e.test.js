@@ -1190,4 +1190,32 @@ describe("integration/dnd5e", () => {
             }
         });
     });
+
+    describe("dnd5e.summonToken", () => {
+        afterEach(() => {
+            globalThis.FqCardEngineModule = undefined;
+            game.combat = null;
+        });
+
+        it("marque le jeton d'une créature invoquée par un combattant", () => {
+            globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+            game.combat = {id: "fightId", combatants: [{tokenId: "necroTokenId", initiative: 14}]};
+            const tokenData = {name: "Goule"};
+
+            getHook("dnd5e.summonToken")({actor: {token: {id: "necroTokenId"}}}, {}, tokenData, {});
+
+            expect(tokenData.flags["fq-card-engine"].summoned)
+                .toEqual({combatId: "fightId", summonerTokenId: "necroTokenId"});
+        });
+
+        it("laisse intact le jeton d'une invocation hors combat", () => {
+            globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+            game.combat = null;
+            const tokenData = {name: "Goule"};
+
+            getHook("dnd5e.summonToken")({actor: {token: {id: "necroTokenId"}}}, {}, tokenData, {});
+
+            expect(tokenData).toEqual({name: "Goule"});
+        });
+    });
 });

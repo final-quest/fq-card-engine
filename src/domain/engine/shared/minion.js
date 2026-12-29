@@ -530,7 +530,21 @@ export default class Minion {
         if (!summonerActorId) {
             return null;
         }
-        const summoner = [...(combat?.combatants ?? [])].find(c => c.actorId === summonerActorId);
+        return Minion.initiativeAfter([...(combat?.combatants ?? [])].find(c => c.actorId === summonerActorId));
+    }
+
+    /**
+     * L'initiative qui fait agir une créature juste après un combattant donné.
+     *
+     * Même règle que {@link Minion.summonedInitiative}, mais à partir du
+     * combattant lui-même : plusieurs PNJ nés de la même fiche partagent leur
+     * acteur, et seul leur jeton dit lequel a invoqué.
+     *
+     * @param {object} [summoner] - Le combattant qui invoque.
+     *
+     * @returns {number|null} L'initiative à poser, ou null si elle ne peut pas se déduire.
+     */
+    static initiativeAfter(summoner) {
         // `Number(null)` vaut 0 : sans cette garde, un invocateur dont l'initiative
         // n'est pas encore jetée en donnerait une NÉGATIVE à son sbire, qui jouerait
         // alors bon dernier au lieu de se faire jeter une initiative comme les autres.

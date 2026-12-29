@@ -5,6 +5,7 @@ import AutoCard from "../domain/engine/auto-card.js";
 import {COMBATANT_FALLEN_HOOK, deathSaveSkipsTurn} from "../core/utils/enhanced-combat.utils.js";
 import Damage from "../domain/engine/roll/damage.js";
 import Minion from "../domain/engine/shared/minion.js";
+import SummonedCreature from "../domain/engine/shared/summoned-creature.js";
 import ZoneWall from "../domain/engine/shared/zone-wall.js";
 import TickSources from "../domain/engine/shared/tick-sources.js";
 import Fx from "../domain/engine/shared/fx.js";
@@ -16,6 +17,8 @@ Hooks.on("deleteCombat", async function (combat, _delta) {
         // créé dans le dernier tour du combat, ou celui dont le tour n'est jamais
         // venu. Aucun ne doit survivre au combat qui l'a vu naître.
         await Minion.dismissAllGhosts(combat);
+        // Les créatures invoquées pendant le combat le quittent avec lui.
+        await SummonedCreature.dismissAll(combat);
         // Un ouvrage éphémère ne survit pas non plus au combat qui l'a vu naître.
         await ZoneWall.expireWalls(combat, {all: true});
         await CombatTurn.resetCards();
@@ -32,6 +35,14 @@ Hooks.on("deleteCombat", async function (combat, _delta) {
                 });
             }
         });
+    }
+});
+
+// Une créature invoquée par un combattant entre dans son combat, juste après
+// lui. Un seul client l'inscrit : le premier MJ actif, qui seul le peut à coup sûr.
+Hooks.on("createToken", (token) => {
+    if (SummonedCreature.isSummoned(token) && game.users?.activeGM?.id === game.userId) {
+        SummonedCreature.enrol(token);
     }
 });
 

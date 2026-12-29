@@ -9,6 +9,7 @@ import Constants from "../../domain/constants.js";
 import Facing from "../../domain/engine/shared/facing.js";
 import Fx from "../../domain/engine/shared/fx.js";
 import ActivityEffects from "../../domain/engine/shared/activity-effects.js";
+import SummonedCreature from "../../domain/engine/shared/summoned-creature.js";
 import TargetingPredicates from "../../domain/engine/shared/targeting-predicates.js";
 import TokenRef from "../../domain/engine/shared/token-ref.js";
 import CombatRef from "../../domain/engine/shared/combat-ref.js";
@@ -247,6 +248,12 @@ Hooks.on("dnd5e.postUseActivity", (activity) => {
     if (activity?.actor && ActivityEffects.has(activity)) {
         ActivityEffects.prepare(activity, {selfOnly: true}).then(pending => ActivityEffects.apply(pending));
     }
+});
+
+// dnd5e prépare le jeton d'une créature invoquée : s'il l'est par un combattant,
+// le jeton est marqué pour entrer dans son combat et le quitter avec lui.
+Hooks.on("dnd5e.summonToken", (activity, _profile, tokenData) => {
+    SummonedCreature.stamp(tokenData, activity);
 });
 
 Hooks.on("dnd5e.preRollAttackV2", (config, _dialog, _message) => {
