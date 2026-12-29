@@ -1191,6 +1191,96 @@ describe("integration/dnd5e", () => {
         });
     });
 
+    describe("dnd5e.preUseActivity — ciblage pris en charge par un autre module", () => {
+        const lineActivity = () => ({
+            actor: {}, item: {system: {fq: {action: -6}}}, type: "save",
+            range: {value: 40}, target: {template: {type: "line"}}
+        });
+
+        beforeEach(() => {
+            game.system = {grid: {distance: 5}};
+            vi.spyOn(ResourceHandler, "checkResources").mockReturnValue(true);
+        });
+
+        afterEach(() => {
+            Hooks.call.mockReset();
+        });
+
+        it("propose le ciblage aux autres modules, l'activité à la main", () => {
+            vi.spyOn(Constants, "myTargets").mockReturnValue([{id: "t1"}]);
+            vi.spyOn(ResourceHandler, "evaluateTargeting").mockReturnValue({
+                verdict: ResourceHandler.TARGETING_VERDICT.OK, targets: [{id: "t1"}], outOfReach: []});
+            const activity = lineActivity();
+
+            getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
+
+            expect(Hooks.call).toHaveBeenCalledWith("fq-card-engine.aimActivity", {activity, handled: false});
+        });
+
+        it("approuve sans rejuger la portée quand un module a réglé la sélection", () => {
+            Hooks.call.mockImplementation((name, aim) => {
+                if (name === "fq-card-engine.aimActivity") {
+                    aim.handled = true;
+                }
+            });
+            const evaluate = vi.spyOn(ResourceHandler, "evaluateTargeting");
+            const remember = vi.spyOn(TargetingPredicates, "rememberTargetsFor");
+            const activity = lineActivity();
+
+            const result = getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
+
+            expect(result).toBe(true);
+            expect(evaluate).not.toHaveBeenCalled();
+            expect(remember).toHaveBeenCalledWith(activity);
+        });
+
+        it("prélève le coût d'une activité sans dés dont un module a réglé la sélection", () => {
+            Hooks.call.mockImplementation((_name, aim) => {
+                aim.handled = true;
+            });
+            const consume = vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(ResourceHandler, "applyHpModification").mockImplementation(() => {});
+            const activity = {...lineActivity(), type: "utility"};
+
+            getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
+
+            expect(consume).toHaveBeenCalledWith(activity.item.system.fq, activity.actor);
+        });
+
+        it("refuse l'usage, sans coût, quand un module le refuse", () => {
+            Hooks.call.mockReturnValue(false);
+            const consume = vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            const remember = vi.spyOn(TargetingPredicates, "rememberTargetsFor");
+            const activity = {...lineActivity(), type: "utility"};
+
+            const result = getHook("dnd5e.preUseActivity")(activity, {}, {}, {});
+
+            expect(result).toBe(false);
+            expect(consume).not.toHaveBeenCalled();
+            expect(remember).not.toHaveBeenCalled();
+        });
+
+        it("ne propose rien tant que les ressources manquent", () => {
+            ResourceHandler.checkResources.mockReturnValue(false);
+
+            getHook("dnd5e.preUseActivity")(lineActivity(), {}, {}, {});
+
+            expect(Hooks.call).not.toHaveBeenCalledWith("fq-card-engine.aimActivity", expect.anything());
+        });
+
+        it("garde son propre jugement quand aucun module ne répond", () => {
+            vi.spyOn(Constants, "myTargets").mockReturnValue([{id: "t1"}]);
+            const evaluate = vi.spyOn(ResourceHandler, "evaluateTargeting").mockReturnValue({
+                verdict: ResourceHandler.TARGETING_VERDICT.OUT_OF_REACH, targets: [{id: "t1"}], outOfReach: []});
+            vi.spyOn(ResourceHandler, "warnTargeting").mockImplementation(() => {});
+
+            const result = getHook("dnd5e.preUseActivity")(lineActivity(), {}, {}, {});
+
+            expect(evaluate).toHaveBeenCalled();
+            expect(result).toBe(false);
+        });
+    });
+
     describe("dnd5e.summonToken", () => {
         afterEach(() => {
             globalThis.FqCardEngineModule = undefined;

@@ -205,6 +205,20 @@ Hooks.on("dnd5e.preUseActivity", (activity, _usageConfig, _dialogConfig, message
     if (!ResourceHandler.checkResources(activity.item.system?.fq, activity.actor)) {
         return false;
     }
+    // Point d'accroche : un autre module peut prendre à sa charge le ciblage
+    // d'une activité dont le moteur ne connaît pas la forme — une ligne, par
+    // exemple. Il règle alors lui-même la sélection de cibles et répond de sa
+    // portée (`aim.handled = true`) : le moteur ne la rejuge pas, il la fige et
+    // approuve l'usage. Un écouteur qui rend `false` refuse l'usage, sans coût.
+    const aim = {activity, handled: false};
+    if (Hooks.call(TargetingPredicates.AIM_ACTIVITY_HOOK, aim) === false) {
+        return false;
+    }
+    if (aim.handled === true) {
+        consumeUnlessRolled(activity);
+        TargetingPredicates.rememberTargetsFor(activity);
+        return true;
+    }
     const {minReach: minRange, maxReach: maxRange} = activityReachInCases(activity.range, activity.actor);
     const itemNbTargets = ResourceHandler.determineNbTargets(activity.target);
     // Use on yourself

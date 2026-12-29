@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import {fileURLToPath} from "url";
 import {vi} from "vitest";
 import {makeEquippedWeapon, mountWorld} from "./play-harness.js";
 import {DeterministicRoll, resetDiceControl} from "./deterministic-roll.js";
@@ -18,9 +19,14 @@ import CardSelection from "../../src/domain/interface/window/card-selection.js";
 /** Le dossier des decks pattern (source de vérité des cartes du jeu). */
 export const DECKS_DIR = path.join(process.cwd(), "packs", "_source", "decks-pattern-fq8");
 
-/** La fixture monde brute (géométrie, personnage, cible) — lecture unique. */
+/**
+ * La fixture monde brute (géométrie, personnage, cible) — lecture unique.
+ * Lue à côté de ce fichier, pas depuis le dossier courant : un module qui
+ * requiert le moteur (fq-card-engine-extended) lance ses suites depuis son
+ * propre dépôt et importe ce harnais tel quel.
+ */
 export const worldFixture = JSON.parse(
-    fs.readFileSync(path.join(process.cwd(), "tests", "decks", "world-fixture.json"), "utf-8")
+    fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "world-fixture.json"), "utf-8")
 );
 
 /**

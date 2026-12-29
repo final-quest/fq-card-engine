@@ -1,6 +1,7 @@
 import {vi} from "vitest";
 import fs from "fs";
 import path from "path";
+import {fileURLToPath} from "url";
 import {forceDie, installDeterministicRoll, pushDie, resetDiceControl} from "./deterministic-roll.js";
 import {defaultFdFor} from "./fd-table.js";
 import ActorContext from "../../src/domain/actor-context.js";
@@ -162,7 +163,9 @@ function resetHarness() {
  */
 function loadWorldFixture() {
     if (!worldFixtureCache) {
-        const fixturePath = path.join(process.cwd(), "tests", "decks", "world-fixture.json");
+        // À côté de ce fichier, pas depuis le dossier courant : le harnais sert
+        // aussi aux suites d'un module qui requiert le moteur, lancées de chez lui.
+        const fixturePath = path.join(path.dirname(fileURLToPath(import.meta.url)), "world-fixture.json");
         worldFixtureCache = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));
     }
     return JSON.parse(JSON.stringify(worldFixtureCache));

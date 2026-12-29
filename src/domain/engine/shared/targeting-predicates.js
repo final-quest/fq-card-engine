@@ -17,6 +17,18 @@ import CardBound from "../../system/cards/card-bound.js";
 export default class TargetingPredicates {
 
     /**
+     * Nom du hook par lequel un autre module prend à sa charge le ciblage d'une
+     * activité dnd5e (voir le garde `dnd5e.preUseActivity`). Appelé avec un
+     * objet `{activity, handled}` : l'écouteur qui règle lui-même la sélection
+     * de cibles y pose `handled = true` ; celui qui refuse l'usage rend `false`.
+     * Porté ici, à côté de la sélection qu'il fait figer, pour que le module
+     * qui écoute l'importe au lieu d'en recopier le nom.
+     *
+     * @type {string}
+     */
+    static AIM_ACTIVITY_HOOK = "fq-card-engine.aimActivity";
+
+    /**
      * Sélections de cibles figées à l'USAGE d'une activité, indexées par activité.
      *
      * La résolution des dégâts arrive bien après `activity.use()` : les handlers de
