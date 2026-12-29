@@ -56,6 +56,24 @@ export default class ActivityEffects {
     }
 
     /**
+     * L'activité pose-t-elle au moins un effet sur AUTRUI — un effet que sa
+     * fiche ne règle pas sur « s'applique à soi » ?
+     *
+     * Lecture synchrone, pour la garde d'usage : l'effet est cherché sur l'objet
+     * par son id. Un profil dont l'effet n'existe plus ne compte pas.
+     *
+     * @param {?object} activity - L'activité dnd5e.
+     *
+     * @returns {boolean} True si au moins un de ses effets vise ses cibles.
+     */
+    static reachesOthers(activity) {
+        return ActivityEffects.#profilesOf(activity).some(profile => {
+            const effect = activity?.item?.effects?.get?.(profile?._id);
+            return !!effect && !ActivityEffects.#isSelf(effect);
+        });
+    }
+
+    /**
      * Prépare les effets d'une activité : lesquels, sur qui, avec quelles
      * données. Les effets retenus sont inscrits au rapport, cible par cible.
      *
@@ -65,8 +83,8 @@ export default class ActivityEffects {
      * @param {object}     [options]
      * @param {object[]}   [options.targets]  - Les jetons visés, figés à l'usage.
      * @param {?object}    [options.report]   - Le rapport, où lire les sauvegardes et inscrire les effets.
-     * @param {boolean}    [options.selfOnly] - Ne retenir que les effets « sur soi » : une activité
-     *        que le moteur ne résout pas garde sa carte d'usage, donc son bouton pour les autres.
+     * @param {boolean}    [options.selfOnly] - Ne retenir que les effets « sur soi » : ceux d'un
+     *        utilitaire que le moteur ne résout pas, qui n'en pose sur personne d'autre.
      *
      * @returns {Promise<object[]>} Les effets en attente (cf. {@link ActivityEffects.apply}).
      */

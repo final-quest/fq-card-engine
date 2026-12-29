@@ -55,6 +55,9 @@ const DAMAGING_TYPES = Object.freeze(["attack", "damage", "save"]);
  */
 const ROLL_CONSUMING_TYPES = Object.freeze(["heal", ...DAMAGING_TYPES]);
 
+/** Type d'activité dnd5e d'une invocation. */
+const SUMMON_TYPE = "summon";
+
 /**
  * Indique si la logique FQ ne doit PAS s'appliquer à une activité dnd5e donnée :
  * c'est le cas lorsqu'il n'y a pas d'acteur et que l'activité n'est ni un soin,
@@ -132,6 +135,37 @@ const fqPublishesDamageRoll = (activity) => !!activity?.item?.actor
     && ROLL_CONSUMING_TYPES.includes(activity?.type);
 
 /**
+ * L'activité est-elle un UTILITAIRE qui pose un effet sur autrui — un ordre
+ * donné à un allié, une égide posée sur lui ?
+ *
+ * Le moteur la résout alors lui-même, comme une attaque sans dégâts : il pose
+ * ses effets sur les cibles de l'usage et publie son résultat. La laisser à la
+ * carte d'usage de dnd5e, c'était attendre un clic sur son bouton d'effet —
+ * qu'un PNJ joué par une IA ne donne jamais : le coût était payé, et l'allié ne
+ * recevait rien.
+ *
+ * Un utilitaire qui ne pose d'effet que sur celui qui agit garde sa carte
+ * d'usage (cf. `dnd5e.postUseActivity`) : rien ne change pour lui.
+ *
+ * @param {object} activity - L'activité dnd5e.
+ *
+ * @returns {boolean} True si le moteur résout cet utilitaire.
+ */
+const resolvesEffectsOnOthers = (activity) => !!activity?.item?.actor
+    && activity?.type === "utility" && ActivityEffects.reachesOthers(activity);
+
+/**
+ * Le moteur publie-t-il lui-même le résultat de cette activité ? La carte
+ * d'usage de dnd5e est alors de trop : ses boutons rejoueraient à la main ce
+ * que le moteur a déjà résolu.
+ *
+ * @param {object} activity - L'activité dnd5e.
+ *
+ * @returns {boolean} True si le moteur résout l'activité d'un seul tenant.
+ */
+const fqResolves = (activity) => fqPublishesDamageRoll(activity) || resolvesEffectsOnOthers(activity);
+
+/**
  * L'activité a-t-elle quelque chose à JETER — une formule de dégâts ou de soin ?
  *
  * Un tir paralysant ou un cri étourdissant n'en ont pas : dnd5e ne leur jette
@@ -194,7 +228,7 @@ Hooks.on("dnd5e.preUseActivity", (activity, _usageConfig, _dialogConfig, message
     // dés déjà lancés — le moteur a résolu l'activité d'un seul tenant, par
     // cible, et publie son propre message. Un usage refusé plus bas emporte
     // cette configuration avec lui, il n'y a donc rien à défaire.
-    if (messageConfig && fqPublishesDamageRoll(activity)) {
+    if (messageConfig && fqResolves(activity)) {
         messageConfig.create = false;
     }
 
@@ -224,6 +258,16 @@ Hooks.on("dnd5e.preUseActivity", (activity, _usageConfig, _dialogConfig, message
         Fx.rememberTraceFor(activity, aim.trace);
         return true;
     }
+    // Une invocation se joue sur soi : la portée écrite sur elle dit où ses
+    // créatures peuvent être posées, pas qui viser. Aucune cible n'est exigée
+    // — une portée en pieds en réclamait une, que personne n'a de raison de
+    // désigner — et aucune n'est retenue.
+    if (activity.type === SUMMON_TYPE) {
+        consumeUnlessRolled(activity);
+        TargetingPredicates.rememberTargetsFor(activity, []);
+        return true;
+    }
+
     const {minReach: minRange, maxReach: maxRange} = activityReachInCases(activity.range, activity.actor);
     const itemNbTargets = ResourceHandler.determineNbTargets(activity.target);
     // Use on yourself
@@ -260,10 +304,17 @@ Hooks.on("dnd5e.postUseActivity", (activity) => {
         }
         return;
     }
-    // Ce que le moteur ne résout pas (un utilitaire) garde sa carte d'usage,
-    // et avec elle le bouton qui pose ses effets sur autrui. Ses effets « sur
-    // soi » n'ont pas à l'attendre : celui qui agit les reçoit d'office, ce
-    // qu'un PNJ joué par une IA ne saurait pas cliquer.
+    // Un utilitaire qui pose un effet sur autrui se résout comme une activité
+    // sans rien à jeter : effets sur les cibles de l'usage, résultat publié.
+    // Son coût est déjà payé, à l'usage.
+    if (resolvesEffectsOnOthers(activity)) {
+        resolveActivity([null], activity);
+        return;
+    }
+    // Ce que le moteur ne résout pas — un utilitaire sans effet, ou dont les
+    // effets ne vont qu'à celui qui agit — garde sa carte d'usage. Ses effets
+    // « sur soi » n'ont pas à attendre un clic : celui qui agit les reçoit
+    // d'office, ce qu'un PNJ joué par une IA ne saurait pas cliquer.
     if (activity?.actor && ActivityEffects.has(activity)) {
         ActivityEffects.prepare(activity, {selfOnly: true}).then(pending => ActivityEffects.apply(pending));
     }
@@ -317,7 +368,8 @@ Hooks.on("dnd5e.preRollDamageV2", (config, dialog, message) => {
  * Une activité qui jette des dégâts ou un soin passe ici une fois par jet
  * (`dnd5e.rollDamageV2`). Celle qui n'a rien à jeter y passe une fois, avec un
  * jet absent (`null`) : son coût, ses sauvegardes et ses effets se règlent de
- * la même façon, sans montant.
+ * la même façon, sans montant. Un utilitaire qui pose un effet sur autrui y
+ * passe de même — son coût, lui, a été prélevé à l'usage.
  *
  * @param {Array<?object>} rolls   - Les jets de dnd5e, ou `[null]` sans jet.
  * @param {object}         subject - L'activité dnd5e.
@@ -335,6 +387,8 @@ const resolveActivity = async (rolls, subject) => {
         return;
     }
 
+    // Une attaque d'opportunité est gratuite. Le coût d'une activité sans dés
+    // (un utilitaire) a déjà été prélevé à l'usage : il n'est pas repris ici.
     const paysCost = !opportunityTarget && ROLL_CONSUMING_TYPES.includes(subject.type);
     if (paysCost) {
         ResourceHandler.consumeResources(item.system?.fq, subject.actor);
@@ -342,7 +396,7 @@ const resolveActivity = async (rolls, subject) => {
     }
     // Ce que l'activité vient de payer, pour le journal de combat : une attaque
     // d'opportunité est gratuite et n'y inscrit donc rien.
-    let loggedCost = paysCost ? ResourceHandler.poolAmounts(item.system?.fq) : null;
+    let loggedCost = opportunityTarget ? null : ResourceHandler.poolAmounts(item.system?.fq);
     // Le profil de toucher de l'activité voyage avec le contenu, comme les
     // cibles imposées : c'est l'activité qui porte le modificateur d'attaque ou
     // le DD de sauvegarde, pas des champs de carte.

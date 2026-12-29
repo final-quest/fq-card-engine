@@ -779,6 +779,104 @@ describe("integration/dnd5e", () => {
 
             expect(messageConfig.create).toBe(true);
         });
+
+        /**
+         * Un utilitaire de PNJ qui désigne un effet de son objet.
+         *
+         * @param {boolean} self - Réglage DAE « s'applique à soi » de l'effet.
+         *
+         * @returns {object} L'activité.
+         */
+        function utilityWith(self) {
+            const actor = {id: "actor-1"};
+            const effect = {_id: "effect-1", flags: {dae: {selfTarget: self}}};
+            return {
+                type: "utility", actor, effects: [{_id: "effect-1"}],
+                item: {type: "feat", actor, system: {fq: {}}, effects: {get: () => effect}},
+                range: {}, target: {}
+            };
+        }
+
+        it("supprime la carte d'un utilitaire qui pose un effet sur autrui : le moteur le résout", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            vi.spyOn(Constants, "myTargets").mockReturnValue([]);
+            const messageConfig = {create: true};
+
+            hook(utilityWith(false), {}, {}, messageConfig);
+
+            // Son bouton d'effet reposerait à la main un effet déjà posé.
+            expect(messageConfig.create).toBe(false);
+        });
+
+        it("laisse la carte d'un utilitaire dont l'effet ne va qu'à celui qui agit", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            vi.spyOn(Constants, "myTargets").mockReturnValue([]);
+            const messageConfig = {create: true};
+
+            hook(utilityWith(true), {}, {}, messageConfig);
+
+            expect(messageConfig.create).toBe(true);
+        });
+    });
+
+    describe("dnd5e.preUseActivity — invocation", () => {
+        beforeEach(() => {
+            globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+            game.system = {grid: {distance: 5}};
+        });
+
+        /**
+         * Une invocation à distance : ses créatures se posent jusqu'à 12 cases.
+         *
+         * @returns {object} L'activité.
+         */
+        function rangedSummon() {
+            const actor = {id: "actor-1"};
+            return {type: "summon", actor, item: {type: "feat", actor, system: {fq: {action: -5}}},
+                range: {value: 60, units: "ft"}, target: {}};
+        }
+
+        it("n'exige aucune cible : sa portée dit où poser les créatures, pas qui viser", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            vi.spyOn(ResourceHandler, "checkResources").mockReturnValue(true);
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(ResourceHandler, "applyHpModification").mockImplementation(() => {});
+            vi.spyOn(ResourceHandler, "evaluateTargeting");
+            vi.spyOn(Constants, "myTargets").mockReturnValue([]);
+            const activity = rangedSummon();
+
+            const result = hook(activity, {}, {}, {});
+
+            // Sans cette règle, une portée en pieds réclamait une cible à portée :
+            // un PNJ mené par l'IA, qui n'en désigne aucune, n'invoquait jamais.
+            expect(result).toBe(true);
+            expect(ResourceHandler.evaluateTargeting).not.toHaveBeenCalled();
+            // Aucun dé ne viendra la facturer : son coût part à l'usage.
+            expect(ResourceHandler.consumeResources).toHaveBeenCalledWith(activity.item.system.fq, activity.actor);
+        });
+
+        it("ne retient pas la sélection du moment : une invocation ne frappe personne", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            vi.spyOn(ResourceHandler, "checkResources").mockReturnValue(true);
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(ResourceHandler, "applyHpModification").mockImplementation(() => {});
+            vi.spyOn(Constants, "myTargets").mockReturnValue([{id: "token-loin"}]);
+            const activity = rangedSummon();
+
+            expect(hook(activity, {}, {}, {})).toBe(true);
+
+            expect(TargetingPredicates.consumeTargetsFor(activity)).toEqual([]);
+        });
+
+        it("reste refusée, sans coût, quand les ressources manquent", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            vi.spyOn(ResourceHandler, "checkResources").mockReturnValue(false);
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+
+            expect(hook(rangedSummon(), {}, {}, {})).toBe(false);
+
+            expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
+        });
     });
 
     describe("dnd5e.postUseActivity", () => {
@@ -1201,15 +1299,76 @@ describe("integration/dnd5e", () => {
                 expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
             });
 
-            it("laisse son effet sur autrui à la carte d'usage de dnd5e", async () => {
+            it("un utilitaire sans effet n'est pas résolu : sa carte d'usage suffit", async () => {
                 const hook = getHook("dnd5e.postUseActivity");
-                const activity = activityOf({type: "utility"});
+                const activity = {...activityOf({type: "utility"}), effects: []};
 
                 hook(activity);
                 await new Promise(resolve => setTimeout(resolve, 5));
 
                 expect(ActiveEffect.implementation.create).not.toHaveBeenCalled();
                 expect(socket.executeAsGM).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("utilitaire qui pose un effet sur autrui (dnd5e.postUseActivity)", () => {
+            /**
+             * Attend la fin de la résolution, que le hook lance sans l'attendre.
+             *
+             * @returns {Promise<void>}
+             */
+            async function resolved() {
+                await vi.waitFor(() => expect(gmCalls()).toContain("logCardPlayed"));
+            }
+
+            it("pose l'effet sur chaque cible, par le MJ : personne n'a de bouton à cliquer", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({type: "utility"});
+
+                hook(activity);
+                await resolved();
+
+                const added = socket.executeAsGM.mock.calls.filter(call => call[0] === "addEffectForTarget");
+                expect(added.map(call => call[2])).toEqual(["Scene.s.Token.token-cible", "Scene.s.Token.token-autre"]);
+                expect(added[0][1]).toEqual(expect.objectContaining({name: "Poisoned Sting"}));
+            });
+
+            it("publie son résultat, sans dés, sans points de vie, sans FX de dégâts", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({type: "utility"});
+
+                hook(activity);
+                await resolved();
+
+                expect(ResultChatLog.publish).toHaveBeenCalledWith(activity.actor, expect.any(RollReport));
+                expect(activity.rollDamage).not.toHaveBeenCalled();
+                expect(Damage.addCriticalEvasionToDamage).not.toHaveBeenCalled();
+                expect(gmCalls()).not.toContain("applyActorHpModification");
+                expect(Fx.handleSpecialEffect).not.toHaveBeenCalled();
+            });
+
+            it("ne reprend pas son coût, déjà payé à l'usage, mais le journalise", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({type: "utility"});
+
+                hook(activity);
+                await resolved();
+
+                expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
+                expect(socket.executeAsGM).toHaveBeenCalledWith("logCardPlayed", [],
+                    expect.objectContaining({damage: 0, heal: 0}), "actor-1", expect.any(Array), null, "token-1",
+                    expect.objectContaining({action: -3}), null);
+            });
+
+            it("annonce l'activité résolue comme une activité qui n'inflige pas de dégâts", async () => {
+                const hook = getHook("dnd5e.postUseActivity");
+                const activity = activityOf({type: "utility"});
+                Hooks.callAll.mockClear();
+
+                hook(activity);
+                await resolved();
+                await vi.waitFor(() => expect(Hooks.callAll).toHaveBeenCalledWith(
+                    TargetingPredicates.ACTIVITY_RESOLVED_HOOK, expect.objectContaining({activity, damaging: false})));
             });
         });
     });

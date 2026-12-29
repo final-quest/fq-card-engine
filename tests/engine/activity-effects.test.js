@@ -113,6 +113,41 @@ describe("ActivityEffects.has", () => {
     });
 });
 
+describe("ActivityEffects.reachesOthers", () => {
+    it("dit si un effet de l'activité vise ses cibles plutôt que celui qui agit", () => {
+        expect(ActivityEffects.reachesOthers(activityWith([itemEffect()]))).toBe(true);
+        expect(ActivityEffects.reachesOthers(activityWith([itemEffect({self: true})]))).toBe(false);
+    });
+
+    it("un seul effet sur autrui suffit, même à côté d'un effet sur soi", () => {
+        const activity = activityWith([itemEffect({id: "self", self: true}), itemEffect({id: "other"})]);
+
+        expect(ActivityEffects.reachesOthers(activity)).toBe(true);
+    });
+
+    it("reconnaît aussi le réglage DAE « à chaque usage » comme un effet sur soi", () => {
+        const effect = itemEffect();
+        effect.flags.dae = {selfTargetAlways: true};
+
+        expect(ActivityEffects.reachesOthers(activityWith([effect]))).toBe(false);
+    });
+
+    it("ne compte pas un effet que l'objet ne porte plus", () => {
+        const activity = activityWith([], {profiles: [{_id: "disparu"}]});
+
+        expect(ActivityEffects.reachesOthers(activity)).toBe(false);
+    });
+
+    it("s'en tient aux effets du niveau courant, et ne lève rien sans activité", () => {
+        const activity = activityWith([itemEffect()]);
+        activity.applicableEffects = [];
+
+        expect(ActivityEffects.reachesOthers(activity)).toBe(false);
+        expect(ActivityEffects.reachesOthers(activityWith([]))).toBe(false);
+        expect(ActivityEffects.reachesOthers(null)).toBe(false);
+    });
+});
+
 describe("ActivityEffects.prepare", () => {
     it("retient l'effet pour chaque cible et l'inscrit au rapport", async () => {
         const report = new RollReport();
