@@ -7,6 +7,7 @@ import HandBars from "./domain/interface/window/hand-bars.js";
 import CardActions from "./domain/interface/window/card-actions.js";
 import DragDrop from "./domain/interface/window/drag-drop.js";
 import WeaponDamage from "./domain/engine/roll/weapon-damage.js";
+import WeaponProfile from "./domain/engine/roll/weapon-profile.js";
 import CardCondition from "./domain/engine/shared/card-condition.js";
 import CardEncyclopediaWindow from "./domain/interface/window/card-encyclopedia-window.js";
 import SpellbookWindow from "./domain/interface/window/spellbook-window.js";
@@ -249,6 +250,41 @@ window.FqCardEngineModule = {
      */
     deckCardsForActor(actorId) {
         return TradingCards.deckComposition(actorId);
+    },
+
+    /**
+     * Ce qu'UNE arme donne aux cartes d'arme : le jeton qu'elle alimente
+     * (`@wpnM`/`@wpnR`), les dégâts que ce jeton vaudra — repliés comme sur la
+     * face d'une carte, « 1d8+1 » — et le modificateur de toucher qu'elle donne
+     * à son porteur. L'entrée des modules qui montrent une arme AVANT de la
+     * donner (le butin de FQ Arcades) sans refaire les règles du moteur : l'arme
+     * n'a pas besoin d'être équipée, ni même portée — sans porteur, `hit` vaut
+     * null (délégué à `WeaponProfile.of`).
+     *
+     * @param {object} weapon - L'item arme.
+     *
+     * @returns {?{token: string, damage: string, hit: ?number}} Le profil, ou
+     *          null pour ce qu'aucun jeton d'arme ne lit.
+     */
+    weaponProfile(weapon) {
+        return WeaponProfile.of(weapon);
+    },
+
+    /**
+     * Le profil de l'arme équipée qu'un jeton d'arme lit sur un acteur DONNÉ —
+     * la première arme équipée de sa catégorie, celle dont ses cartes tirent
+     * dégâts et toucher —, avec son nom. L'acteur est passé tel quel et non par
+     * son id : un module peut ainsi interroger une copie de travail d'un
+     * personnage (délégué à `WeaponProfile.equipped`).
+     *
+     * @param {object} actor - L'acteur porteur.
+     * @param {string} token - Le jeton d'arme, `@wpnM` ou `@wpnR`.
+     *
+     * @returns {?{token: string, name: ?string, damage: string, hit: ?number}} Le
+     *          profil, ou null si aucune arme équipée ne répond au jeton.
+     */
+    equippedWeaponProfile(actor, token) {
+        return WeaponProfile.equipped(actor, token);
     },
 
     /**

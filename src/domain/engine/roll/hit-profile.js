@@ -309,14 +309,38 @@ export default class HitProfile {
         if (!weapon) {
             return none;
         }
-        const activity = WeaponDamage.getAttackActivity(weapon, ["attack"]);
-        if (typeof activity?.getAttackData !== "function") {
+        const attack = HitProfile.ofWeapon(weapon);
+        if (!attack) {
             // Une arme sans activité d'attaque ne peut pas dire son modificateur.
             // Le silence coûterait des heures à diagnostiquer en jeu, d'où
             // l'avertissement nommant l'arme fautive.
             console.warn(`fq-card-engine | « ${weapon.name} » n'a pas d'activité d'attaque :`
                 + " modificateur de toucher nul (ajouter l'activité d'attaque à l'arme).");
             return none;
+        }
+        return attack;
+    }
+
+    /**
+     * L'attaque d'UNE arme donnée, telle que dnd5e la construit pour son
+     * porteur : son modificateur, la caractéristique par laquelle elle passe,
+     * et son nom. L'arme n'a pas besoin d'être équipée.
+     *
+     * Ne journalise rien, à la différence du chemin de jeu : qui interroge une
+     * arme pour l'afficher n'a pas à remplir la console.
+     *
+     * @param {object} [weapon] - L'item arme.
+     *
+     * @returns {?{modifier: number, ability: ?string, weapon: ?string}} L'attaque
+     *          de l'arme, ou null si elle n'a pas d'activité d'attaque.
+     */
+    static ofWeapon(weapon) {
+        if (!weapon) {
+            return null;
+        }
+        const activity = WeaponDamage.getAttackActivity(weapon, ["attack"]);
+        if (typeof activity?.getAttackData !== "function") {
+            return null;
         }
         return {
             modifier: HitProfile.#attackModifierOf(activity),

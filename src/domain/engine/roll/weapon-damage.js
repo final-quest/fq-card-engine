@@ -44,7 +44,40 @@ export default class WeaponDamage {
      * @returns {string} La formule de dégâts, ou `"0"`.
      */
     static getEquippedWeaponDamageFormula(actor, categories) {
-        const weapon = WeaponDamage.getEquippedWeapon(actor, categories);
+        return WeaponDamage.getWeaponDamageFormula(WeaponDamage.getEquippedWeapon(actor, categories), actor);
+    }
+
+    /**
+     * Le jeton d'arme (`@wpnM`/`@wpnR`) qu'une arme alimente, d'après sa
+     * catégorie (`system.type.value`) ; null pour ce qu'aucun jeton ne lit —
+     * un objet qui n'est pas une arme, une arme improvisée.
+     *
+     * @param {object} [weapon] - L'item arme.
+     *
+     * @returns {string|null} Le jeton d'arme, ou null.
+     */
+    static tokenOf(weapon) {
+        if (weapon?.type !== "weapon") {
+            return null;
+        }
+        const category = weapon.system?.type?.value;
+        const entry = Object.entries(WEAPON_TOKENS).find(([, {categories}]) => categories.includes(category));
+        return entry ? entry[0] : null;
+    }
+
+    /**
+     * Formule de dégâts d'UNE arme donnée, telle que les jetons de dégâts des
+     * cartes la reçoivent — voir {@link WeaponDamage.getEquippedWeaponDamageFormula},
+     * qui la calcule pour l'arme équipée. L'arme n'a pas besoin d'être équipée,
+     * ni même portée : une arme de compendium rend son dé, sans les bonus
+     * d'acteur qu'elle n'a pas.
+     *
+     * @param {object} [weapon] - L'item arme.
+     * @param {object} [actor]  - L'acteur dont lire les bonus de dégâts d'arme ; à défaut, le porteur de l'arme.
+     *
+     * @returns {string} La formule de dégâts, ou `"0"`.
+     */
+    static getWeaponDamageFormula(weapon, actor = weapon?.actor) {
         if (!weapon) {
             return "0";
         }
