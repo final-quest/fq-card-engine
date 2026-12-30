@@ -13,6 +13,7 @@ import SpellbookWindow from "./domain/interface/window/spellbook-window.js";
 import ZoneWall from "./domain/engine/shared/zone-wall.js";
 import SideRoll from "./domain/engine/roll/side-roll.js";
 import LevelUp from "./domain/interface/advancement/level-up.js";
+import MacroTargets from "./domain/engine/shared/macro-targets.js";
 import {socket} from "./hook/integration/socketlib.hook.js";
 import {
     fqClassIds,
@@ -147,6 +148,19 @@ window.FqCardEngineModule = {
             return undefined;
         }
         return actor;
+    },
+
+    /**
+     * Entrée des macros d'effet (« Charge », « PushBack »…), lancées par DAE à
+     * la pose d'un effet : les cibles de la carte ou de l'activité qui a posé
+     * cet effet, inscrites dessus par le moteur (délégué à `MacroTargets.of`).
+     *
+     * @param {?object} lastArg - Le dernier argument que DAE passe à la macro.
+     *
+     * @returns {object[]} Les jetons visés, éventuellement aucun.
+     */
+    macroTargets(lastArg) {
+        return MacroTargets.of(lastArg);
     },
 
     /**

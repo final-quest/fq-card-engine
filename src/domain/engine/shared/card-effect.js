@@ -25,6 +25,7 @@ import StatusEffects from "../../system/effects/status-effects.js";
 import ObjectUtils from "../../../core/utils/object.utils.js";
 import PlaySource from "./play-source.js";
 import TokenRef from "./token-ref.js";
+import MacroTargets from "./macro-targets.js";
 
 /**
  * Les aides des effets d'une carte : piles de cartes (reprise, destruction,
@@ -545,11 +546,16 @@ export default class CardEffect {
      * tels quels). Un effet qui porte le nom d'un statut FQ ne montre pas son
      * icône sur le jeton : il y est compté.
      *
-     * @param {object}   currentEffect       - L'effet source.
+     * Un effet qui lance une macro emporte les cibles de la carte : la macro,
+     * lancée après coup par DAE, n'a aucun autre moyen de les connaître (cf.
+     * {@link MacroTargets}).
+     *
+     * @param {object}   currentEffect - L'effet source.
+     * @param {object[]} [targets]     - Les jetons visés par la carte, figés par l'appelant.
      *
      * @returns {Promise<object[]>} Les données d'effets actifs prêtes à être créées.
      */
-    static async createEffectsFromData(currentEffect) {
+    static async createEffectsFromData(currentEffect, targets = []) {
         const effectDataList = currentEffect.data.flatMap(effectData =>
             StatusEffects.expand(effectData.status, effectData) ?? [effectData]);
         return Promise.all(effectDataList.map(async effect => {
@@ -599,6 +605,7 @@ export default class CardEffect {
             delete effect.expireOnAttack;
             delete effect.expireOnSave;
             delete effect.expireOnTempHpSpent;
+            MacroTargets.stamp(effect, targets);
             if (effect.duration) {
                 const value = CardEffect.resolveDurationComponent(effect.duration.value);
                 if (value > 0) {
@@ -746,7 +753,10 @@ export default class CardEffect {
                 ...CardEffect.translateMessages(currentEffectData.messages),
                 ...CardEffect.#statusMessages(currentEffectData.data)
             ];
-            effects = await CardEffect.createEffectsFromData(currentEffectData);
+            // Les cibles de LA CARTE, et non celles de l'effet : un effet posé
+            // sur le lanceur lance une macro qui agit sur ce que la carte vise.
+            effects = await CardEffect.createEffectsFromData(currentEffectData,
+                Constants.myTargets(cardContent.targetType));
         }
 
         report?.addExtraRoll({

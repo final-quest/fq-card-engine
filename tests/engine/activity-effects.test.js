@@ -257,6 +257,15 @@ describe("ActivityEffects.prepare", () => {
         expect(data.system.changes[0].value).toBe("PersistAura jb2a.fire_ring");
     });
 
+    it("inscrit les cibles de l'activité sur un effet à macro : la macro n'en saura rien d'autre", async () => {
+        vi.spyOn(Fx, "importMacroFromCompendium").mockResolvedValue();
+        const effect = itemEffect({self: true, changes: [{key: "macro.execute", value: "Charge", type: "custom"}]});
+
+        const [{data}] = await ActivityEffects.prepare(activityWith([effect]), {targets: [tokenOf("t1"), tokenOf("t2")]});
+
+        expect(data.flags[SCOPE].targets).toEqual(["Scene.s.Token.t1", "Scene.s.Token.t2"]);
+    });
+
     it("cache l'icône de jeton d'un effet qui porte le nom d'un statut compté", async () => {
         const [{data: counted}] = await ActivityEffects.prepare(
             activityWith([itemEffect({name: "Poison"})]), {targets: [tokenOf("t1")]});

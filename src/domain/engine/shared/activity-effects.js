@@ -7,6 +7,7 @@ import FormulaEffect from "./formula-effect.js";
 import Fx from "./fx.js";
 import TickSources from "./tick-sources.js";
 import TokenRef from "./token-ref.js";
+import MacroTargets from "./macro-targets.js";
 
 /**
  * Les effets d'une activité dnd5e — la capacité d'un PNJ, l'arme d'un sbire —
@@ -111,7 +112,7 @@ export default class ActivityEffects {
             if (!self && carriers.length === 0) {
                 continue;
             }
-            const data = await ActivityEffects.#dataOf(effect, actor);
+            const data = await ActivityEffects.#dataOf(effect, actor, targets);
             const reported = self ? (casterToken ? [casterToken] : []) : carriers;
             report?.addEffects(
                 reported.map(token => ({targetTokenId: token.id, targetName: Constants.tokenName(token)})),
@@ -232,13 +233,16 @@ export default class ActivityEffects {
      * - Une référence `@` se résout sur CELUI QUI AGIT, à l'instant où l'effet
      *   est posé : « 1 + Sagesse » dit la Sagesse du monstre, pas celle de sa
      *   cible. Une référence qu'il ne porte pas reste telle quelle.
+     * - Un effet qui lance une macro emporte les cibles de l'activité, que la
+     *   macro n'a aucun autre moyen de connaître (cf. {@link MacroTargets}).
      *
-     * @param {object} effect - L'effet de l'objet.
-     * @param {object} actor  - L'acteur qui agit.
+     * @param {object}   effect  - L'effet de l'objet.
+     * @param {object}   actor   - L'acteur qui agit.
+     * @param {object[]} targets - Les jetons visés par l'activité.
      *
      * @returns {Promise<object>} Les données de l'effet à créer.
      */
-    static async #dataOf(effect, actor) {
+    static async #dataOf(effect, actor, targets) {
         const data = foundry.utils.deepClone(typeof effect.toObject === "function" ? effect.toObject() : effect);
         delete data._id;
         data.transfer = false;
@@ -254,6 +258,7 @@ export default class ActivityEffects {
             ...data.flags,
             [scope]: {...data.flags?.[scope], ...(actor.id ? {casterId: actor.id} : {})}
         };
+        MacroTargets.stamp(data, targets);
         const rollData = actor.getRollData?.() ?? {};
         for (const change of data.system?.changes ?? data.changes ?? []) {
             if (change.key === "macro.execute") {
