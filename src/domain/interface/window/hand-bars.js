@@ -4,6 +4,15 @@ import ActorContext from "../../actor-context.js";
 import {actorOf} from "../../trading/card-stacks.js";
 
 /**
+ * Les combats dont les barres ont déjà été pourvues sur ce client (cf.
+ * `provideCombatBars`). Tenu par le document lui-même : rien à oublier quand
+ * un combat est supprimé.
+ *
+ * @type {WeakSet<object>}
+ */
+const providedCombats = new WeakSet();
+
+/**
  * Range les barres affichées dans l'ordre que le combat leur donne (cf.
  * `handBarRank`), en animant celles qui changent de place (technique FLIP).
  * Ne touche à rien quand l'ordre affiché est déjà le bon.
@@ -255,6 +264,100 @@ export default {
             }
         }
         FqCardEngineModule.ensurePlayableBars();
+    },
+    /**
+     * Pourvoit d'une barre chaque combattant que l'utilisateur peut jouer —
+     * il en est propriétaire et l'acteur porte une main FQ — et qu'aucune de
+     * ses barres ne tient. C'est le filet du début de combat : quoi que les
+     * barres aient retenu jusque-là, celui qui engage un personnage trouve sa
+     * main. Le MJ, propriétaire de tous, reçoit donc celle de chaque héros
+     * engagé ; un joueur, celles des siens.
+     *
+     * Un combattant sans barre prend d'abord une barre LIBRE, dans cet ordre :
+     * celle qui ne tient aucun personnage jouable, puis celle dont le
+     * personnage ne combat pas — la main d'un absent ne sert à rien le temps du
+     * combat, et sans ce réemploi les héros des parties passées s'empileraient
+     * jusqu'au plafond. Faute de barre libre, il en naît une (plafond
+     * `handMax`).
+     *
+     * Ne retire aucune barre et ne touche ni à celles qui tiennent déjà un
+     * combattant, doublons compris, ni au nombre de barres affichées : ce sont
+     * des choix de l'utilisateur.
+     *
+     * L'acteur de chaque barre est retenu AVANT que le nombre de barres ne
+     * change, pour la raison dite à {@link setHandActors}.
+     *
+     * N'écrit que chez l'utilisateur courant : chaque client pourvoit les
+     * barres du sien.
+     *
+     * @param {object} [combat] - Le combat ; à défaut, celui que l'utilisateur regarde.
+     *
+     * @returns {Promise<number>} Le nombre de combattants pourvus d'une barre (0 si rien ne manquait).
+     */
+    ensureCombatBars: async function (combat = game.combat) {
+        if (!combat?.started) {
+            return 0;
+        }
+        const fighters = new Map();
+        for (const combatant of combat.combatants ?? []) {
+            if (combatant?.actor?.id) {
+                fighters.set(combatant.actor.id, combatant.actor);
+            }
+        }
+        const bars = [...FqCardEngineModule.handBarList];
+        // Une barre encore en train de naître n'a pas restauré son acteur :
+        // c'est ce qu'elle a mémorisé qui dit ce qu'elle tiendra.
+        const actorIn = bar => bar?.currentActor ?? actorOf(bar?.getStoredActorID?.());
+        const held = new Set(bars.map(bar => actorIn(bar)?.id).filter(Boolean));
+        const missing = [...fighters.values()]
+            .filter(actor => ActorContext.isPlayable(actor) && !held.has(actor.id));
+        if (missing.length === 0) {
+            return 0;
+        }
+
+        const empty = bars.filter(bar => !ActorContext.isPlayable(actorIn(bar)));
+        const idle = bars.filter(bar => !empty.includes(bar) && !fighters.has(actorIn(bar).id));
+        const reused = [...empty, ...idle].slice(0, missing.length)
+            .map((bar, index) => ({bar: bar, actor: missing[index]}));
+        const born = missing.slice(reused.length, reused.length + FqCardEngineModule.handMax - bars.length);
+        const moduleName = FqCardEngineModule.moduleName;
+
+        for (const {bar, actor} of reused) {
+            await game.user.setFlag(moduleName, HandBoard.actorFlag(bar.id), actor.id);
+        }
+        for (const [offset, actor] of born.entries()) {
+            await game.user.setFlag(moduleName, HandBoard.actorFlag(bars.length + offset), actor.id);
+        }
+        if (born.length > 0) {
+            // C'est le `onChange` du réglage qui crée les barres (`updateHandCount`),
+            // et lui seul s'en souvient d'une session à l'autre.
+            await game.settings.set(moduleName, "HandCount", bars.length + born.length);
+        }
+        for (const {bar, actor} of reused) {
+            bar.setActorOption?.(actor);
+        }
+
+        return reused.length + born.length;
+    },
+    /**
+     * Pourvoit les barres d'un combat UNE fois par combat et par client : à son
+     * démarrage, ou à l'arrivée du client dans un combat déjà démarré. Passé ce
+     * moment l'utilisateur dispose de ses barres : une barre qu'il redésigne en
+     * cours de combat ne lui est pas reprise au round suivant.
+     *
+     * Ne regarde que le combat affiché : un combat démarré sur une autre scène
+     * n'est pas celui que l'utilisateur joue.
+     *
+     * @param {object} [combat] - Le combat qui vient de changer ; à défaut, celui que l'utilisateur regarde.
+     *
+     * @returns {Promise<number>} Le nombre de combattants pourvus d'une barre.
+     */
+    provideCombatBars: async function (combat = game.combat) {
+        if (!combat?.started || combat !== game.combat || providedCombats.has(combat)) {
+            return 0;
+        }
+        providedCombats.add(combat);
+        return FqCardEngineModule.ensureCombatBars(combat);
     },
     /**
      * Le nombre de barres réellement affichées, borné au nombre de barres

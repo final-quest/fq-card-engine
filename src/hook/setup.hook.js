@@ -269,6 +269,19 @@ Hooks.on("setup", function () {
         for (const hook of ["updateCombat", "createCombat", "deleteCombat", "updateCombatant"]) {
             Hooks.on(hook, () => FqCardEngineModule.sortHandBars());
         }
+        // Au début d'un combat, chaque combattant que l'utilisateur peut jouer
+        // trouve sa barre — et de même quand le client arrive dans un combat
+        // déjà démarré, une fois le monde chargé : avant, aucun combat n'est
+        // encore celui que l'utilisateur regarde. `updateCombat` et non
+        // `combatStart`, que seul le client qui démarre le combat reçoit.
+        const provideCombatBars = combat => FqCardEngineModule.provideCombatBars(combat)
+            .catch(error => console.error("fq-card-engine | les barres du combat n'ont pas pu être pourvues", error));
+        if (game.ready) {
+            provideCombatBars();
+        } else {
+            Hooks.once("ready", () => provideCombatBars());
+        }
+        Hooks.on("updateCombat", combat => provideCombatBars(combat));
 
 
         const savedScale = game.settings.get(FqCardEngineModule.moduleName, "HandScaleFloat") ?? 1.0;
