@@ -319,23 +319,43 @@ describe("ensurePlayableBars — une barre par personnage du joueur", () => {
     });
 });
 
-describe("ensureCombatBars — une barre par combattant que l'utilisateur peut jouer", () => {
+describe("ensureCombatBars — exactement une barre par combattant que l'utilisateur peut jouer", () => {
     /** Ce qui s'écrit chez l'utilisateur, dans l'ordre : drapeaux et réglage. */
     let written;
     /** Les acteurs que l'utilisateur peut jouer. */
     let playable;
+    /** Les drapeaux déjà posés chez l'utilisateur. */
+    let flags;
 
     const hero = (id) => ({id, name: id});
     const bar = (id, actor) => ({id, currentActor: actor, setActorOption: vi.fn()});
     const fight = (...actors) => ({started: true, combatants: actors.map(actor => ({actor}))});
 
+    /**
+     * Pose les barres de l'utilisateur, et les drapeaux qui vont avec.
+     *
+     * @param {...object} bars - Les barres.
+     *
+     * @returns {object[]} Les barres posées.
+     */
+    function givenBars(...bars) {
+        FqCardEngineModule.handBarList = bars;
+        flags = Object.fromEntries(bars.filter(b => b.currentActor).map(b => ["ActorID-" + b.id, b.currentActor.id]));
+        return bars;
+    }
+
     beforeEach(() => {
         written = [];
-        playable = new Set();
+        flags = {};
+        playable = new Set(["monk", "mage", "witch", "runic"]);
         game.user = {
             isGM: true,
+            getFlag: vi.fn((_scope, key) => flags[key]),
             setFlag: vi.fn(async (scope, key, value) => {
                 written.push(["flag", scope, key, value]);
+            }),
+            unsetFlag: vi.fn(async (scope, key) => {
+                written.push(["unset", scope, key]);
             })
         };
         game.settings.set = vi.fn(async (scope, key, value) => {
@@ -344,95 +364,131 @@ describe("ensureCombatBars — une barre par combattant que l'utilisateur peut j
         vi.spyOn(ActorContext, "isPlayable").mockImplementation(actor => !!actor && playable.has(actor.id));
     });
 
-    it("ne touche à rien quand chaque combattant jouable a déjà sa barre", async () => {
+    it("ne touche à rien quand les barres sont déjà celles des combattants", async () => {
         const [monk, mage] = [hero("monk"), hero("mage")];
-        playable = new Set(["monk", "mage"]);
-        FqCardEngineModule.handBarList = [bar(0, mage), bar(1, monk)];
+        givenBars(bar(0, mage), bar(1, monk));
 
-        expect(await HandBars.ensureCombatBars(fight(mage, monk))).toBe(0);
+        expect(await HandBars.ensureCombatBars(fight(monk, mage))).toBe(0);
         expect(written).toEqual([]);
     });
 
-    it("donne une barre vide au combattant qui n'en a pas", async () => {
-        const [monk, mage] = [hero("monk"), hero("mage")];
-        playable = new Set(["monk", "mage"]);
-        const bars = [bar(0, mage), bar(1)];
-        FqCardEngineModule.handBarList = bars;
+    it("quatre barres des combats passés, deux combattants : il en reste deux, les leurs", async () => {
+        const [monk, mage, witch, runic] = [hero("monk"), hero("mage"), hero("witch"), hero("runic")];
+        const bars = givenBars(bar(0, monk), bar(1, monk), bar(2), bar(3, mage));
 
-        expect(await HandBars.ensureCombatBars(fight(mage, monk))).toBe(1);
-        expect(written).toEqual([["flag", MODULE_NAME, "ActorID-1", "monk"]]);
-        expect(bars[1].setActorOption).toHaveBeenCalledWith(monk);
-        expect(bars[0].setActorOption).not.toHaveBeenCalled();
+        expect(await HandBars.ensureCombatBars(fight(runic, witch))).toBe(4);
+        expect(written).toEqual([
+            ["flag", MODULE_NAME, "ActorID-0", "runic"],
+            ["flag", MODULE_NAME, "ActorID-1", "witch"],
+            ["unset", MODULE_NAME, "ActorID-3"],
+            ["setting", MODULE_NAME, "HandCount", 2]
+        ]);
+        expect(bars[0].setActorOption).toHaveBeenCalledWith(runic);
+        expect(bars[1].setActorOption).toHaveBeenCalledWith(witch);
+        expect(bars[2].setActorOption).not.toHaveBeenCalled();
+        expect(bars[3].setActorOption).not.toHaveBeenCalled();
     });
 
-    it("reprend la barre d'un personnage qui ne combat pas, après les barres vides", async () => {
-        const [old, monk, mage] = [hero("old"), hero("monk"), hero("mage")];
-        playable = new Set(["old", "monk", "mage"]);
-        const bars = [bar(0, old), bar(1)];
-        FqCardEngineModule.handBarList = bars;
+    it("une barre qui tient déjà un combattant, et qui reste, le garde", async () => {
+        const [monk, witch, runic] = [hero("monk"), hero("witch"), hero("runic")];
+        const bars = givenBars(bar(0, monk), bar(1, runic), bar(2, monk));
 
-        expect(await HandBars.ensureCombatBars(fight(mage, monk))).toBe(2);
-        expect(bars[1].setActorOption).toHaveBeenCalledWith(mage);
-        expect(bars[0].setActorOption).toHaveBeenCalledWith(monk);
+        expect(await HandBars.ensureCombatBars(fight(runic, witch))).toBe(2);
+        expect(bars[1].setActorOption).not.toHaveBeenCalled();
+        expect(bars[0].setActorOption).toHaveBeenCalledWith(witch);
+        expect(written.at(-1)).toEqual(["setting", MODULE_NAME, "HandCount", 2]);
+    });
+
+    it("le combattant d'une barre qui s'en va reprend une place parmi celles qui restent", async () => {
+        const [monk, runic] = [hero("monk"), hero("runic")];
+        const bars = givenBars(bar(0, monk), bar(1, monk), bar(2, runic));
+
+        expect(await HandBars.ensureCombatBars(fight(runic))).toBe(3);
+        expect(bars[0].setActorOption).toHaveBeenCalledWith(runic);
+        expect(written).toEqual([
+            ["flag", MODULE_NAME, "ActorID-0", "runic"],
+            ["unset", MODULE_NAME, "ActorID-1"],
+            ["unset", MODULE_NAME, "ActorID-2"],
+            ["setting", MODULE_NAME, "HandCount", 1]
+        ]);
+    });
+
+    it("un combattant tenu deux fois ne garde que sa première barre", async () => {
+        const [witch, runic] = [hero("witch"), hero("runic")];
+        const bars = givenBars(bar(0, runic), bar(1, runic));
+
+        expect(await HandBars.ensureCombatBars(fight(runic, witch))).toBe(1);
+        expect(bars[0].setActorOption).not.toHaveBeenCalled();
+        expect(bars[1].setActorOption).toHaveBeenCalledWith(witch);
         expect(game.settings.set).not.toHaveBeenCalled();
     });
 
-    it("fait naître une barre faute de barre libre, son acteur retenu avant", async () => {
-        const [monk, mage] = [hero("monk"), hero("mage")];
-        playable = new Set(["monk", "mage"]);
-        FqCardEngineModule.handBarList = [bar(0, mage)];
+    it("fait naître les barres qui manquent, leur acteur retenu avant", async () => {
+        const [witch, runic] = [hero("witch"), hero("runic")];
+        givenBars(bar(0, runic));
 
-        expect(await HandBars.ensureCombatBars(fight(mage, monk))).toBe(1);
+        expect(await HandBars.ensureCombatBars(fight(runic, witch))).toBe(1);
         expect(written).toEqual([
-            ["flag", MODULE_NAME, "ActorID-1", "monk"],
+            ["flag", MODULE_NAME, "ActorID-1", "witch"],
             ["setting", MODULE_NAME, "HandCount", 2]
         ]);
     });
 
     it("laisse de côté les combattants que l'utilisateur ne peut pas jouer", async () => {
         const [monk, sprite] = [hero("monk"), hero("sprite")];
-        playable = new Set(["monk"]);
-        FqCardEngineModule.handBarList = [bar(0, monk)];
+        givenBars(bar(0, monk));
 
         expect(await HandBars.ensureCombatBars(fight(sprite, monk))).toBe(0);
         expect(written).toEqual([]);
     });
 
-    it("ne reprend pas la barre d'un combattant, même tenu deux fois", async () => {
-        const [monk, mage] = [hero("monk"), hero("mage")];
-        playable = new Set(["monk", "mage"]);
-        const bars = [bar(0, monk), bar(1, monk)];
-        FqCardEngineModule.handBarList = bars;
+    it("celui qui n'engage aucun personnage garde ses barres", async () => {
+        const bars = givenBars(bar(0, hero("monk")), bar(1, hero("mage")));
 
-        expect(await HandBars.ensureCombatBars(fight(mage, monk))).toBe(1);
+        expect(await HandBars.ensureCombatBars(fight(hero("sprite")))).toBe(0);
+        expect(written).toEqual([]);
         expect(bars[0].setActorOption).not.toHaveBeenCalled();
-        expect(bars[1].setActorOption).not.toHaveBeenCalled();
-        expect(written.at(-1)).toEqual(["setting", MODULE_NAME, "HandCount", 3]);
     });
 
     it("lit ce qu'une barre en train de naître a mémorisé", async () => {
         const monk = hero("monk");
-        playable = new Set(["monk"]);
-        vi.stubGlobal("fromUuidSync", vi.fn((uuid) => (uuid === "Actor.monk" ? monk : undefined)));
-        FqCardEngineModule.handBarList = [{id: 0, getStoredActorID: () => "monk", setActorOption: vi.fn()}];
+        FqCardEngineModule.handBarList = [{id: 0, setActorOption: vi.fn()}];
+        flags = {"ActorID-0": "monk"};
 
         expect(await HandBars.ensureCombatBars(fight(monk))).toBe(0);
+        expect(written).toEqual([]);
+    });
+
+    it("mémorise le combattant qu'une barre n'avait fait qu'adopter", async () => {
+        const [guardian, elementalist] = [hero("monk"), hero("mage")];
+        const adopting = {id: 1, currentActor: guardian, _adopted: true, setActorOption: vi.fn()};
+        const bars = givenBars(bar(0, hero("witch")), adopting);
+        delete flags["ActorID-1"];
+
+        expect(await HandBars.ensureCombatBars(fight(guardian, elementalist))).toBe(2);
+        expect(written).toEqual([
+            ["flag", MODULE_NAME, "ActorID-0", "mage"],
+            ["flag", MODULE_NAME, "ActorID-1", "monk"]
+        ]);
+        expect(bars[0].setActorOption).toHaveBeenCalledWith(elementalist);
+        expect(adopting.setActorOption).toHaveBeenCalledWith(guardian);
     });
 
     it("plafonne à handMax", async () => {
-        const [a, b, c] = [hero("a"), hero("b"), hero("c")];
-        playable = new Set(["a", "b", "c"]);
+        const [monk, mage, witch] = [hero("monk"), hero("mage"), hero("witch")];
         FqCardEngineModule.handMax = 2;
-        FqCardEngineModule.handBarList = [bar(0, a)];
+        givenBars(bar(0, monk));
 
-        expect(await HandBars.ensureCombatBars(fight(a, b, c))).toBe(1);
-        expect(written.at(-1)).toEqual(["setting", MODULE_NAME, "HandCount", 2]);
+        expect(await HandBars.ensureCombatBars(fight(monk, mage, witch))).toBe(1);
+        expect(written).toEqual([
+            ["flag", MODULE_NAME, "ActorID-1", "mage"],
+            ["setting", MODULE_NAME, "HandCount", 2]
+        ]);
     });
 
     it("ne fait rien tant que le combat n'a pas démarré", async () => {
         const monk = hero("monk");
-        playable = new Set(["monk"]);
-        FqCardEngineModule.handBarList = [bar(0)];
+        givenBars(bar(0), bar(1));
 
         expect(await HandBars.ensureCombatBars({started: false, combatants: [{actor: monk}]})).toBe(0);
         expect(await HandBars.ensureCombatBars(null)).toBe(0);
