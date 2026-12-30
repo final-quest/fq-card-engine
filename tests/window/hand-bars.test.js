@@ -19,7 +19,7 @@ import ActorContext from "../../src/domain/actor-context.js";
 // ce comportement, sans quoi un défaut qui compterait les barres deux fois
 // resterait invisible à la suite de tests.
 //
-// `actorFlag` est un statique de la vraie classe, que `setHandActors` lit pour
+// `actorFlag` est un statique de la vraie classe, que `ensureCombatBars` lit pour
 // retenir l'acteur d'une barre pas encore née : le mock le porte tel quel.
 vi.mock("../../src/domain/interface/window/hand-board.js", () => ({
     default: Object.assign(vi.fn(function () {
@@ -319,145 +319,6 @@ describe("ensurePlayableBars — une barre par personnage du joueur", () => {
     });
 });
 
-/**
- * Couvre `setHandActors` : une barre par acteur pour l'utilisateur courant,
- * l'acteur de chacune retenu AVANT que le réglage ne crée les barres — l'entrée
- * des modules qui composent un groupe (FQ Arcades), qui n'ont à connaître ni le
- * drapeau d'une barre ni le réglage du nombre de barres.
- */
-describe("setHandActors — une barre par acteur", () => {
-    /** Ce qui s'écrit chez l'utilisateur, dans l'ordre : drapeaux et réglage. */
-    let written;
-
-    const hero = (id) => ({id, name: id});
-    const bar = (id) => ({id, setActorOption: vi.fn()});
-
-    beforeEach(() => {
-        written = [];
-        game.user = {
-            isGM: true,
-            setFlag: vi.fn(async (scope, key, value) => {
-                written.push(["flag", scope, key, value]);
-            })
-        };
-        game.settings.set = vi.fn(async (scope, key, value) => {
-            written.push(["setting", scope, key, value]);
-        });
-        FqCardEngineModule.handBarList = [bar(0), bar(1), bar(2)];
-    });
-
-    it("retient l'acteur de chaque barre avant de fixer le nombre de barres", async () => {
-        await HandBars.setHandActors([hero("a"), hero("b")]);
-
-        expect(written).toEqual([
-            ["flag", MODULE_NAME, "ActorID-0", "a"],
-            ["flag", MODULE_NAME, "ActorID-1", "b"],
-            ["setting", MODULE_NAME, "HandCount", 2]
-        ]);
-    });
-
-    it("désigne son acteur à chaque barre déjà là, dans l'ordre donné", async () => {
-        const [a, b] = [hero("a"), hero("b")];
-        const bars = FqCardEngineModule.handBarList;
-
-        const report = await HandBars.setHandActors([a, b]);
-
-        expect(bars[0].setActorOption).toHaveBeenCalledWith(a);
-        expect(bars[1].setActorOption).toHaveBeenCalledWith(b);
-        expect(bars[2].setActorOption).not.toHaveBeenCalled();
-        expect(report).toEqual({bars: 2, dropped: 0});
-    });
-
-    it("retrouve une barre à son indice, pas à son rang dans la liste", async () => {
-        const [first, second] = [bar(0), bar(1)];
-        FqCardEngineModule.handBarList = [second, first];
-        const a = hero("a");
-
-        await HandBars.setHandActors([a]);
-
-        expect(first.setActorOption).toHaveBeenCalledWith(a);
-        expect(second.setActorOption).not.toHaveBeenCalled();
-    });
-
-    it("accepte des ids comme des acteurs, et écarte ce qui n'en est pas", async () => {
-        const a = hero("a");
-        vi.stubGlobal("fromUuidSync", vi.fn((uuid) => (uuid === "Actor.a" ? a : undefined)));
-
-        const report = await HandBars.setHandActors(["a", "inconnu", null, {}]);
-
-        expect(written.at(-1)).toEqual(["setting", MODULE_NAME, "HandCount", 1]);
-        expect(FqCardEngineModule.handBarList[0].setActorOption).toHaveBeenCalledWith(a);
-        expect(report).toEqual({bars: 1, dropped: 0});
-    });
-
-    it("plafonne à handMax, et dit combien d'acteurs restent sans barre", async () => {
-        FqCardEngineModule.handMax = 2;
-
-        const report = await HandBars.setHandActors([hero("a"), hero("b"), hero("c")]);
-
-        expect(written.at(-1)).toEqual(["setting", MODULE_NAME, "HandCount", 2]);
-        expect(game.user.setFlag).toHaveBeenCalledTimes(2);
-        expect(report).toEqual({bars: 2, dropped: 1});
-    });
-
-    it("tient une liste vide pour une demande : plus aucune barre", async () => {
-        const report = await HandBars.setHandActors([]);
-
-        expect(written).toEqual([["setting", MODULE_NAME, "HandCount", 0]]);
-        expect(report).toEqual({bars: 0, dropped: 0});
-    });
-
-    it("remise à zéro : les barres au-delà du groupe oublient le héros qu'elles retenaient", async () => {
-        const stored = {"ActorID-0": "old-a", "ActorID-2": "old-c", "ActorID-3": "old-d"};
-        game.user.getFlag = vi.fn((scope, key) => stored[key]);
-        game.user.unsetFlag = vi.fn(async (scope, key) => {
-            written.push(["unset", scope, key]);
-        });
-
-        await HandBars.setHandActors([hero("a"), hero("b")]);
-
-        expect(written).toEqual([
-            ["flag", MODULE_NAME, "ActorID-0", "a"],
-            ["flag", MODULE_NAME, "ActorID-1", "b"],
-            ["unset", MODULE_NAME, "ActorID-2"],
-            ["unset", MODULE_NAME, "ActorID-3"],
-            ["setting", MODULE_NAME, "HandCount", 2]
-        ]);
-    });
-
-    it("n'affiche que les barres demandées, APRÈS le nombre de barres qui remet l'affichage à toutes", async () => {
-        await HandBars.setHandActors([hero("a"), hero("b"), hero("c")], {visible: 1});
-
-        expect(written.slice(-2)).toEqual([
-            ["setting", MODULE_NAME, "HandCount", 3],
-            ["setting", MODULE_NAME, "HandVisibleCount", 1]
-        ]);
-    });
-
-    it("un affichage borné qui couvre toutes les barres, ou absent, n'écrit rien de plus", async () => {
-        await HandBars.setHandActors([hero("a")], {visible: 1});
-        await HandBars.setHandActors([hero("a"), hero("b")], {visible: 0});
-        await HandBars.setHandActors([hero("a"), hero("b")]);
-
-        expect(written.filter(entry => entry[2] === "HandVisibleCount")).toEqual([]);
-    });
-
-    it("ne compte pas une barre qui n'est pas encore née : elle se restaurera de son drapeau", async () => {
-        FqCardEngineModule.handBarList = [bar(0)];
-
-        const report = await HandBars.setHandActors([hero("a"), hero("b")]);
-
-        expect(game.user.setFlag).toHaveBeenCalledWith(MODULE_NAME, "ActorID-1", "b");
-        expect(report).toEqual({bars: 1, dropped: 0});
-    });
-});
-
-/**
- * Couvre l'ordre des barres à l'écran : en combat, l'acteur dont c'est le tour
- * descend tout en bas de la pile et les autres combattants s'empilent au-dessus
- * de lui dans l'ordre du tour ; hors combat, les barres gardent l'ordre de leurs
- * indices.
- */
 describe("ensureCombatBars — une barre par combattant que l'utilisateur peut jouer", () => {
     /** Ce qui s'écrit chez l'utilisateur, dans l'ordre : drapeaux et réglage. */
     let written;
@@ -617,6 +478,12 @@ describe("provideCombatBars — une fois par combat", () => {
     });
 });
 
+/**
+ * Couvre l'ordre des barres à l'écran : en combat, l'acteur dont c'est le tour
+ * descend tout en bas de la pile et les autres combattants s'empilent au-dessus
+ * de lui dans l'ordre du tour ; hors combat, les barres gardent l'ordre de leurs
+ * indices.
+ */
 describe("handBarRank / sortHandBars — l'ordre des barres suit le combat", () => {
 
     /** Une barre de main minimale : un indice, un acteur, un élément de DOM. */

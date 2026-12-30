@@ -764,8 +764,9 @@ export default class HandBoard {
      *
      * Le MJ, lui, n'adopte rien au-delà de l'unique : il possède tous les
      * personnages du monde, et remplir ses barres des premiers venus ne dirait
-     * rien de ce qu'il veut jouer. Ses barres se désignent — par le dialogue de
-     * choix, ou d'un coup par `setHandActors`.
+     * rien de ce qu'il veut jouer. Ses barres se désignent par le dialogue de
+     * choix, et se pourvoient au début d'un combat (cf.
+     * `ensureCombatBars`).
      *
      * L'adoption n'est PAS mémorisée : elle se recalcule à chaque restauration,
      * et retombe sur le même partage tant que les barres et les personnages ne
@@ -1392,8 +1393,8 @@ export default class HandBoard {
     /**
      * Le nom du drapeau utilisateur où la barre de cet indice retient son
      * acteur. Seul endroit qui en connaît la forme : la barre qui s'y lit et s'y
-     * écrit, et {@link module:hand-bars.setHandActors}, qui le pose pour une
-     * barre pas encore née.
+     * écrit, et {@link module:hand-bars.ensureCombatBars}, qui le pose pour
+     * une barre pas encore née.
      *
      * @param {number} id - L'indice de la barre.
      *
