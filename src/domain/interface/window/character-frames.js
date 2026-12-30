@@ -1,4 +1,5 @@
 import ActorContext from "../../actor-context.js";
+import CombatView from "../../combat-view.js";
 import {actorOf, actorsWithHand} from "../../trading/card-stacks.js";
 import HandBoard from "./hand-board.js";
 import {DEATH_SAVE_COUNT, downState} from "./down-banner.js";
@@ -24,7 +25,7 @@ const TOGGLE_ICON = "<svg viewBox=\"0 0 16 10\" width=\"15\" height=\"9\" fill=\
  * Cadres de personnage : un panneau détaché des barres de main, qui affiche en
  * grand les points de vie et les réserves FQ des personnages que l'utilisateur
  * joue, et en compact ceux de ses alliés. Il dit aussi à qui est le tour, et
- * qui est à terre.
+ * qui est à terre. Il ne paraît qu'en combat, et pour ceux qui y sont engagés.
  *
  * Sa taille est fixe à l'écran : il reste lisible quel que soit le zoom de la
  * scène. Il se déplace par sa poignée, et sa position est gardée par joueur.
@@ -134,6 +135,10 @@ export default class CharacterFrames {
      * joue, en grand, puis ses alliés — les autres héros de la partie — en
      * compact.
      *
+     * Le panneau est un outil de combat : il n'affiche personne tant qu'aucun
+     * combat n'a démarré, et n'y retient que ceux qui combattent — le héros
+     * resté hors du combat n'y a pas de cadre.
+     *
      * Dans la disposition « main principale » (cf. `HandLayout`), une seule main
      * est posée devant : seul son personnage garde le grand cadre, en tête, et
      * les autres personnages joués passent en compact comme leurs mains passent
@@ -142,8 +147,13 @@ export default class CharacterFrames {
      * @returns {{actor: object, mine: boolean}[]} Les cadres à rendre, dans l'ordre.
      */
     static roster() {
-        const played = CharacterFrames.playedActors();
-        const allies = CharacterFrames.partyActors().filter(actor => !played.some(mine => mine.id === actor.id));
+        const fighters = CombatView.fighters();
+        if (!fighters) {
+            return [];
+        }
+        const played = CharacterFrames.playedActors().filter(actor => fighters.has(actor.id));
+        const allies = CharacterFrames.partyActors()
+            .filter(actor => fighters.has(actor.id) && !played.some(mine => mine.id === actor.id));
         const focused = HandLayout.focused();
         const frontId = focused ? HandLayout.mainActorId() : null;
         const front = played.filter(actor => !focused || actor.id === frontId);
@@ -153,16 +163,6 @@ export default class CharacterFrames {
             ...aside.map(actor => ({actor, mine: false})),
             ...allies.map(actor => ({actor, mine: false}))
         ];
-    }
-
-    /**
-     * L'identifiant de l'acteur dont c'est le tour, dans un combat démarré.
-     *
-     * @returns {?string} L'identifiant, ou null hors combat.
-     */
-    static turnActorId() {
-        const combat = game.combat;
-        return combat?.started ? (combat.combatant?.actor?.id ?? null) : null;
     }
 
     /**
@@ -267,7 +267,7 @@ export default class CharacterFrames {
      * @returns {object[]} Les cadres.
      */
     static frames() {
-        const turnActorId = CharacterFrames.turnActorId();
+        const turnActorId = CombatView.turnActorId();
         return CharacterFrames.roster().map(({actor, mine}) => CharacterFrames.model(actor, {
             mine, turnActorId, previous: CharacterFrames.#shown.get(actor.id)
         }));

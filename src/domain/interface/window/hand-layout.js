@@ -1,3 +1,5 @@
+import CombatView from "../../combat-view.js";
+
 /**
  * Disposition « main principale » : au lieu d'empiler une barre par personnage,
  * UNE main est posée devant — en grand, au-dessus des macros, à droite de la
@@ -98,16 +100,6 @@ export default class HandLayout {
     }
 
     /**
-     * L'identifiant de l'acteur dont c'est le tour, dans un combat démarré.
-     *
-     * @returns {?string} L'identifiant, ou null hors combat.
-     */
-    static turnActorId() {
-        const combat = game.combat;
-        return combat?.started ? (combat.combatant?.actor?.id ?? null) : null;
-    }
-
-    /**
      * La barre posée devant : celle que l'utilisateur a choisie si elle est
      * encore affichée, sinon la dernière de la pile — la plus proche de son
      * tour en combat.
@@ -164,7 +156,7 @@ export default class HandLayout {
      * @returns {void}
      */
     static followTurn() {
-        const actorId = HandLayout.turnActorId();
+        const actorId = CombatView.turnActorId();
         if (actorId !== HandLayout.#turnActorId) {
             HandLayout.#turnActorId = actorId;
             HandLayout.#forget();
@@ -341,7 +333,7 @@ export default class HandLayout {
         }
         const bars = HandLayout.visibleBars();
         const main = focused ? HandLayout.mainBar(bars) : null;
-        const turnActorId = focused ? HandLayout.turnActorId() : null;
+        const turnActorId = focused ? CombatView.turnActorId() : null;
         const resized = [];
         let rank = 0;
 

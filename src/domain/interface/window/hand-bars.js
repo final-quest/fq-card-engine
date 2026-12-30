@@ -1,6 +1,7 @@
 import HandBoard from "./hand-board.js";
 import HandLayout from "./hand-layout.js";
 import ActorContext from "../../actor-context.js";
+import CombatView from "../../combat-view.js";
 import {actorOf} from "../../trading/card-stacks.js";
 
 /**
@@ -221,14 +222,9 @@ export default {
      * @returns {Promise<number>} Le nombre de combattants pourvus d'une barre (0 si rien ne manquait).
      */
     ensureCombatBars: async function (combat = game.combat) {
-        if (!combat?.started) {
+        const fighters = CombatView.fighters(combat);
+        if (!fighters) {
             return 0;
-        }
-        const fighters = new Map();
-        for (const combatant of combat.combatants ?? []) {
-            if (combatant?.actor?.id) {
-                fighters.set(combatant.actor.id, combatant.actor);
-            }
         }
         const bars = [...FqCardEngineModule.handBarList];
         // Une barre encore en train de naître n'a pas restauré son acteur :

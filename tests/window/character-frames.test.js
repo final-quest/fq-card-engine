@@ -92,7 +92,14 @@ beforeEach(() => {
     game.i18n.localize = vi.fn(key => key);
     game.i18n.format = vi.fn((key, data) => key + JSON.stringify(data));
     game.cards = [];
-    game.combat = undefined;
+    // Par défaut, un combat démarré où tous les acteurs du monde sont engagés :
+    // le panneau n'affiche personne hors combat.
+    game.combat = {
+        started: true,
+        get combatants() {
+            return world.map(actor => ({actor}));
+        }
+    };
     globalThis.FqCardEngineModule = {moduleName: "fq-card-engine", handBarList: []};
     givenActors([]);
     vi.spyOn(HandBoard, "actorColor").mockImplementation(actor => (actor ? `#${actor.id}` : ""));
@@ -214,6 +221,48 @@ describe("roster — qui le panneau affiche", () => {
     });
 });
 
+describe("roster — le panneau ne montre que ceux qui combattent", () => {
+    /** Deux héros du groupe, le premier joué par l'utilisateur. */
+    function givenDuo() {
+        const fox = makeActor("fox"), cat = makeActor("cat");
+        givenActors([fox, cat]);
+        givenParty(["fox", "cat"]);
+        givenBars({currentActor: fox});
+        return {fox, cat};
+    }
+
+    it.each([
+        ["pas de combat", undefined],
+        ["combat pas encore démarré", {started: false, combatants: [{actor: {id: "fox"}}, {actor: {id: "cat"}}]}]
+    ])("%s : personne", (_label, combat) => {
+        givenDuo();
+        game.combat = combat;
+
+        expect(CharacterFrames.roster()).toEqual([]);
+    });
+
+    it("le personnage joué resté hors du combat n'a pas de cadre", () => {
+        const {cat} = givenDuo();
+        game.combat = {started: true, combatants: [{actor: cat}]};
+
+        expect(CharacterFrames.roster()).toEqual([{actor: cat, mine: false}]);
+    });
+
+    it("l'allié resté hors du combat n'a pas de cadre", () => {
+        const {fox} = givenDuo();
+        game.combat = {started: true, combatants: [{actor: fox}, {actor: null}, {}]};
+
+        expect(CharacterFrames.roster()).toEqual([{actor: fox, mine: true}]);
+    });
+
+    it("un monstre du combat que l'utilisateur ne joue pas n'a pas de cadre", () => {
+        const {fox, cat} = givenDuo();
+        game.combat = {started: true, combatants: [{actor: fox}, {actor: cat}, {actor: makeActor("bear", {type: "npc"})}]};
+
+        expect(CharacterFrames.roster().map(({actor}) => actor.id)).toEqual(["fox", "cat"]);
+    });
+});
+
 describe("roster — disposition « main principale » : le grand cadre suit la main posée devant", () => {
     /** Trois personnages joués, la main du deuxième posée devant. */
     function givenThreePlayed() {
@@ -246,25 +295,6 @@ describe("roster — disposition « main principale » : le grand cadre suit la 
 
         expect(CharacterFrames.roster().filter(entry => entry.mine).map(({actor}) => actor.id))
             .toEqual(["fox", "cat", "owl"]);
-    });
-});
-
-describe("turnActorId — à qui le tour", () => {
-    it("l'acteur du combattant courant d'un combat démarré", () => {
-        game.combat = {started: true, combatant: {actor: {id: "fox"}}};
-
-        expect(CharacterFrames.turnActorId()).toBe("fox");
-    });
-
-    it.each([
-        ["pas de combat", undefined],
-        ["combat pas encore démarré", {started: false, combatant: {actor: {id: "fox"}}}],
-        ["combat sans combattant courant", {started: true, combatant: null}],
-        ["combattant sans acteur", {started: true, combatant: {actor: null}}]
-    ])("%s : personne", (_label, combat) => {
-        game.combat = combat;
-
-        expect(CharacterFrames.turnActorId()).toBeNull();
     });
 });
 

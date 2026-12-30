@@ -23,9 +23,9 @@ for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEff
 
 // Ce qui change la liste des cadres ou le tour : une barre de main qui change
 // d'acteur, une autre main posée devant, une main construite, un combat qui
-// commence, avance ou finit.
+// commence, avance ou finit, un combattant qui y entre ou en sort.
 for (const hook of [HandBoard.ACTOR_CHANGED_HOOK, HandLayout.MAIN_CHANGED_HOOK, "fq-card-engine.deckRebuilt",
-    "combatStart", "updateCombat", "deleteCombat", "deleteActor"]) {
+    "combatStart", "updateCombat", "deleteCombat", "createCombatant", "deleteCombatant", "deleteActor"]) {
     Hooks.on(hook, () => CharacterFrames.requestRender());
 }
 

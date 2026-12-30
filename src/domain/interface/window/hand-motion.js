@@ -1,4 +1,4 @@
-import HandLayout from "./hand-layout.js";
+import CombatView from "../../combat-view.js";
 
 /** Le registre des transitions de chaque barre : il part avec elle. */
 const LEDGERS = new WeakMap();
@@ -209,7 +209,7 @@ export default class HandMotion {
      * @returns {void}
      */
     static followTurn(now = Date.now()) {
-        const turnActorId = HandLayout.turnActorId();
+        const turnActorId = CombatView.turnActorId();
         const combat = game.combat;
         const key = turnActorId ? `${combat.id}:${combat.round}:${combat.turn}` : null;
         for (const bar of FqCardEngineModule.handBarList ?? []) {
