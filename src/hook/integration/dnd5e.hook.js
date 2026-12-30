@@ -58,6 +58,31 @@ const ROLL_CONSUMING_TYPES = Object.freeze(["heal", ...DAMAGING_TYPES]);
 /** Type d'activité dnd5e d'une invocation. */
 const SUMMON_TYPE = "summon";
 
+/** Cible « soi » d'une activité dnd5e (`target.affects.type`). */
+const SELF_TARGET = "self";
+
+/**
+ * L'activité se joue-t-elle sur celui qui agit, d'après sa fiche : « Cible :
+ * soi », sans portée, sans allonge et sans gabarit — une parade, une
+ * transformation, un second souffle ?
+ *
+ * Elle ne vise alors personne d'autre : les cibles restées sélectionnées sur la
+ * scène ne sont ni jugées, ni retenues, ni touchées. C'est la règle d'une carte
+ * sans portée (cf. `TargetingPredicates.resolveTargets`).
+ *
+ * La fiche doit le DIRE : l'absence de portée ne suffit pas. La morsure d'une
+ * nuée — allonge nulle, une cible dans sa propre case —, un souffle parti de
+ * soi — un gabarit — ou une potion à donner au toucher n'ont pas de portée non
+ * plus, et leurs cibles doivent rester jugées.
+ *
+ * @param {object} activity - L'activité dnd5e.
+ *
+ * @returns {boolean} True si l'activité ne vise que celui qui agit.
+ */
+const isSelfUse = (activity) => activity?.target?.affects?.type === SELF_TARGET
+    && !activity?.target?.template?.type
+    && !activity?.range?.value && !activity?.range?.reach;
+
 /**
  * Indique si la logique FQ ne doit PAS s'appliquer à une activité dnd5e donnée :
  * c'est le cas lorsqu'il n'y a pas d'acteur et que l'activité n'est ni un soin,
@@ -267,6 +292,16 @@ Hooks.on("dnd5e.preUseActivity", (activity, _usageConfig, _dialogConfig, message
         TargetingPredicates.rememberTargetsFor(activity, []);
         return true;
     }
+    // Une activité que sa fiche dit « sur soi » ne vise personne d'autre : la
+    // cible restée sélectionnée d'un coup précédent n'est pas jugée — elle
+    // faisait refuser une parade, « hors de portée ». C'est le jeton de celui
+    // qui agit qui est retenu, comme le serait une cible : la résolution, son
+    // effet visuel et le journal n'ont plus à relire la sélection.
+    if (isSelfUse(activity)) {
+        consumeUnlessRolled(activity);
+        TargetingPredicates.rememberTargetsFor(activity, TargetingPredicates.resolveTargets({}, activity.actor));
+        return true;
+    }
 
     const {minReach: minRange, maxReach: maxRange} = activityReachInCases(activity.range, activity.actor);
     const itemNbTargets = ResourceHandler.determineNbTargets(activity.target);
@@ -380,7 +415,11 @@ const resolveActivity = async (rolls, subject) => {
     const opportunity = OpportunityAttack.consumeContextFor(subject);
     const opportunityTarget = opportunity?.target ?? null;
     const item = subject.item;
-    const {minReach, maxReach} = activityReachInCases(subject.range, subject.actor);
+    // Une activité « sur soi » n'a aucune portée, bonus de portée de l'acteur
+    // compris : ce bonus allonge une portée, il n'en donne pas. Son contenu ne
+    // vise donc que celui qui agit (cf. `TargetingPredicates.cardTargetsOthers`).
+    const {minReach, maxReach} = isSelfUse(subject)
+        ? {minReach: 0, maxReach: 0} : activityReachInCases(subject.range, subject.actor);
 
     const token = opportunity?.source ?? Constants.tokenOf(subject.actor);
     if (!subject.item) {

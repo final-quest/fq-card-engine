@@ -386,6 +386,42 @@ describe("integration/dnd5e", () => {
                 {activity: subject, token, damaging: true, opportunity: false}]]);
         });
 
+        it("un soin sur soi retombe sur celui qui agit, quoi qu'il reste de sélectionné", async () => {
+            const preUse = getHook("dnd5e.preUseActivity");
+            const hook = getHook("dnd5e.rollDamageV2");
+            const own = {id: "token-1", name: "Troll"};
+            const leftover = {id: "token-loin", name: "Héros resté ciblé"};
+            vi.spyOn(ResourceHandler, "checkResources").mockReturnValue(true);
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(ResourceHandler, "applyHpModification").mockImplementation(() => {});
+            vi.spyOn(Constants, "myTargets").mockReturnValue([leftover]);
+            vi.spyOn(Damage, "addCriticalToHeal").mockResolvedValue([{targetTokenId: "token-1", value: 5, type: "healFQ"}]);
+            vi.spyOn(ResultChatLog, "publish").mockImplementation(() => {});
+            vi.spyOn(Fx, "handleSpecialEffect").mockResolvedValue();
+            // Un bonus de portée de deux cases : il allonge une portée, il n'en
+            // donne pas à une compétence qui n'en a aucune.
+            const actor = {id: "actor-1", token: {id: "token-1", object: own},
+                system: {fq: {bonus: {heal: "", range: 2}}}};
+            const subject = {
+                item: {type: "feat", actor, system: {fq: {action: -4}}}, actor, type: "heal",
+                range: {units: "self"}, target: {affects: {type: "self"}, template: {type: ""}}
+            };
+
+            expect(preUse(subject, {}, {}, {})).toBe(true);
+            await hook([{formula: "2d8", total: 9, options: {type: "healing"}}], {subject});
+
+            // Le contenu résolu ne vise que celui qui agit : aucune portée, et
+            // son propre jeton pour seule cible.
+            expect(Damage.addCriticalToHeal).toHaveBeenCalledWith(actor, 9,
+                expect.objectContaining({minReach: 0, maxReach: 0, forcedTargets: [own]}), expect.any(RollReport));
+            // Ni l'effet visuel ni l'orientation du jeton ne suivent la cible restée là.
+            expect(Fx.handleSpecialEffect).toHaveBeenCalledWith(
+                expect.anything(), expect.any(Array), expect.anything(), "healing", [own]);
+            expect(socket.executeAsGM).toHaveBeenCalledWith("logCardPlayed", expect.any(Array),
+                expect.objectContaining({minReach: 0, maxReach: 0}), "actor-1", expect.any(Array), null, "token-1",
+                expect.objectContaining({action: -4}), null);
+        });
+
         it("annonce un soin comme une activité qui n'inflige pas de dégâts", async () => {
             const hook = getHook("dnd5e.rollDamageV2");
             vi.spyOn(Damage, "addCriticalToHeal").mockResolvedValue([]);
@@ -877,6 +913,109 @@ describe("integration/dnd5e", () => {
 
             expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
         });
+    });
+
+    describe("dnd5e.preUseActivity — compétence sur soi", () => {
+        const own = {id: "token-1", name: "Chevalier noir"};
+        const leftover = {id: "token-loin", name: "Héros resté ciblé"};
+
+        beforeEach(() => {
+            globalThis.FqCardEngineModule = {moduleName: "fq-card-engine"};
+            game.system = {grid: {distance: 5}};
+            vi.spyOn(ResourceHandler, "checkResources").mockReturnValue(true);
+            vi.spyOn(ResourceHandler, "consumeResources").mockImplementation(() => {});
+            vi.spyOn(ResourceHandler, "applyHpModification").mockImplementation(() => {});
+            // Une cible est restée sélectionnée du coup précédent, à trois cases.
+            vi.spyOn(Constants, "myTargets").mockReturnValue([leftover]);
+        });
+
+        /**
+         * Une compétence que sa fiche dit « Cible : soi » — une parade, un
+         * second souffle.
+         *
+         * @param {object} [overrides] - Ce que le cas change sur l'activité.
+         *
+         * @returns {object} L'activité.
+         */
+        function selfActivity(overrides = {}) {
+            const actor = {id: "actor-1", token: {id: "token-1", object: own}};
+            return {
+                type: "utility", actor, item: {type: "feat", actor, system: {fq: {action: -3}}},
+                range: {units: "self"}, target: {affects: {type: "self"}, template: {type: ""}},
+                ...overrides
+            };
+        }
+
+        it("se joue même si une cible reste sélectionnée : elle n'est pas jugée", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            vi.spyOn(ResourceHandler, "evaluateTargeting");
+            const activity = selfActivity();
+
+            const result = hook(activity, {}, {}, {});
+
+            // Elle était refusée « hors de portée » : la cible restée là était
+            // mesurée contre une portée nulle.
+            expect(result).toBe(true);
+            expect(ResourceHandler.evaluateTargeting).not.toHaveBeenCalled();
+            // Aucun dé ne viendra la facturer : son coût part à l'usage.
+            expect(ResourceHandler.consumeResources).toHaveBeenCalledWith(activity.item.system.fq, activity.actor);
+        });
+
+        it("retient le jeton de celui qui agit, pas la cible restée sélectionnée", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            const activity = selfActivity();
+
+            hook(activity, {}, {}, {});
+
+            expect(TargetingPredicates.consumeTargetsFor(activity)).toEqual([own]);
+        });
+
+        it("un soin sur soi passe de même, et reste payé à son jet comme tout soin", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            const activity = selfActivity({type: "heal"});
+
+            expect(hook(activity, {}, {}, {})).toBe(true);
+
+            expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
+            expect(TargetingPredicates.consumeTargetsFor(activity)).toEqual([own]);
+        });
+
+        it("reste refusée, sans coût, quand les ressources manquent", () => {
+            const hook = getHook("dnd5e.preUseActivity");
+            ResourceHandler.checkResources.mockReturnValue(false);
+
+            expect(hook(selfActivity(), {}, {}, {})).toBe(false);
+
+            expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
+        });
+
+        // L'absence de portée ne suffit pas : la fiche doit dire « Cible : soi »,
+        // et ne rien dire d'autre. Ces activités gardent le jugement de leurs cibles.
+        const judged = [
+            ["la morsure d'une nuée : allonge nulle, une cible dans sa propre case",
+                {type: "attack", range: {reach: 0, units: "ft"}, target: {affects: {type: "creature"}}}],
+            ["un souffle parti de soi : il a un gabarit",
+                {type: "save", target: {affects: {type: "self"}, template: {type: "cone"}}}],
+            ["une cible « soi » à laquelle sa fiche donne pourtant une portée",
+                {range: {value: 30, units: "ft"}}],
+            ["un utilitaire sans portée dont la fiche ne dit pas « Cible : soi »",
+                {target: {affects: {type: ""}}}]
+        ];
+        for (const [label, overrides] of judged) {
+            it(`ne s'applique pas à ${label}`, () => {
+                const hook = getHook("dnd5e.preUseActivity");
+                vi.spyOn(ResourceHandler, "evaluateTargeting").mockReturnValue({
+                    verdict: ResourceHandler.TARGETING_VERDICT.OUT_OF_REACH, targets: [leftover],
+                    outOfReach: [{target: leftover, dist: 3}], blocked: []});
+                vi.spyOn(ResourceHandler, "warnTargeting").mockImplementation(() => {});
+
+                const result = hook(selfActivity(overrides), {}, {}, {});
+
+                expect(ResourceHandler.evaluateTargeting).toHaveBeenCalled();
+                expect(result).toBe(false);
+                expect(ResourceHandler.consumeResources).not.toHaveBeenCalled();
+            });
+        }
     });
 
     describe("dnd5e.postUseActivity", () => {
