@@ -12,7 +12,7 @@ const AWAY_CLASS = "fq-card--played";
 // `--fq-card-play-ms` (styles/card-engine/card-play.css) : passé ce délai, le
 // fantôme est retiré, que l'animation ait tourné ou non (onglet en
 // arrière-plan, animations réduites par le système).
-const PLAY_DURATION_MS = 820;
+const PLAY_DURATION_MS = 1000;
 
 // Nombre d'étincelles lâchées quand la carte se dissout.
 const SPARK_COUNT = 18;

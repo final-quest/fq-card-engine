@@ -225,7 +225,7 @@ describe("CardPlayAnimation.play — la carte de la main", () => {
         const done = CardPlayAnimation.play(playedCard(), {});
 
         expect(card.classList.contains(AWAY_CLASS)).toBe(true);
-        vi.advanceTimersByTime(899);
+        vi.advanceTimersByTime(1079);
         expect(card.classList.contains(AWAY_CLASS)).toBe(true);
         expect(ghostIn()).not.toBeNull();
 
@@ -243,7 +243,7 @@ describe("CardPlayAnimation.play — la carte de la main", () => {
         card.remove();
 
         expect(ghostIn()).not.toBeNull();
-        vi.advanceTimersByTime(900);
+        vi.advanceTimersByTime(1080);
         await expect(done).resolves.toBeUndefined();
         expect(ghostIn()).toBeNull();
     });
@@ -257,7 +257,7 @@ describe("CardPlayAnimation.play — la carte de la main", () => {
         const second = CardPlayAnimation.play(playedCard("c2"), {});
 
         expect(document.querySelectorAll(".fq-card-play")).toHaveLength(2);
-        vi.advanceTimersByTime(500);
+        vi.advanceTimersByTime(680);
         await first;
         expect(document.querySelectorAll(".fq-card-play")).toHaveLength(1);
         vi.advanceTimersByTime(400);

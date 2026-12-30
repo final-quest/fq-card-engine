@@ -24,7 +24,7 @@
 
 .fq-card-play {
     /* Durée de l'envol : à garder calée sur PLAY_DURATION_MS (card-play-animation.js). */
-    --fq-card-play-ms: 820ms;
+    --fq-card-play-ms: 1300ms;
     /* La teinte : l'or de l'interface, sauf élément reconnu ci-dessous. */
     --play-rgb: var(--fq-gold-rgb);
     position: fixed;
