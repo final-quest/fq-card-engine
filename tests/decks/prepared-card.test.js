@@ -242,6 +242,59 @@ describe("Carte réactive préparée — déclenchement automatique", () => {
         expect(card.unsetFlag).not.toHaveBeenCalled();
     });
 
+    describe("une carte qui répond à des dégâts subis", () => {
+        const TOOK_DAMAGE = [{script: "FqCardEngineModule.cond.tookDamageThisRound()", errorMessages: []}];
+
+        /**
+         * Combat au round 2, dans l'ordre : l'ennemi (tour 0), le porteur (tour 1),
+         * un troisième combattant (tour 2). C'est le tour du troisième — le porteur
+         * vient de jouer le sien —, et l'ennemi a blessé le porteur au tour donné.
+         *
+         * @param {number} hitTurn - Le tour du round 2 où le porteur a été blessé.
+         *
+         * @returns {object} Les surcharges `world` de combat.
+         */
+        function woundedAt(hitTurn) {
+            return otherTurnWorld({
+                round: 2,
+                turn: 2,
+                combatant: {actor: {id: "third-actor"}},
+                turns: [
+                    {actorId: worldFixture.target.actorId},
+                    {actorId: worldFixture.character.id},
+                    {actorId: "third-actor"}
+                ],
+                flags: {fq: {logs: [{
+                    actorId: worldFixture.target.actorId,
+                    targetsId: [worldFixture.character.id],
+                    round: 2,
+                    turn: hitTurn,
+                    resultArray: {0: {type: "damageFQ", value: 5, targetTokenId: worldFixture.myToken.tokenId}},
+                    cardContent: {}
+                }]}}
+            });
+        }
+
+        test("reste armée après le tour du porteur si la blessure date d'AVANT ce tour", async () => {
+            const card = fakeReactiveCard({customEvals: TOOK_DAMAGE});
+            const {playSpy} = mountPreparedTurn([card], woundedAt(0));
+
+            await PreparedCard.triggerPreparedCards();
+
+            expect(playSpy).not.toHaveBeenCalled();
+            expect(card.unsetFlag).not.toHaveBeenCalled();
+        });
+
+        test("part dès qu'une blessure arrive APRÈS le tour du porteur", async () => {
+            const card = fakeReactiveCard({customEvals: TOOK_DAMAGE});
+            const {playSpy} = mountPreparedTurn([card], woundedAt(2));
+
+            await PreparedCard.triggerPreparedCards();
+
+            expect(playSpy).toHaveBeenCalledTimes(1);
+        });
+    });
+
     test("laisse la carte armée quand le coût n'est pas payable, sans rien publier", async () => {
         const card = fakeReactiveCard({mana: "-99"});
         const {playSpy} = mountPreparedTurn([card]);
@@ -325,6 +378,92 @@ describe("Carte réactive préparée — déclenchement automatique", () => {
 
         expect(playSpy).not.toHaveBeenCalled();
         expect(card.unsetFlag).not.toHaveBeenCalled();
+    });
+
+    describe("plusieurs cartes armées prêtes au même instant", () => {
+
+        /**
+         * Deux cartes armées distinctes, de même forme.
+         *
+         * @param {object} [shape] - La forme commune (cf. `fakeReactiveCard`).
+         *
+         * @returns {object[]} Les deux cartes.
+         */
+        function twoCards(shape) {
+            return ["first", "second"].map(id => Object.assign(fakeReactiveCard(shape), {id}));
+        }
+
+        test("partent toutes, dans l'ordre de la main, même si le tour revient au porteur pendant le premier jeu", async () => {
+            const [first, second] = twoCards();
+            const {playSpy} = mountPreparedTurn([first, second]);
+            // Le premier jeu dure : le combattant en cours finit son tour avant la fin.
+            playSpy.mockImplementationOnce(async () => {
+                globalThis.game.combat.combatant = {actor: {id: worldFixture.character.id}};
+            });
+
+            await PreparedCard.triggerPreparedCards();
+
+            expect(playSpy.mock.calls.map(([, fd, , ctx]) => [ctx.card.id, fd.triggered]))
+                .toEqual([["first", true], ["second", true]]);
+            expect(second.unsetFlag).toHaveBeenCalledWith("fq-card-engine", PREPARED_FLAG);
+        });
+
+        test("la suivante reste armée, sans un mot, si le premier jeu a vidé la réserve qui la paie", async () => {
+            const [first, second] = twoCards();
+            const {playSpy} = mountPreparedTurn([first, second]);
+            const messages = [];
+            globalThis.ChatMessage.create = vi.fn(message => messages.push(message));
+            playSpy.mockImplementationOnce(async () => {
+                globalThis.game.user.character.system.fq.mana.value = 0;
+            });
+
+            await PreparedCard.triggerPreparedCards();
+
+            expect(playSpy).toHaveBeenCalledTimes(1);
+            expect(second.unsetFlag).not.toHaveBeenCalled();
+            expect(messages).toHaveLength(0);
+        });
+
+        test("la suivante reste armée si l'ennemi qu'elle visait est tombé au premier jeu", async () => {
+            const [first, second] = twoCards();
+            for (const card of [first, second]) {
+                Object.assign(card.system.fq.choices[0], {minReach: "1", maxReach: "8", damage: "2"});
+            }
+            const {playSpy} = mountPreparedTurn([first, second]);
+            const enemy = addEnemyAt(3);
+            playSpy.mockImplementationOnce(async () => {
+                enemy.actor.system.attributes.hp.value = 0;
+            });
+
+            await PreparedCard.triggerPreparedCards();
+
+            expect(playSpy).toHaveBeenCalledTimes(1);
+            expect(second.unsetFlag).not.toHaveBeenCalled();
+        });
+
+        test("une carte désarmée pendant le premier jeu n'est pas jouée", async () => {
+            const [first, second] = twoCards();
+            const {playSpy} = mountPreparedTurn([first, second]);
+            playSpy.mockImplementationOnce(async () => {
+                second.flags = {};
+            });
+
+            await PreparedCard.triggerPreparedCards();
+
+            expect(playSpy).toHaveBeenCalledTimes(1);
+        });
+
+        test("une carte sortie de la main pendant le premier jeu n'est pas jouée", async () => {
+            const [first, second] = twoCards();
+            const {hand, playSpy} = mountPreparedTurn([first, second]);
+            playSpy.mockImplementationOnce(async () => {
+                hand.cards = [first];
+            });
+
+            await PreparedCard.triggerPreparedCards();
+
+            expect(playSpy).toHaveBeenCalledTimes(1);
+        });
     });
 
     test("ne déclenche rien hors combat", async () => {

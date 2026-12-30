@@ -85,7 +85,9 @@ export default class PlayCard {
      * @returns {Promise<*>|null} La promesse du transfert de la carte, ou null si la carte n'est pas transférée.
      */
     static async callBackplayCard(to, fd, cardContent, hasVariables, initCardContents, currentCards, card) {
-        if (!CardEffect.checkIfCanUseCard(cardContent, card, to)) {
+        // Une carte préparée qui se déclenche a déjà été jugée, à l'instant du
+        // déclenchement, sur ses conditions et sur la règle du tour.
+        if (!CardEffect.checkIfCanUseCard(cardContent, card, to, {judged: !!fd.triggered})) {
             // Le refus est déjà dit au joueur, par un avertissement : il s'entend aussi.
             UiSound.play(UiSound.EVENT.REFUSE);
             return;

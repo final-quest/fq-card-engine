@@ -1830,6 +1830,25 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             }));
         });
 
+        it("carte réactive déjà jugée au déclenchement : ni la règle du tour ni ses conditions ne sont rejugées", () => {
+            game.combat = {round: 1, combatant: {actor: {id: "userCharacterId"}}};
+            const cardContent = makeChoice({reactive: true, customEvals: [{script: "false", errorMessages: []}]});
+
+            const result = CardEffect.checkIfCanUseCard(cardContent, makeCard(), undefined, {judged: true});
+
+            expect(result).toBe(true);
+            expect(ChatMessage.create).not.toHaveBeenCalled();
+            expect(ResourceHandler.checkResources).toHaveBeenCalledTimes(1);
+        });
+
+        it("carte déjà jugée : les réserves, elles, sont toujours contrôlées", () => {
+            game.combat = {round: 1, combatant: {actor: {id: "userCharacterId"}}};
+            ResourceHandler.checkResources.mockReturnValue(false);
+
+            expect(CardEffect.checkIfCanUseCard(makeChoice({reactive: true}), makeCard(), undefined, {judged: true}))
+                .toBe(false);
+        });
+
         it("carte réactive jouée hors du tour de son porteur : reste jouable", () => {
             game.combat = {round: 1, combatant: {actor: {id: "someoneElse"}}};
             const cardContent = makeChoice({reactive: true});

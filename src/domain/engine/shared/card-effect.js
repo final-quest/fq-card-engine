@@ -1011,13 +1011,23 @@ export default class CardEffect {
      * pour un éventuel coût en défausse, et ressources suffisantes. Publie un
      * avertissement pour chaque condition non remplie.
      *
+     * Une carte réactive PRÉPARÉE qui se déclenche arrive ici déjà jugée
+     * (`judged`) : `PreparedCard` a tranché ses conditions et la règle du tour à
+     * l'instant du déclenchement, et son jeu peut ne commencer qu'après celui
+     * d'une autre carte partie au même instant — parfois une fois le tour passé.
+     * Ces deux verdicts ne sont alors pas rendus une seconde fois ; tout le
+     * reste l'est, les réserves comprises.
+     *
      * @param {object} cardContent - Le contenu (choix) de la carte, déjà préparé.
      * @param {Card}   card        - La carte concernée.
      * @param {Cards}  [to]        - La pile de défausse cible (garde de récupération).
+     * @param {object} [options]   - Les options.
+     * @param {boolean} [options.judged=false] - True si les conditions de la carte et la règle
+     *                                           du tour ont déjà été jugées par l'appelant.
      *
      * @returns {boolean} True si la carte peut être jouée, false sinon.
      */
-    static checkIfCanUseCard(cardContent, card, to) {
+    static checkIfCanUseCard(cardContent, card, to, {judged = false} = {}) {
 
         if (CardEffect.blockedByDown(cardContent)) {
             createWarning(game.i18n.localize("FQCARDENGINE.WarningMsgCarrierDown"),
@@ -1025,7 +1035,7 @@ export default class CardEffect {
             return false;
         }
 
-        const conditions = CardCondition.evaluate(cardContent, card, to);
+        const conditions = judged ? {ok: true, failures: []} : CardCondition.evaluate(cardContent, card, to);
         if (!conditions.ok) {
             conditions.failures.forEach(failure => {
                 if (failure.thrown) {
@@ -1056,7 +1066,7 @@ export default class CardEffect {
             // S'agit t-il d'un sort réactive et peut on la jouer?
             if (cardContent && !cardContent.reactive && !ResourceHandler.validateUseSpellInTurn(Constants.actorCurrent)) {
                 return false;
-            } else if (CardCondition.reactiveBlockedByOwnTurn(cardContent)) {
+            } else if (!judged && CardCondition.reactiveBlockedByOwnTurn(cardContent)) {
                 createWarning(game.i18n.localize("FQCARDENGINE.WarningMsgPlayReactiveCard"),
                     {actor: Constants.actorCurrent, notify: true});
                 return false;

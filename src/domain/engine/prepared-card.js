@@ -29,6 +29,14 @@ import ReactiveTargets from "./reaction/reactive-targets.js";
  * même verdict. Le jeu entier se mène ensuite sur ces cibles-là
  * (`Constants.withTargets`), sans toucher à la sélection du joueur.
  *
+ * Toutes les cartes armées d'un porteur sont jugées ENSEMBLE, au même instant,
+ * puis celles qui sont prêtes se jouent d'affilée : deux cartes qui attendent
+ * le même événement y répondent toutes les deux. Un jeu dure — dés, résultat
+ * montré à la table —, et le combattant en cours peut finir son tour entre
+ * deux ; la suivante n'est donc pas rejugée sur le tour ni sur ses conditions,
+ * seulement sur ce que le jeu précédent a pu lui retirer (cf.
+ * {@link PreparedCard.triggerPreparedCards}).
+ *
  * Le jeu s'exécute sur le client d'un propriétaire du PORTEUR et emprunte le
  * chemin commun à toutes les cartes (`playValidatedCard`), appelé via la façade
  * globale pour ne pas fermer le cycle `engine` → `interface`. Il y entre marqué
@@ -151,6 +159,10 @@ export default class PreparedCard {
      * propre tour : une carte réactive ne s'y déclenche jamais, et aucune
      * condition n'y est même évaluée.
      *
+     * Les cartes d'un même porteur sont jugées ensemble avant qu'aucune ne soit
+     * jouée ({@link PreparedCard.#judge}), puis jouées l'une après l'autre dans
+     * l'ordre de la main ({@link PreparedCard.#play}).
+     *
      * @returns {Promise<void>}
      */
     static async triggerPreparedCards() {
@@ -171,9 +183,17 @@ export default class PreparedCard {
                     continue;
                 }
                 await ActorContext.runAs(actor, async () => {
-                    for (const card of [...hand.cards]) {
-                        if (PreparedCard.isPrepared(card)) {
-                            await PreparedCard.#triggerCard(card, hand);
+                    // Le verdict est synchrone : rien ne s'intercale entre deux
+                    // cartes, elles sont jugées sur le même état du combat.
+                    const verdicts = [...hand.cards]
+                        .filter(card => PreparedCard.isPrepared(card))
+                        .map(card => PreparedCard.#judge(card))
+                        .filter(Boolean);
+                    for (const verdict of verdicts) {
+                        if (verdict.obsolete) {
+                            await PreparedCard.cancel(verdict.card);
+                        } else {
+                            await PreparedCard.#play(verdict, hand);
                         }
                     }
                 });
@@ -184,30 +204,29 @@ export default class PreparedCard {
     }
 
     /**
-     * Joue une carte préparée si son heure est venue. La préparation est retirée
-     * AVANT le jeu : une garde tardive du pipeline ne doit pas laisser la carte
-     * armée, sous peine de rejouer le même échec à chaque événement de combat.
-     * Le joueur reste libre de la préparer à nouveau.
+     * Juge une carte préparée à l'instant de l'appel, sans rien jouer ni rien
+     * écrire : son heure est-elle venue, et sur qui se jouerait-elle ?
      *
-     * @param {Card}  card - La carte préparée.
-     * @param {Cards} hand - La main du porteur.
+     * @param {Card} card - La carte préparée.
      *
-     * @returns {Promise<void>}
+     * @returns {?object} `null` si la carte doit encore attendre ;
+     *          `{card, obsolete: true}` si sa préparation ne veut plus rien dire
+     *          (choix renommé, réactivité retirée) ; sinon de quoi la jouer —
+     *          `{card, choice, fd, cardContents, cardContent, initCardContents,
+     *          hasVariables, targets, to}`.
      */
-    static async #triggerCard(card, hand) {
+    static #judge(card) {
         const preparation = PreparedCard.getPreparation(card);
         const fd = preparation.fd ?? {};
         const initCardContents = card.system.fq?.choices ?? [];
         const choiceIndex = Math.max(0, initCardContents.findIndex(cc => cc.name === fd.nameContent));
         const choice = initCardContents[choiceIndex];
 
-        // La carte a changé depuis sa préparation (choix renommé, réactivité
-        // retirée) : la préparation ne veut plus rien dire.
         if (!PreparedCard.isPreparable(choice)) {
-            return PreparedCard.cancel(card);
+            return {card, obsolete: true};
         }
         if (CardFqSystem.isPlayedThisRound(choice)) {
-            return;
+            return null;
         }
 
         const cardContents = ObjectUtils.deepCopy(initCardContents);
@@ -217,11 +236,43 @@ export default class PreparedCard {
             CardCondition.isReactiveReady(choice, card, {xValue: fd.XXX ?? 1, yValue: fd.YYY ?? 1})
             && PreparedCard.canPlayNow(cardContent, fd, hasVariables, card));
         if (!targets) {
-            return;
+            return null;
         }
 
         const to = game.cards.get(preparation.toId) ?? TradingCards.getFirstDeck(Constants.myId, PILE_TYPE, false);
         if (!to) {
+            return null;
+        }
+        return {card, choice, fd, cardContents, cardContent, initCardContents, hasVariables, targets, to};
+    }
+
+    /**
+     * Joue une carte préparée que {@link PreparedCard.#judge} a déclarée prête.
+     *
+     * Son tour et ses conditions ne sont PAS rejugés : ils l'ont été à l'instant
+     * du déclenchement, et le jeu des cartes parties avant elle a pu durer
+     * au-delà du tour auquel elle répond. N'est revérifié que ce que ces jeux
+     * ont pu lui retirer — la carte elle-même (sortie de la main, désarmée),
+     * ses cibles (un ennemi tombé ne se vise plus), son coût et sa portée. Une
+     * carte ainsi écartée reste armée, sans un mot : elle attend la prochaine
+     * occasion.
+     *
+     * La préparation est retirée AVANT le jeu : une garde tardive du pipeline
+     * ne doit pas laisser la carte armée, sous peine de rejouer le même échec à
+     * chaque événement de combat. Le joueur reste libre de la préparer à
+     * nouveau.
+     *
+     * @param {object} verdict - Le verdict de {@link PreparedCard.#judge}.
+     * @param {Cards}  hand    - La main du porteur.
+     *
+     * @returns {Promise<void>}
+     */
+    static async #play({card, choice, fd, cardContents, cardContent, initCardContents, hasVariables, targets, to}, hand) {
+        if (!PreparedCard.isPrepared(card) || ![...hand.cards].includes(card)) {
+            return;
+        }
+        if (!ReactiveTargets.stillFit(choice, Constants.actorCurrent, targets)
+            || !Constants.withTargetsSync(targets, () => PreparedCard.canPlayNow(cardContent, fd, hasVariables, card))) {
             return;
         }
 
@@ -229,7 +280,8 @@ export default class PreparedCard {
         // Une garde du pipeline (bornes X/Y, sbires…) laisse simplement la
         // préparation retombée : le joueur est averti et peut la refaire
         // (voir `invokePlayPipeline`). `triggered` dit au jeu que la carte part
-        // d'elle-même : elle se révèle à la table au lieu de s'envoler de la main.
+        // d'elle-même : elle se révèle à la table au lieu de s'envoler de la
+        // main, et le pipeline tient son tour et ses conditions pour déjà jugés.
         await Constants.withTargets(targets, () => invokePlayPipeline(to, {...fd, to: to.id, triggered: true},
             cardContent, {cardContents, hasVariables, initCardContents, currentCards: hand, card}));
     }

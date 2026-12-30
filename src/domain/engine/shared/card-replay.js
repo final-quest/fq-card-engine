@@ -7,7 +7,7 @@ import {createWarning} from "../../../core/utils/chat.utils.js";
  * garde du pipeline (ciblage, bornes, sbires…) n'est jamais fatale : elle est
  * journalisée et avertie au joueur, sans rien facturer ni déplacer la carte —
  * l'appelant a déjà retiré tout état transitoire (préparation, etc.) avant l'appel.
- * Factorisé entre `AutoCard.replayCard` et `PreparedCard#triggerCard`, qui ne
+ * Factorisé entre `AutoCard.replayCard` et `PreparedCard#play`, qui ne
  * diffèrent que par la construction de `fd` et de `hasVariables`.
  *
  * @param {Cards}   to          - La pile de défausse cible du rejeu.

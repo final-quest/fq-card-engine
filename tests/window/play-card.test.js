@@ -261,6 +261,17 @@ describe("PlayCard", () => {
             expect(play).not.toHaveBeenCalled();
         });
 
+        test("elle entre dans les gardes déjà jugée ; une carte jouée de la main ne l'est pas", async () => {
+            const card = playableCard();
+            const to = {};
+
+            await PlayCard.callBackplayCard(to, {triggered: true}, {name: "contre"}, true, {}, hand(), card);
+            expect(CardEffect.checkIfCanUseCard).toHaveBeenLastCalledWith({name: "contre"}, card, to, {judged: true});
+
+            await PlayCard.callBackplayCard(to, {}, {name: "contre"}, true, {}, hand(), card);
+            expect(CardEffect.checkIfCanUseCard).toHaveBeenLastCalledWith({name: "contre"}, card, to, {judged: false});
+        });
+
         test("une carte jouée de la main s'envole et ne s'annonce pas", async () => {
             await PlayCard.callBackplayCard({}, {XXX: 3}, {name: "contre"}, true, {}, hand(), playableCard());
 

@@ -106,6 +106,26 @@ export default class ReactiveTargets {
     }
 
     /**
+     * Indique si des cibles choisies plus tôt sont encore de celles que la carte
+     * peut viser : toujours dans le combat, toujours visibles, et — pour un
+     * ennemi — toujours debout. Sert au réactif préparé qui part APRÈS un autre :
+     * le premier a pu abattre la cible du second.
+     *
+     * @param {object}   choice  - Le choix réactif préparé.
+     * @param {object}   actor   - Son porteur.
+     * @param {object[]} targets - Les tokens (placeables) choisis plus tôt.
+     *
+     * @returns {boolean} True si toutes les cibles restent visables (vrai sans cible).
+     */
+    static stillFit(choice, actor, targets) {
+        if (!targets?.length) {
+            return true;
+        }
+        const candidates = ReactiveTargets.candidates(choice, actor);
+        return targets.every(token => candidates.includes(token));
+    }
+
+    /**
      * Les jetons du combat que la carte pourrait viser, dans l'ordre de
      * préférence de son camp — sans juger encore ni portée ni conditions.
      *
