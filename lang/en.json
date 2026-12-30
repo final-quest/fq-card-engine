@@ -748,6 +748,7 @@
   "FQCARDENGINE.MacroErrorMsgEndTurnOutOfCombat": "No combat is currently running",
   "FQCARDENGINE.MacroErrorMsgEndTurnNotYourTurn": "It is not your turn",
   "FQCARDENGINE.MacroMsgEndTurn": "{actorName} ends their turn",
+  "FQCARDENGINE.WarningMsgEffectMacroOutdated": "World effect macro(s) differing from the engine's, left untouched because edited: {names}. Delete them to get the engine's version back.",
   "FQCARDENGINE.MacroErrorMsgNoTarget": "No target selected!",
   "FQCARDENGINE.MacroErrorMsgNoFreeAdjacentCell": "Could not find a free adjacent square!",
   "FQCARDENGINE.MacroErrorMsgNoPushDirection": "Could not work out the push direction!",

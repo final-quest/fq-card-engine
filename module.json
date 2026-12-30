@@ -47,7 +47,8 @@
     "src/hook/cost-preview.hook.js",
     "src/hook/reach-preview.hook.js",
     "src/hook/hand-motion.hook.js",
-    "src/hook/item.hook.js"
+    "src/hook/item.hook.js",
+    "src/hook/effect-macros.hook.js"
   ],
   "styles": [
     "styles/globals.css",

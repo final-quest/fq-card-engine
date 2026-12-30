@@ -5,6 +5,9 @@ import {visualEffectData} from "../../src/domain/system/fx/visualEffectData.js";
 import {soundEffectData} from "../../src/domain/system/fx/soundEffectData.js";
 import PackUtils from "../../src/core/utils/pack.utils.js";
 import ObjectUtils from "../../src/core/utils/object.utils.js";
+import StringUtils from "../../src/core/utils/string.utils.js";
+
+const SCOPE = "fq-card-engine";
 
 vi.mock("../../src/hook/integration/socketlib.hook.js", () => ({
     default: {},
@@ -1301,6 +1304,189 @@ describe("Fx", () => {
             await Fx.createMacroFromCompendium("Inconnue");
 
             expect(Macro.create).not.toHaveBeenCalled();
+        });
+
+        it("MJ, macro absente -> la copie retient l'empreinte du code reçu", async () => {
+            await Fx.createMacroFromCompendium("PersistAura");
+
+            expect(Macro.create).toHaveBeenCalledWith(expect.objectContaining({
+                flags: {[SCOPE]: {sourceFingerprint: StringUtils.fingerprint(COMMAND)}}
+            }));
+        });
+    });
+
+    describe("rafraîchissement des macros d'effet du monde", () => {
+
+        const GM_ID = "gm-user-id";
+        const SOURCE_UUID = "Compendium.fq-card-engine.macros-sequencer.Macro.charge";
+        const OLD = "// ancien code";
+        const NEW = "// code corrigé";
+
+        let sources;
+        let worldMacros;
+        let documentsFrom;
+        let savedMacros;
+        let savedUsers;
+        let savedUserId;
+
+        /**
+         * Une macro du monde importée du compendium avant que l'empreinte
+         * existe, jamais modifiée depuis.
+         *
+         * @param {object} [overrides] - Les champs à surcharger.
+         *
+         * @returns {object} La macro.
+         */
+        function legacyCopy(overrides = {}) {
+            return {
+                name: "Charge", command: OLD, flags: {},
+                _stats: {compendiumSource: SOURCE_UUID, createdTime: 100, modifiedTime: 100},
+                update: vi.fn(async () => ({})),
+                ...overrides
+            };
+        }
+
+        /**
+         * Une macro du monde écrite par le moteur, avec l'empreinte du code reçu.
+         *
+         * @param {string} received - Le code reçu du compendium à l'époque.
+         * @param {string} current  - Le code qu'elle porte aujourd'hui.
+         *
+         * @returns {object} La macro.
+         */
+        function stampedCopy(received, current) {
+            return legacyCopy({
+                command: current,
+                flags: {[SCOPE]: {sourceFingerprint: StringUtils.fingerprint(received)}},
+                _stats: {compendiumSource: SOURCE_UUID, createdTime: 100, modifiedTime: 250}
+            });
+        }
+
+        beforeEach(() => {
+            savedMacros = game.macros;
+            savedUsers = game.users;
+            savedUserId = game.userId;
+            sources = [{name: "Charge", command: NEW, uuid: SOURCE_UUID}];
+            worldMacros = [];
+            documentsFrom = vi.spyOn(PackUtils, "documentsFrom").mockImplementation(async () => sources);
+            game.macros = {filter: fn => worldMacros.filter(fn)};
+            game.users = {activeGM: {id: GM_ID}};
+            game.userId = GM_ID;
+            ui.notifications.warn = vi.fn();
+        });
+
+        afterEach(() => {
+            documentsFrom.mockRestore();
+            game.macros = savedMacros;
+            game.users = savedUsers;
+            game.userId = savedUserId;
+        });
+
+        it("copie d'avant l'empreinte, jamais modifiée -> réécrite avec le code du compendium", async () => {
+            const copy = legacyCopy();
+            worldMacros = [copy];
+
+            await Fx.refreshImportedMacros();
+
+            expect(copy.update).toHaveBeenCalledWith({
+                command: NEW,
+                flags: {[SCOPE]: {sourceFingerprint: StringUtils.fingerprint(NEW)}}
+            });
+            expect(ui.notifications.warn).not.toHaveBeenCalled();
+        });
+
+        it("copie écrite par le moteur, restée intacte -> suit une nouvelle version du compendium", async () => {
+            const copy = stampedCopy(OLD, OLD);
+            worldMacros = [copy];
+
+            await Fx.refreshImportedMacros();
+
+            expect(copy.update).toHaveBeenCalledWith(expect.objectContaining({command: NEW}));
+        });
+
+        it("copie retouchée dans le monde -> jamais écrasée, le MJ est averti", async () => {
+            const copy = stampedCopy(OLD, "// code retouché par le MJ");
+            worldMacros = [copy];
+
+            await Fx.refreshImportedMacros();
+
+            expect(copy.update).not.toHaveBeenCalled();
+            expect(ui.notifications.warn).toHaveBeenCalledTimes(1);
+            expect(game.i18n.format).toHaveBeenCalledWith(
+                "FQCARDENGINE.WarningMsgEffectMacroOutdated", {names: "Charge"});
+        });
+
+        it("copie d'avant l'empreinte modifiée depuis sa création -> tenue pour retouchée", async () => {
+            const copy = legacyCopy({_stats: {compendiumSource: SOURCE_UUID, createdTime: 100, modifiedTime: 180}});
+            worldMacros = [copy];
+
+            await Fx.refreshImportedMacros();
+
+            expect(copy.update).not.toHaveBeenCalled();
+            expect(ui.notifications.warn).toHaveBeenCalledTimes(1);
+        });
+
+        it("macro du même nom écrite par le MJ, sans lien avec le compendium -> jamais écrasée", async () => {
+            const copy = legacyCopy({_stats: {compendiumSource: null, createdTime: 100, modifiedTime: 100}});
+            worldMacros = [copy];
+
+            await Fx.refreshImportedMacros();
+
+            expect(copy.update).not.toHaveBeenCalled();
+            expect(ui.notifications.warn).toHaveBeenCalledTimes(1);
+        });
+
+        it("copie déjà à jour -> ni écriture ni avertissement", async () => {
+            const copy = legacyCopy({command: NEW});
+            worldMacros = [copy];
+
+            await Fx.refreshImportedMacros();
+
+            expect(copy.update).not.toHaveBeenCalled();
+            expect(ui.notifications.warn).not.toHaveBeenCalled();
+        });
+
+        it("deux copies du même nom -> toutes deux réécrites", async () => {
+            worldMacros = [legacyCopy(), legacyCopy()];
+
+            await Fx.refreshImportedMacros();
+
+            expect(worldMacros[0].update).toHaveBeenCalledTimes(1);
+            expect(worldMacros[1].update).toHaveBeenCalledTimes(1);
+        });
+
+        it("deux modules livrent le même nom -> celle du moteur fait foi, une seule écriture", async () => {
+            sources = [
+                {name: "Charge", command: NEW, uuid: SOURCE_UUID},
+                {name: "Charge", command: "// variante d'un module de contenu", uuid: "Compendium.other.macros-sequencer.Macro.charge"}
+            ];
+            const copy = legacyCopy();
+            worldMacros = [copy];
+
+            await Fx.refreshImportedMacros();
+
+            expect(copy.update).toHaveBeenCalledTimes(1);
+            expect(copy.update).toHaveBeenCalledWith(expect.objectContaining({command: NEW}));
+        });
+
+        it("joueur, ou MJ qui n'est pas le MJ actif -> ne lit ni n'écrit rien", async () => {
+            const copy = legacyCopy();
+            worldMacros = [copy];
+            game.userId = "someone-else";
+
+            await Fx.refreshImportedMacros();
+
+            expect(documentsFrom).not.toHaveBeenCalled();
+            expect(copy.update).not.toHaveBeenCalled();
+        });
+
+        it("aucun MJ connecté -> rien", async () => {
+            worldMacros = [legacyCopy()];
+            game.users = {activeGM: null};
+
+            await Fx.refreshImportedMacros();
+
+            expect(documentsFrom).not.toHaveBeenCalled();
         });
     });
 });

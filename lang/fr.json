@@ -748,6 +748,7 @@
   "FQCARDENGINE.MacroErrorMsgEndTurnOutOfCombat": "Aucun combat n'est en cours",
   "FQCARDENGINE.MacroErrorMsgEndTurnNotYourTurn": "Ce n'est pas votre tour",
   "FQCARDENGINE.MacroMsgEndTurn": "{actorName} termine son tour",
+  "FQCARDENGINE.WarningMsgEffectMacroOutdated": "Macro(s) d'effet du monde différente(s) de celle(s) du moteur, et laissée(s) telle(s) quelle(s) car retouchée(s) : {names}. Supprimez-les pour reprendre la version du moteur.",
   "FQCARDENGINE.MacroErrorMsgNoTarget": "Aucune cible sélectionnée !",
   "FQCARDENGINE.MacroErrorMsgNoFreeAdjacentCell": "Impossible de trouver une case adjacente !",
   "FQCARDENGINE.MacroErrorMsgNoPushDirection": "Impossible de déterminer la direction de la projection !",

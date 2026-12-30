@@ -5,6 +5,7 @@ import {visualEffectData} from "../../system/fx/visualEffectData.js";
 import {SOUND_PATH, soundEffectData} from "../../system/fx/soundEffectData.js";
 import PackUtils from "../../../core/utils/pack.utils.js";
 import ObjectUtils from "../../../core/utils/object.utils.js";
+import StringUtils from "../../../core/utils/string.utils.js";
 import CardBound from "../../system/cards/card-bound.js";
 
 /**
@@ -264,7 +265,7 @@ export default class Fx {
         if (existing?.isApproved) {
             return;
         }
-        const compendium = await PackUtils.documentsFrom("macros-sequencer");
+        const compendium = await PackUtils.documentsFrom(Fx.MACRO_PACK);
         const source = compendium.find(macro => macro.name === macroName);
         if (!source) {
             return;
@@ -275,7 +276,120 @@ export default class Fx {
             }
             return;
         }
-        await Macro.create(game.macros.fromCompendium(source));
+        await Macro.create(Fx.#withFingerprint(game.macros.fromCompendium(source), source.command));
+    }
+
+    /**
+     * Le compendium des macros d'effet, que chaque module de contenu peut
+     * fournir sous ce même nom (cf. {@link PackUtils}).
+     *
+     * @type {string}
+     */
+    static MACRO_PACK = "macros-sequencer";
+
+    /**
+     * L'espace des flags d'une macro du monde où le moteur écrit.
+     *
+     * @type {string}
+     */
+    static FLAG_SCOPE = "fq-card-engine";
+
+    /**
+     * Le flag d'une copie du monde qui retient l'empreinte du code reçu du
+     * compendium, à l'import puis à chaque rafraîchissement.
+     *
+     * @type {string}
+     */
+    static MACRO_FINGERPRINT_FLAG = "sourceFingerprint";
+
+    /**
+     * Remet à jour les macros d'effet du monde que leur compendium a dépassées.
+     *
+     * Une macro d'effet est importée une fois, puis c'est sa copie du monde
+     * que DAE lance, retrouvée par son NOM. Une correction livrée dans le
+     * compendium n'atteignait donc jamais un monde qui avait déjà importé la
+     * macro : l'ancienne restait en service, sans un mot.
+     *
+     * Une copie dont le code diffère de celui du compendium est réécrite, à la
+     * condition de n'avoir pas été retouchée dans le monde (cf.
+     * {@link Fx.#isPristine}). Une copie retouchée n'est jamais écrasée : le
+     * MJ en est averti, à lui de la supprimer pour reprendre celle du moteur.
+     *
+     * Menée par le MJ actif seul : il a le droit d'écrire toutes les macros,
+     * et deux clients ne réécrivent pas la même.
+     *
+     * Quand deux modules livrent une macro du même nom, celle du moteur fait
+     * foi, comme à l'import : sans quoi chaque démarrage réécrirait la copie
+     * avec l'une, puis avec l'autre.
+     *
+     * @returns {Promise<void>}
+     */
+    static async refreshImportedMacros() {
+        if (!game.users?.activeGM || game.users.activeGM.id !== game.userId) {
+            return;
+        }
+        const documents = await PackUtils.documentsFrom(Fx.MACRO_PACK);
+        const sources = documents.filter((source, index) =>
+            documents.findIndex(other => other.name === source.name) === index);
+        const outdated = [];
+        for (const source of sources) {
+            const copies = game.macros.filter(macro => macro.name === source.name && macro.command !== source.command);
+            for (const copy of copies) {
+                if (Fx.#isPristine(copy, source)) {
+                    await copy.update(Fx.#withFingerprint({command: source.command}, source.command));
+                } else {
+                    outdated.push(copy.name);
+                }
+            }
+        }
+        if (outdated.length) {
+            ui.notifications.warn(game.i18n.format("FQCARDENGINE.WarningMsgEffectMacroOutdated",
+                {names: [...new Set(outdated)].join(", ")}));
+        }
+    }
+
+    /**
+     * La copie est-elle restée telle que le moteur l'a écrite ?
+     *
+     * Son empreinte le dit : celle du code reçu du compendium, comparée à
+     * celle du code qu'elle porte aujourd'hui. Une copie importée avant que
+     * l'empreinte existe n'en a pas : elle est tenue pour intacte si elle vient
+     * de CE document de compendium et n'a jamais été modifiée depuis sa
+     * création. Tout le reste — une macro du même nom écrite par le MJ, une
+     * copie réapprouvée ou éditée — est tenu pour retouché.
+     *
+     * @param {object} copy   - La macro du monde.
+     * @param {object} source - La macro du compendium qui porte son nom.
+     *
+     * @returns {boolean} True pour une copie que le moteur peut réécrire.
+     */
+    static #isPristine(copy, source) {
+        const fingerprint = copy.flags?.[Fx.FLAG_SCOPE]?.[Fx.MACRO_FINGERPRINT_FLAG];
+        if (fingerprint) {
+            return fingerprint === StringUtils.fingerprint(copy.command);
+        }
+        const stats = copy._stats ?? {};
+        return stats.compendiumSource === source.uuid
+            && stats.createdTime != null && stats.createdTime === stats.modifiedTime;
+    }
+
+    /**
+     * Ajoute à des données de macro l'empreinte du code reçu du compendium.
+     *
+     * @param {object} data    - Les données à créer ou à écrire.
+     * @param {string} command - Le code du compendium.
+     *
+     * @returns {object} Les données, avec leur empreinte.
+     */
+    static #withFingerprint(data, command) {
+        const scope = Fx.FLAG_SCOPE;
+        return {
+            ...data,
+            flags: {
+                ...data.flags,
+                [scope]: {...data.flags?.[scope], [Fx.MACRO_FINGERPRINT_FLAG]: StringUtils.fingerprint(command)}
+            }
+        };
     }
 
     /**
