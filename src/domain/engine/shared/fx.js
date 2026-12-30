@@ -72,12 +72,6 @@ export default class Fx {
     static DEFEAT_SCALE = 1.5;
 
     /**
-     * Dossier de sons d'une chute, selon qui tombe : le souffle de l'esquive
-     * pour le sbire qui se dissipe, un son nécrotique pour le PNJ qui s'effondre.
-     */
-    static DEFEAT_SOUNDS = {minion: "evasion", npc: "necrotic"};
-
-    /**
      * Délai (ms) avant qu'un jeton qui tombe ne commence à s'effacer : le temps
      * de voir le coup porter — son impact, un battement de clignotement.
      */
@@ -528,10 +522,7 @@ export default class Fx {
             if (vanish) {
                 Fx.broadcastVanish(tokenDocument);
             }
-            const sound = await ObjectUtils.getRandomFileFromFolder(Fx.SOUND_PATH + Fx.DEFEAT_SOUNDS[kind]);
-            if (sound) {
-                Fx._playAudioOnly(sound, Fx.DEFEAT_VOLUME);
-            }
+            Fx._playAudioOnly(SOUND_PATH + soundEffectData.defeat[kind], Fx.DEFEAT_VOLUME);
         } catch (error) {
             console.error(error);
         }

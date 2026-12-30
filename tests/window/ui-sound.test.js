@@ -1,7 +1,7 @@
 import {existsSync} from "node:fs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import UiSound from "../../src/domain/interface/ui-sound.js";
-import {PLACEHOLDER_SOUND, SOUND_PATH, soundEffectData} from "../../src/domain/system/fx/soundEffectData.js";
+import {SOUND_PATH, soundEffectData} from "../../src/domain/system/fx/soundEffectData.js";
 
 const MODULE = "fq-card-engine";
 
@@ -81,15 +81,17 @@ describe("UiSound — sons d'interface, pour le seul joueur qui agit", () => {
 
     describe("les fichiers", () => {
         it("chaque son d'événement désigne un fichier présent dans le module", () => {
-            const files = [...Object.values(soundEffectData.ui), soundEffectData.critical];
+            const files = [
+                ...Object.values(soundEffectData.ui), soundEffectData.critical, ...Object.values(soundEffectData.defeat)
+            ];
 
             files.forEach(file => expect(existsSync(`sounds/${file}`), file).toBe(true));
         });
 
-        it("en attendant leur son définitif, tous empruntent le même son existant", () => {
-            expect(PLACEHOLDER_SOUND).toBe("necrotic/1.mp3");
+        it("chaque événement d'interface a son propre son", () => {
             expect(Object.keys(soundEffectData.ui).sort())
                 .toEqual(Object.values(UiSound.EVENT).sort());
+            expect(new Set(Object.values(soundEffectData.ui)).size).toBe(Object.keys(soundEffectData.ui).length);
         });
 
         it("le dossier des sons est celui du module", () => {

@@ -960,7 +960,7 @@ describe("Fx", () => {
     });
 
     describe("habillage d'une chute (playDefeat)", () => {
-        const SOUND = "modules/fq-card-engine/sounds/evasion/1.mp3";
+        const SOUNDS = "modules/fq-card-engine/sounds/";
         const TOKEN_UUID = "Scene.s.Token.t";
         let pickSound;
         let placeable;
@@ -971,7 +971,7 @@ describe("Fx", () => {
             globalThis.Sequence = vi.fn().mockImplementation(function () {
                 return makeChainableSequence();
             });
-            pickSound = vi.spyOn(ObjectUtils, "getRandomFileFromFolder").mockResolvedValue(SOUND);
+            pickSound = vi.spyOn(ObjectUtils, "getRandomFileFromFolder").mockResolvedValue(null);
             token = {uuid: TOKEN_UUID, hidden: false, width: 1, height: 1};
             placeable = {document: token, center: {x: 150, y: 250}};
             token.object = placeable;
@@ -999,9 +999,10 @@ describe("Fx", () => {
             expect(sequence().size).toHaveBeenCalledWith(Fx.DEFEAT_SCALE, {gridUnits: true});
             expect(sequence().play).toHaveBeenCalledTimes(1);
             expect(socket.executeForEveryone).toHaveBeenCalledWith("vanishToken", TOKEN_UUID);
-            expect(pickSound).toHaveBeenCalledWith("modules/fq-card-engine/sounds/evasion");
-            expect(foundry.audio.AudioHelper.play)
-                .toHaveBeenCalledWith(expect.objectContaining({src: SOUND, volume: Fx.DEFEAT_VOLUME}), true);
+            // Un fichier précis, jamais un tirage dans un dossier.
+            expect(pickSound).not.toHaveBeenCalled();
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledWith(
+                expect.objectContaining({src: SOUNDS + "generic/minion_falling.mp3", volume: Fx.DEFEAT_VOLUME}), true);
         });
 
         it("le visuel désigne un point, jamais le jeton : il survit à sa suppression", async () => {
@@ -1015,7 +1016,9 @@ describe("Fx", () => {
             await Fx.playDefeat(token);
 
             expect(sequence().file).toHaveBeenCalledWith(visualEffectData.generics.defeat.npc);
-            expect(pickSound).toHaveBeenCalledWith("modules/fq-card-engine/sounds/necrotic");
+            expect(pickSound).not.toHaveBeenCalled();
+            expect(foundry.audio.AudioHelper.play).toHaveBeenCalledWith(
+                expect.objectContaining({src: SOUNDS + "generic/npc_falling.mp3", volume: Fx.DEFEAT_VOLUME}), true);
             expect(socket.executeForEveryone).not.toHaveBeenCalled();
         });
 
@@ -1066,7 +1069,7 @@ describe("Fx", () => {
 
             expect(globalThis.Sequence).not.toHaveBeenCalled();
             expect(socket.executeForEveryone).not.toHaveBeenCalled();
-            expect(pickSound).not.toHaveBeenCalled();
+            expect(foundry.audio.AudioHelper.play).not.toHaveBeenCalled();
         });
 
         it("un jeton qui s'efface déjà n'est pas habillé une seconde fois", async () => {
@@ -1078,7 +1081,7 @@ describe("Fx", () => {
             await Fx.playDefeat(token, {minion: true});
 
             expect(globalThis.Sequence).not.toHaveBeenCalled();
-            expect(pickSound).not.toHaveBeenCalled();
+            expect(foundry.audio.AudioHelper.play).not.toHaveBeenCalled();
         });
 
         it("sans jeton : rien n'est joué, sans erreur", async () => {
