@@ -1,7 +1,13 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="build:db ALL" type="CompoundRunConfigurationType">
+    <toRun name="build:db arcades" type="js.build_tools.npm" />
     <toRun name="build:db card-engine" type="js.build_tools.npm" />
     <toRun name="build:db extended" type="js.build_tools.npm" />
+    <toRun name="build:db cosmetic-features" type="js.build_tools.npm" />
+    <toRun name="build:db eizh-assets" type="js.build_tools.npm" />
+    <toRun name="build:db enhanced-combat" type="js.build_tools.npm" />
+    <toRun name="build:db npc-ai" type="js.build_tools.npm" />
+    <toRun name="build:db restrain-movement" type="js.build_tools.npm" />
     <method v="2" />
   </configuration>
 </component>

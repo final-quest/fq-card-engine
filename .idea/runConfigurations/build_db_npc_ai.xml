@@ -1,0 +1,14 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="build:db npc-ai" type="js.build_tools.npm" nameIsGenerated="false">
+    <package-json value="$PROJECT_DIR$/../fq-npc-ai/package.json" />
+    <command value="run" />
+    <scripts>
+      <script value="build:db" />
+    </scripts>
+    <node-interpreter value="project" />
+    <envs>
+      <env name="npm_config_if_present" value="true" />
+    </envs>
+    <method v="2" />
+  </configuration>
+</component>

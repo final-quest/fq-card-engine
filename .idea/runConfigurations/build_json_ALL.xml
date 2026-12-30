@@ -1,7 +1,13 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="build:json ALL" type="CompoundRunConfigurationType">
+    <toRun name="build:json arcades" type="js.build_tools.npm" />
     <toRun name="build:json card-engine" type="js.build_tools.npm" />
     <toRun name="build:json extended" type="js.build_tools.npm" />
+    <toRun name="build:json cosmetic-features" type="js.build_tools.npm" />
+    <toRun name="build:json eizh-assets" type="js.build_tools.npm" />
+    <toRun name="build:json enhanced-combat" type="js.build_tools.npm" />
+    <toRun name="build:json npc-ai" type="js.build_tools.npm" />
+    <toRun name="build:json restrain-movement" type="js.build_tools.npm" />
     <method v="2" />
   </configuration>
 </component>

@@ -1,0 +1,14 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="build:json restrain-movement" type="js.build_tools.npm" nameIsGenerated="false">
+    <package-json value="$PROJECT_DIR$/../fq-restrain-movement/package.json" />
+    <command value="run" />
+    <scripts>
+      <script value="build:json" />
+    </scripts>
+    <node-interpreter value="project" />
+    <envs>
+      <env name="npm_config_if_present" value="true" />
+    </envs>
+    <method v="2" />
+  </configuration>
+</component>

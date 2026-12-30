@@ -1,0 +1,13 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="install ALL" type="CompoundRunConfigurationType">
+    <toRun name="install arcades" type="js.build_tools.npm" />
+    <toRun name="install card-engine" type="js.build_tools.npm" />
+    <toRun name="install extended" type="js.build_tools.npm" />
+    <toRun name="install cosmetic-features" type="js.build_tools.npm" />
+    <toRun name="install eizh-assets" type="js.build_tools.npm" />
+    <toRun name="install enhanced-combat" type="js.build_tools.npm" />
+    <toRun name="install npc-ai" type="js.build_tools.npm" />
+    <toRun name="install restrain-movement" type="js.build_tools.npm" />
+    <method v="2" />
+  </configuration>
+</component>
