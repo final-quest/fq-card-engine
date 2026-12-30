@@ -46,6 +46,10 @@ function afterMissedCritical() {
     }, {id: "FIXTUREafter", name: "FIXTURE.AfterMissedCritical"});
 }
 
+// Le combat du monde monté porte un id : celui qui joue dit au MJ dans quel
+// combat il joue, et le MJ n'écrit que dans un combat qu'il retrouve par cet id.
+const COMBAT_ID = "FIXTUREcombat";
+
 /**
  * Monde du tour du joueur, avec le journal demandé.
  *
@@ -56,6 +60,7 @@ function afterMissedCritical() {
 function myTurnWithLogs(logs) {
     return {
         combat: {
+            id: COMBAT_ID,
             round: 2, turn: 0,
             combatant: {actor: {id: worldFixture.character.id}},
             combatants: [{actorId: worldFixture.character.id}],
@@ -67,17 +72,25 @@ function myTurnWithLogs(logs) {
 /**
  * Joue le tir, puis rend le journal tel que le VRAI `logCardPlayed` l'écrit
  * chez le MJ à partir de ce que le jeu lui a envoyé — sans en recopier la forme.
+ * Le MJ retrouve le combat par l'id que le jeu lui transmet : le combat monté
+ * est donc publié dans `game.combats`, comme Foundry le fait.
  *
- * @param {number[]} [dice] - Les dés pilotés ; le premier est le dé de critique.
+ * @param {object} [opts]           - Les options de `playChoice`.
+ * @param {number[]} [opts.dice]    - Les dés pilotés ; le premier est le dé de critique.
+ * @param {object} [opts.character] - Les surcharges du personnage qui tire.
  *
  * @returns {Promise<object[]>} Les entrées de journal du combat après le tir.
  */
-async function logsAfterShot(dice) {
-    await playChoice(shot(), 0, {world: myTurnWithLogs([]), dice});
+async function logsAfterShot({dice, character} = {}) {
+    await playChoice(shot(), 0, {
+        world: {...myTurnWithLogs([]), ...(character ? {character} : {})},
+        dice
+    });
     const socket = await getSocketSpy();
     const logArgs = socket.executeAsGM.mock.calls.find(call => call[0] === "logCardPlayed").slice(1);
     game.combat.update = vi.fn();
-    PlayCard.logCardPlayed(...logArgs);
+    game.combats = new Map([[game.combat.id, game.combat]]);
+    await PlayCard.logCardPlayed(...logArgs);
     socket.executeAsGM.mockClear();
     return game.combat.update.mock.calls[0][0]["flags.fq"].logs;
 }
@@ -112,7 +125,7 @@ describe("Condition « jet de critique raté » — de bout en bout", () => {
     });
 
     test("injouable après un tir critique", async () => {
-        const logs = await logsAfterShot([20]);
+        const logs = await logsAfterShot({dice: [20]});
 
         const result = await playChoice(afterMissedCritical(), 0, {world: myTurnWithLogs(logs)});
 
@@ -120,15 +133,7 @@ describe("Condition « jet de critique raté » — de bout en bout", () => {
     });
 
     test("injouable après le tir d'un lanceur sans critique : aucun dé n'a été jeté", async () => {
-        await playChoice(shot(), 0, {
-            world: {...myTurnWithLogs([]), character: {system: {fq: {attributes: {critical: 0}}}}}
-        });
-        const socket = await getSocketSpy();
-        const logArgs = socket.executeAsGM.mock.calls.find(call => call[0] === "logCardPlayed").slice(1);
-        game.combat.update = vi.fn();
-        PlayCard.logCardPlayed(...logArgs);
-        socket.executeAsGM.mockClear();
-        const {logs} = game.combat.update.mock.calls[0][0]["flags.fq"];
+        const logs = await logsAfterShot({character: {system: {fq: {attributes: {critical: 0}}}}});
 
         const result = await playChoice(afterMissedCritical(), 0, {world: myTurnWithLogs(logs)});
 
