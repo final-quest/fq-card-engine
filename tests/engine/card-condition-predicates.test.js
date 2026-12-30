@@ -1018,6 +1018,92 @@ describe("CardCondition — fenêtre « depuis la fin de mon tour »", () => {
     });
 });
 
+describe("CardCondition — hors de son tour, « ce round » se lit depuis la fin de son dernier tour", () => {
+
+    /**
+     * Installe un combat dont l'ordre d'initiative est `foe` (index 0), `me`
+     * (index 1) puis `ally` (index 2), positionné au round et au tour donnés.
+     * `foe` est adjacent à `me`, `ally` plus loin.
+     */
+    function mountOrder({round = 3, turn = 2, logs = [], targets = []} = {}) {
+        const tokens = [me(), foe(), makeToken({id: "tokAlly", actorId: "ally", x: 3 * GRID, y: 0})];
+        mountScene({tokens, targets, logs, round});
+        game.combat = {
+            id: "c1", round, turn,
+            turns: [{actorId: "foe"}, {actorId: "me"}, {actorId: "ally"}],
+            flags: {fq: {logs}}
+        };
+        return tokens;
+    }
+
+    /** Entrée de log de dégâts datée de son round ET de son tour, comme le moteur l'écrit. */
+    function hit({round = 3, turn = 0, ...rest} = {}) {
+        return {...damageLog({round, ...rest}), turn};
+    }
+
+    it("un coup reçu AVANT mon tour, dans le même round, ne compte plus une fois mon tour passé", () => {
+        // Round 3 : l'ennemi me blesse (tour 0), je joue (tour 1), c'est à l'allié (tour 2).
+        mountOrder({round: 3, turn: 2, logs: [hit({round: 3, turn: 0})]});
+
+        expect(CardCondition.tookDamageThisRound()).toBe(false);
+        expect(CardCondition.damageTakenThisRound()).toBe(0);
+        expect(CardCondition.lastAttackerToken()).toBeUndefined();
+        expect(CardCondition.attackerWithinReach(6)).toBe(false);
+        expect(CardCondition.wasTargetedThisRound()).toBe(false);
+    });
+
+    it("un coup reçu APRÈS mon tour compte, dans le round comme au début du suivant", () => {
+        mountOrder({round: 3, turn: 2, logs: [hit({round: 3, turn: 2, value: 4})]});
+        expect(CardCondition.tookDamageThisRound()).toBe(true);
+        expect(CardCondition.damageTakenThisRound()).toBe(4);
+        expect(CardCondition.lastAttackerToken()?.id).toBe("tokFoe");
+        expect(CardCondition.attackerWithinReach(6)).toBe(true);
+        expect(CardCondition.wasTargetedThisRound()).toBe(true);
+
+        // Round 4, tour de l'ennemi : le coup de la fin du round 3 et celui-ci comptent.
+        mountOrder({round: 4, turn: 0, logs: [hit({round: 3, turn: 2, value: 4}), hit({round: 4, turn: 0, value: 3})]});
+        expect(CardCondition.damageTakenThisRound()).toBe(7);
+    });
+
+    it("avant mon premier tour du combat, tout ce que j'ai subi compte", () => {
+        mountOrder({round: 1, turn: 0, logs: [hit({round: 1, turn: 0})]});
+
+        expect(CardCondition.tookDamageThisRound()).toBe(true);
+    });
+
+    it("pendant mon propre tour, « ce round » reste le round courant", () => {
+        mountOrder({round: 3, turn: 1, logs: [hit({round: 3, turn: 0}), hit({round: 2, turn: 2})]});
+
+        expect(CardCondition.tookDamageThisRound()).toBe(true);
+        expect(CardCondition.damageTakenThisRound()).toBe(5);
+    });
+
+    it("les cibles blessées ou qui ont blessé se jugent sur la même fenêtre, celle du porteur", () => {
+        // Avant mon tour : l'ennemi blesse l'allié. Mon tour passé, ni l'un ni l'autre ne compte.
+        const stale = [hit({round: 3, turn: 0, targetActorId: "ally", targetTokenId: "tokAlly"})];
+        let [, enemy, ally] = mountOrder({round: 3, turn: 2, logs: stale});
+        game.user.targets = new Set([ally]);
+        expect(CardCondition.targetsTookDamageThisRound()).toBe(false);
+        game.user.targets = new Set([enemy]);
+        expect(CardCondition.targetsDealtDamageThisRound()).toBe(false);
+
+        // Après mon tour : les deux comptent.
+        const fresh = [hit({round: 3, turn: 2, targetActorId: "ally", targetTokenId: "tokAlly"})];
+        [, enemy, ally] = mountOrder({round: 3, turn: 2, logs: fresh});
+        game.user.targets = new Set([ally]);
+        expect(CardCondition.targetsTookDamageThisRound()).toBe(true);
+        game.user.targets = new Set([enemy]);
+        expect(CardCondition.targetsDealtDamageThisRound()).toBe(true);
+    });
+
+    it("un porteur qui ne combat pas n'a pas de tour : le round courant", () => {
+        mountOrder({round: 3, turn: 2, logs: [hit({round: 3, turn: 0})]});
+        game.combat.turns = [{actorId: "foe"}, {actorId: "ally"}];
+
+        expect(CardCondition.tookDamageThisRound()).toBe(true);
+    });
+});
+
 describe("CardCondition — effets portés par le camp adverse", () => {
 
     /** Document token de scène : camp (disposition), inscription au combat et effets portés. */

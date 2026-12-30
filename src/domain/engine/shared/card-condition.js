@@ -293,12 +293,40 @@ export default class CardCondition {
         });
     }
 
+    /**
+     * Retourne les entrées de log de la fenêtre où se lit « ce round » pour ce
+     * qu'un acteur SUBIT ou observe : dégâts reçus, assaillant, cibles blessées.
+     *
+     * Pendant le tour de l'acteur, c'est le round courant. Hors de son tour — le
+     * seul moment où une carte réactive se joue —, c'est ce qui s'est passé
+     * depuis la FIN de son dernier tour : un réactif répond à ce qui arrive
+     * après que son porteur a joué. Le round entier y compterait aussi les coups
+     * reçus AVANT son tour, dans le même round — une carte préparée partirait
+     * alors d'elle-même dès la fin du tour de son porteur, sur une blessure à
+     * laquelle il a déjà eu tout son tour pour répondre.
+     *
+     * Un acteur qui n'est pas un combattant n'a pas de tour : le round courant.
+     *
+     * @param {object} actor - L'acteur dont on juge la fenêtre.
+     *
+     * @returns {object[]} Les entrées de log de la fenêtre (vide hors combat).
+     */
+    static #logsOfReactionWindow(actor) {
+        const boundary = CardCondition.#lastTurnOf(actor);
+        if (!boundary || boundary.turn === Number(game.combat?.turn)) {
+            return CardCondition.#logsThisRound();
+        }
+        return CardCondition.#logsSinceLastTurnOf(actor);
+    }
+
     /* ------------------------------------------------------------------ */
     /* Prédicats sur les logs de combat (dégâts, sorts, cartes jouées)     */
     /* ------------------------------------------------------------------ */
 
     /**
-     * Indique si l'acteur a subi des dégâts FQ effectifs durant le round courant.
+     * Indique si l'acteur a subi des dégâts FQ effectifs durant le round courant
+     * — hors de son tour, depuis la fin de son dernier tour (cf.
+     * {@link CardCondition.#logsOfReactionWindow}).
      *
      * @param {object} [actor] - L'acteur ; à défaut, le personnage de l'utilisateur.
      *
@@ -310,7 +338,8 @@ export default class CardCondition {
 
     /**
      * Somme des dégâts FQ effectifs encaissés par l'acteur pendant le round
-     * courant, toutes sources confondues — le pendant chiffré de
+     * courant (même fenêtre que {@link CardCondition.tookDamageThisRound} hors
+     * de son tour), toutes sources confondues — le pendant chiffré de
      * {@link CardCondition.tookDamageThisRound}, pour les cartes dont le
      * déclenchement dépend d'un SEUIL de dégâts cumulés et non d'un seul coup.
      * Les dégâts périodiques (`fq.bonus.dot`), appliqués hors du pipeline de
@@ -325,7 +354,7 @@ export default class CardCondition {
         if (!tokenId) {
             return 0;
         }
-        return CardCondition.#logsThisRound()
+        return CardCondition.#logsOfReactionWindow(actor)
             .flatMap(l => CardCondition.#damageEntries(l, tokenId))
             .reduce((total, entry) => total + Number(entry.value || 0), 0);
     }
@@ -363,7 +392,7 @@ export default class CardCondition {
         if (!victimToken) {
             return undefined;
         }
-        const lastHit = CardCondition.#logsThisRound()
+        const lastHit = CardCondition.#logsOfReactionWindow(actor)
             .filter(l => CardCondition.#damageEntries(l, victimToken.id).length)
             .at(-1);
         return CardCondition.#authorTokenOf(lastHit);
@@ -421,7 +450,7 @@ export default class CardCondition {
         if (!actor?.id) {
             return false;
         }
-        return CardCondition.#logsThisRound()
+        return CardCondition.#logsOfReactionWindow(actor)
             .some(l => l.actorId !== actor.id && l.targetsId?.includes(actor.id));
     }
 
@@ -541,13 +570,14 @@ export default class CardCondition {
 
     /**
      * Indique si chaque cible sélectionnée a infligé des dégâts FQ effectifs
-     * durant le round courant (Bouclier Vengeur).
+     * durant le round courant (Bouclier Vengeur) — hors du tour du porteur,
+     * depuis la fin de son dernier tour.
      *
      * @returns {boolean} True s'il y a au moins une cible et qu'elles ont toutes
      *                    infligé des dégâts ce round.
      */
     static targetsDealtDamageThisRound() {
-        const logs = CardCondition.#logsThisRound();
+        const logs = CardCondition.#logsOfReactionWindow(Constants.actorCurrent);
         return CardCondition.#everyTarget(t => {
             const actorId = Constants.tokenActorId(t);
             return logs.filter(l => l.actorId === actorId)
@@ -557,13 +587,14 @@ export default class CardCondition {
 
     /**
      * Indique si chaque cible sélectionnée a subi des dégâts FQ effectifs durant
-     * le round courant (Bouclier Divin, Bouclier Empathique).
+     * le round courant (Bouclier Divin, Bouclier Empathique) — hors du tour du
+     * porteur, depuis la fin de son dernier tour.
      *
      * @returns {boolean} True s'il y a au moins une cible et qu'elles ont toutes
      *                    subi des dégâts ce round.
      */
     static targetsTookDamageThisRound() {
-        const logs = CardCondition.#logsThisRound();
+        const logs = CardCondition.#logsOfReactionWindow(Constants.actorCurrent);
         return CardCondition.#everyTarget(t => logs.some(l => CardCondition.#damageEntries(l, t.id).length));
     }
 
