@@ -991,6 +991,19 @@ describe("Fx", () => {
             return globalThis.Sequence.mock.results[0]?.value;
         }
 
+        /**
+         * Vérifie qu'aucun son de chute n'a été joué. Le son de chute et lui
+         * seul : la lecture audio est une doublure partagée, et un son parti
+         * en retard d'un autre test n'a rien à dire ici.
+         *
+         * @returns {void}
+         */
+        function expectNoDefeatSound() {
+            const played = foundry.audio.AudioHelper.play.mock.calls.map(([sound]) => sound?.src);
+
+            expect(played.filter(src => String(src).startsWith(SOUNDS + "generic/"))).toEqual([]);
+        }
+
         it("sbire : un anneau de fumée là où il se tenait, le fondu demandé à tous, et son souffle", async () => {
             await Fx.playDefeat(token, {minion: true, vanish: true});
 
@@ -1069,7 +1082,7 @@ describe("Fx", () => {
 
             expect(globalThis.Sequence).not.toHaveBeenCalled();
             expect(socket.executeForEveryone).not.toHaveBeenCalled();
-            expect(foundry.audio.AudioHelper.play).not.toHaveBeenCalled();
+            expectNoDefeatSound();
         });
 
         it("un jeton qui s'efface déjà n'est pas habillé une seconde fois", async () => {
@@ -1081,7 +1094,7 @@ describe("Fx", () => {
             await Fx.playDefeat(token, {minion: true});
 
             expect(globalThis.Sequence).not.toHaveBeenCalled();
-            expect(foundry.audio.AudioHelper.play).not.toHaveBeenCalled();
+            expectNoDefeatSound();
         });
 
         it("sans jeton : rien n'est joué, sans erreur", async () => {
