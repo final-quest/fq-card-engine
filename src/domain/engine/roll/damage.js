@@ -136,7 +136,7 @@ export default class Damage {
             heal = 0;
         }
         let healArray = [];
-        const critical = await Damage.#rollCritical(actor, cardContent, report);
+        const {hit: critical} = await Damage.#rollCritical(actor, cardContent, report);
         TargetingPredicates.resolveTargets(cardContent, actor).forEach(target => {
             const targetName = Constants.tokenName(target);
             const value = critical ? heal * 2 : heal;
@@ -231,7 +231,7 @@ export default class Damage {
             damages = 0;
         }
         let damagesArray = [];
-        const critical = await Damage.#rollCritical(actor, cardContent, report);
+        const {rolled: criticalRolled, hit: critical} = await Damage.#rollCritical(actor, cardContent, report);
         // Profil calculé UNE fois pour toute la carte : le bonus de toucher ne
         // doit pas varier d'une cible à l'autre. Null quand la carte ne demande
         // aucun jet pour toucher — le cas de toutes les cartes antérieures.
@@ -270,6 +270,10 @@ export default class Damage {
                 key: `Dégâts totaux sur "${targetName}"`,
                 value,
                 critical,
+                // Un critique « faux » ne dit pas si un dé a été jeté : le journal
+                // de combat le retient à part, pour les conditions de carte qui
+                // demandent un jet de critique RATÉ et non un coup sans critique.
+                criticalRolled,
                 evasion: evaded,
                 type: "damageFQ",
                 targetTokenId: target.id
@@ -555,17 +559,18 @@ export default class Damage {
      * @param {object} cardContent - Le contenu (choix) de la carte (`bonusCrit`, `noCrit`, `sureCrit`).
      * @param {RollReport} report - Le rapport où consigner le jet de critique.
      *
-     * @returns {Promise<boolean>} True si le jet atteint le seuil de critique.
+     * @returns {Promise<{rolled: boolean, hit: boolean}>} `rolled` : un dé a été
+     *          jeté ; `hit` : il atteint le seuil de critique.
      */
     static async #rollCritical(actor, cardContent, report) {
         const critToReach = Damage.#criticalThreshold(actor, cardContent);
         if (critToReach === null) {
-            return false;
+            return {rolled: false, hit: false};
         }
         const score = await Damage.rollTotalAsync("1d20");
         const hit = score >= critToReach;
         report?.setCritical({roll: score, threshold: critToReach, hit});
-        return hit;
+        return {rolled: true, hit};
     }
 
     /**

@@ -1179,6 +1179,7 @@
   "FQCARDENGINE.CardWarningMsgNoActionSpent": "Vous n'avez encore dépensé aucun point d'action ce tour-ci",
   "FQCARDENGINE.CardWarningMsgNoCardPlayedThisRound": "Vous devez avoir joué une carte avant celle-ci ce round",
   "FQCARDENGINE.CardWarningMsgLastHitNotCritical": "Votre dernier coup n'était pas un critique",
+  "FQCARDENGINE.CardWarningMsgNoMissedCritical": "Vous n'avez raté aucun jet de critique ce round",
   "FQCARDENGINE.CardWarningMsgDamageUnderGuardThreshold": "Vous n'avez pas encaissé assez de dégâts ce round pour lever votre garde",
   "FQCARDENGINE.CardWarningMsgTargetNotGiantSkeleton": "La cible doit être votre Squelette Géant",
   "FQCARDENGINE.CardMsgAuraLife": "L'aura de vie rend {heal} point(s) de vie à vous et à vos alliés",

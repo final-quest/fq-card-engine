@@ -1179,6 +1179,7 @@
   "FQCARDENGINE.CardWarningMsgNoActionSpent": "You have not spent any action point this turn yet",
   "FQCARDENGINE.CardWarningMsgNoCardPlayedThisRound": "You must have played a card before this one this round",
   "FQCARDENGINE.CardWarningMsgLastHitNotCritical": "Your last hit was not a critical",
+  "FQCARDENGINE.CardWarningMsgNoMissedCritical": "You have not missed any critical roll this round",
   "FQCARDENGINE.CardWarningMsgDamageUnderGuardThreshold": "You have not taken enough damage this round to raise your guard",
   "FQCARDENGINE.CardWarningMsgTargetNotGiantSkeleton": "The target must be your Giant Skeleton",
   "FQCARDENGINE.CardMsgAuraLife": "The life aura restores {heal} hit point(s) to you and your allies",

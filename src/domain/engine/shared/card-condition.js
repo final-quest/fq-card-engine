@@ -438,6 +438,29 @@ export default class CardCondition {
     }
 
     /**
+     * Indique si le dernier jet de critique de l'acteur, durant le round
+     * courant, a été RATÉ — la condition des cartes qui rattrapent un critique
+     * manqué.
+     *
+     * Faux tant qu'il n'a jeté aucun dé de critique ce round. Un coup sans
+     * critique possible (score nul) ne jette pas de dé, une carte sans dégâts
+     * non plus : ni l'un ni l'autre ne vaut un jet raté, et ni l'un ni l'autre
+     * n'efface celui qui les précède. Seuls les jets de DÉGÂTS comptent, comme
+     * pour `Constants.lastCriticalThisTurn`.
+     *
+     * @param {object} [actor] - L'acteur ; à défaut, le personnage de l'utilisateur.
+     *
+     * @returns {boolean} True si son dernier dé de critique du round est resté sous le seuil.
+     */
+    static missedCriticalThisRound(actor = Constants.actorCurrent) {
+        const lastRoll = CardCondition.#logsOf(actor)
+            .flatMap(l => Object.values(l.resultArray ?? {}))
+            .filter(r => r.type === "damageFQ" && r.criticalRolled === true)
+            .at(-1);
+        return !!lastRoll && lastRoll.critical !== true;
+    }
+
+    /**
      * Indique si l'acteur a déjà joué une carte durant le round courant.
      *
      * @param {object} [actor] - L'acteur ; à défaut, le personnage de l'utilisateur.

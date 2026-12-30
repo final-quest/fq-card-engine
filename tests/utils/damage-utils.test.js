@@ -114,6 +114,36 @@ describe("Damage", () => {
             expect(result).toEqual([expect.objectContaining({value: 20, critical: true, evasion: false})]);
         });
 
+        // Le journal de combat doit distinguer un dé de critique RATÉ d'un coup
+        // sans critique possible : les deux donnent `critical: false`.
+        describe("marque du dé de critique", () => {
+            beforeEach(() => {
+                game.user.targets = new Set([{
+                    id: "token1",
+                    actor: {_id: "otherActor", system: {fq: {attributes: {evasion: 1}}}},
+                    document: {name: "Target1"}
+                }]);
+            });
+
+            it("dé jeté et raté : le résultat le dit", async () => {
+                const result = await Damage.addCriticalEvasionToDamage(actor, 10, {bonusCrit: 0, bonusEva: 0, minReach: 1, maxReach: 1});
+
+                expect(result).toEqual([expect.objectContaining({critical: false, criticalRolled: true})]);
+            });
+
+            it("dé jeté et réussi : le résultat le dit", async () => {
+                const result = await Damage.addCriticalEvasionToDamage(actor, 10, {bonusCrit: 20, bonusEva: 0, minReach: 1, maxReach: 1});
+
+                expect(result).toEqual([expect.objectContaining({critical: true, criticalRolled: true})]);
+            });
+
+            it("score de critique nul : aucun dé, et le résultat ne prétend pas en avoir jeté", async () => {
+                const result = await Damage.addCriticalEvasionToDamage(actor, 10, {bonusCrit: -999, bonusEva: 0, minReach: 1, maxReach: 1});
+
+                expect(result).toEqual([expect.objectContaining({critical: false, criticalRolled: false})]);
+            });
+        });
+
         it("should NOT double damages when critical but the target's evasion succeeds (evasion passes over the critical)", async () => {
             game.user.targets = new Set([{
                 id: "token1",

@@ -214,6 +214,80 @@ describe("CardCondition — prédicats de logs de combat", () => {
         expect(CardCondition.attackEvadedThisRound()).toBe(false);
     });
 
+    describe("missedCriticalThisRound : mon dernier dé de critique du round est raté", () => {
+
+        /**
+         * Entrée de log d'un coup porté par `attacker` : `rolled` dit si un dé
+         * de critique a été jeté, `critical` s'il a atteint son seuil.
+         */
+        function hitLog({attacker = "me", rolled = true, critical = false, round = 2} = {}) {
+            return {
+                actorId: attacker, targetsId: ["foe"], round, cardContent: {},
+                resultArray: {0: {type: "damageFQ", value: 5, critical, criticalRolled: rolled, targetTokenId: "tokFoe"}}
+            };
+        }
+
+        /** Entrée de log d'une carte sans dégâts : aucun résultat, aucun dé. */
+        function buffLog({attacker = "me", round = 2} = {}) {
+            return {actorId: attacker, targetsId: [], round, resultArray: {}, cardContent: {}};
+        }
+
+        it("faux tant que je n'ai jeté aucun dé de critique : hors combat, round vierge, carte sans dégâts", () => {
+            mountScene({tokens: [me()], logs: null});
+            expect(CardCondition.missedCriticalThisRound()).toBe(false);
+
+            mountScene({tokens: [me()], logs: []});
+            expect(CardCondition.missedCriticalThisRound()).toBe(false);
+
+            mountScene({tokens: [me()], logs: [buffLog()]});
+            expect(CardCondition.missedCriticalThisRound()).toBe(false);
+        });
+
+        it("faux pour un coup sans critique possible : aucun dé n'a été jeté", () => {
+            mountScene({tokens: [me(), foe()], logs: [hitLog({rolled: false})]});
+
+            expect(CardCondition.missedCriticalThisRound()).toBe(false);
+        });
+
+        it("faux pour un coup journalisé sans la marque du dé", () => {
+            mountScene({tokens: [me(), foe()], logs: [damageLog({attacker: "me", targetActorId: "foe", targetTokenId: "tokFoe"})]});
+
+            expect(CardCondition.missedCriticalThisRound()).toBe(false);
+        });
+
+        it("vrai dès que mon dé de critique est resté sous le seuil", () => {
+            mountScene({tokens: [me(), foe()], logs: [hitLog()]});
+
+            expect(CardCondition.missedCriticalThisRound()).toBe(true);
+        });
+
+        it("c'est le DERNIER dé qui fait foi : un critique réussi efface le raté, et l'inverse", () => {
+            mountScene({tokens: [me(), foe()], logs: [hitLog(), hitLog({critical: true})]});
+            expect(CardCondition.missedCriticalThisRound()).toBe(false);
+
+            mountScene({tokens: [me(), foe()], logs: [hitLog({critical: true}), hitLog()]});
+            expect(CardCondition.missedCriticalThisRound()).toBe(true);
+        });
+
+        it("un coup sans dé ou une carte sans dégâts n'efface pas le jet raté qui les précède", () => {
+            mountScene({tokens: [me(), foe()], logs: [hitLog(), hitLog({rolled: false}), buffLog()]});
+
+            expect(CardCondition.missedCriticalThisRound()).toBe(true);
+        });
+
+        it("ne lit ni le round précédent ni les dés d'un autre", () => {
+            mountScene({tokens: [me(), foe()], logs: [hitLog({round: 1}), hitLog({attacker: "foe"})]});
+
+            expect(CardCondition.missedCriticalThisRound()).toBe(false);
+        });
+
+        it("lit les dés de l'acteur qu'on lui nomme", () => {
+            mountScene({tokens: [me(), foe()], logs: [hitLog({attacker: "foe"})]});
+
+            expect(CardCondition.missedCriticalThisRound({id: "foe"})).toBe(true);
+        });
+    });
+
     it("hasPlayedCardThisRound / lastPlayedCardIs : basés sur mes logs du round", () => {
         mountScene({tokens: [me()], logs: [
             {actorId: "me", targetsId: [], round: 2, resultArray: {}, cardName: "FQCARDTITLE.Ambush", cardContent: {}},

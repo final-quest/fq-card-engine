@@ -1861,10 +1861,10 @@
               ],
               "customEvals": [
                 {
-                  "script": "!FqCardEngineModule.cst.lastCriticalThisTurn()",
+                  "script": "FqCardEngineModule.cond.missedCriticalThisRound()",
                   "errorMessages": [
                     {
-                      "key": "FQCARDENGINE.CardWarningLastDamageCritical",
+                      "key": "FQCARDENGINE.CardWarningMsgNoMissedCritical",
                       "arg": ""
                     }
                   ]
