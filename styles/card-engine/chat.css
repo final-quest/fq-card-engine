@@ -334,11 +334,21 @@ div.separator {
     overflow-wrap: break-word;
 }
 
+/* Le chiffre et ses pastilles cèdent la place AVANT le nom : trop nombreuses
+   pour tenir sur la ligne, elles passent à la suivante, calées à droite, au
+   lieu de réduire le nom à une colonne d'une lettre. Chaque pastille reste
+   d'un seul tenant ; le nom ne se replie que si la plus large d'entre elles ne
+   lui laisse pas sa place.
+   Le `flex-shrink` est démesuré à dessein : le rétrécissement se partage au
+   prorata, et un rapport de mille retirait encore au nom une fraction de pixel
+   — assez pour le replier alors qu'il tenait. */
 .fq-card-engine-result-line .fq-result-value {
-    flex: 0 0 auto;
-    display: inline-flex;
+    flex: 0 1000000 auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: baseline;
-    gap: 5px;
+    gap: 3px 5px;
     white-space: nowrap;
 }
 
