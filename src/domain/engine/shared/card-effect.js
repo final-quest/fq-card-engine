@@ -698,6 +698,9 @@ export default class CardEffect {
      * au rapport. Si toutes l'ont réussie, il ne se déclenche pas : ni effet, ni
      * message. Un effet sur le lanceur n'attend aucune sauvegarde.
      *
+     * Le jet est consigné au rapport, sauf quand il n'y en a pas : une formule
+     * constante qui désigne un effet le pose sans s'annoncer comme un jet.
+     *
      * @param {object} applyEffectsFormulas - La formule d'effets (`formula`, `title`, `effects`).
      * @param {object} cardContent          - Le contenu (choix) de la carte (portée, type de cible…).
      * @param {RollReport} [report]         - Le rapport où consigner ce jet supplémentaire, et
@@ -719,6 +722,10 @@ export default class CardEffect {
         }
 
         let currentEffectData = applyEffectsFormulas.effects?.find(effect => effect.result === total) ?? null;
+        // Une formule constante dont la valeur désigne un effet n'est pas un
+        // jet : aucun dé n'est lancé et son issue est écrite d'avance. Jugé ICI,
+        // avant que les sauvegardes des cibles ne puissent écarter l'effet.
+        const foregone = isNumber && !!currentEffectData;
 
         // Décision cible/soi + cibles résolues : calculées UNE seule fois et partagées par
         // l'ajout et le retrait d'effet de cet effet déclenché.
@@ -759,13 +766,20 @@ export default class CardEffect {
                 Constants.myTargets(cardContent.targetType));
         }
 
-        report?.addExtraRoll({
-            title: applyEffectsFormulas.title,
-            formula: String(applyEffectsFormulas.formula),
-            dice: roll ? RollReport.diceOf(roll) : [],
-            total,
-            hit: !!currentEffectData
-        });
+        // Une issue écrite d'avance ne s'annonce pas comme un « jet spécial » :
+        // réussie, elle ne dirait rien que l'effet posé ne dise déjà ; écartée
+        // par les sauvegardes, rien que leurs lignes ne disent déjà. Une
+        // constante qui ne désigne AUCUN effet reste montrée : c'est une carte
+        // mal écrite, et cette ligne en est le seul indice.
+        if (!foregone) {
+            report?.addExtraRoll({
+                title: applyEffectsFormulas.title,
+                formula: String(applyEffectsFormulas.formula),
+                dice: roll ? RollReport.diceOf(roll) : [],
+                total,
+                hit: !!currentEffectData
+            });
+        }
 
         return {
             messages: effectMessages ?? [],

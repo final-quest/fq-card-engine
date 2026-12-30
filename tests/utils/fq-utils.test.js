@@ -1532,6 +1532,61 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
             expect(messages).toEqual([]);
         });
 
+        describe("annonce du jet au rapport", () => {
+            // Le `Roll` du socle rend le même total pour toute formule : le
+            // résultat attendu d'un effet est lu ici tel qu'il est écrit.
+            let resultSpy;
+
+            beforeEach(() => {
+                resultSpy = vi.spyOn(RollService, "rollResultSync").mockImplementation(value => Number(value));
+            });
+
+            afterEach(() => {
+                resultSpy.mockRestore();
+            });
+
+            const constantFormula = (result = "1") => ({
+                formula: "1", title: "Charge Bonus",
+                effects: [{
+                    result, self: true,
+                    messages: [{key: "FQCARDENGINE.SomeMsg"}],
+                    data: [{label: "Charge Bonus", changes: []}]
+                }]
+            });
+
+            it("formule constante qui désigne un effet : l'effet est posé sans s'annoncer comme un jet", async () => {
+                const report = new RollReport();
+
+                const {messages, pending} = await CardEffect.playApplyEffectsFormulas(constantFormula(), makeChoice(), report);
+
+                expect(report.extraRolls).toEqual([]);
+                expect(pending.effects).toHaveLength(1);
+                expect(messages).toEqual(expect.arrayContaining([expect.stringContaining("FQCARDENGINE.SomeMsg")]));
+            });
+
+            it("formule constante qui ne désigne aucun effet : la ligne reste, seul indice d'une carte mal écrite", async () => {
+                const report = new RollReport();
+
+                const {pending} = await CardEffect.playApplyEffectsFormulas(constantFormula("2"), makeChoice(), report);
+
+                expect(pending).toBeNull();
+                expect(report.extraRolls).toEqual([
+                    expect.objectContaining({title: "Charge Bonus", formula: "1", total: 1, hit: false})
+                ]);
+            });
+
+            it("formule à dés : le jet est annoncé avec son issue", async () => {
+                const report = new RollReport();
+                const dice = {...constantFormula("10"), formula: "1d20"};
+
+                await CardEffect.playApplyEffectsFormulas(dice, makeChoice(), report);
+
+                expect(report.extraRolls).toEqual([
+                    expect.objectContaining({title: "Charge Bonus", formula: "1d20", total: 10, hit: true})
+                ]);
+            });
+        });
+
         describe("choix à sauvegarde : effets réservés aux cibles qui la ratent", () => {
             /**
              * Un rapport où « tA » a réussi sa sauvegarde et « tB » l'a ratée.
@@ -1572,6 +1627,24 @@ describe("CardEffect / RollService / Minion / ObjectUtils", () => {
                 await CardEffect.applyPendingEffects(pending);
 
                 expect(socket.executeAsGM).toHaveBeenCalledWith("addEffectForTarget", expect.any(Object), "tC");
+            });
+
+            it("formule constante, toutes les cibles ont sauvegardé : aucun jet annoncé, leurs sauvegardes le disent", async () => {
+                vi.spyOn(Constants, "myTargets").mockReturnValue([{id: "tA"}]);
+                // Le résultat attendu de l'effet est lu tel qu'il est écrit, et non
+                // remplacé par le total unique du `Roll` du socle.
+                const resultSpy = vi.spyOn(RollService, "rollResultSync").mockImplementation(value => Number(value));
+                const report = savesReport();
+                const constant = {...formula(), formula: "1", effects: [{...formula().effects[0], result: "1"}]};
+
+                try {
+                    const {pending} = await CardEffect.playApplyEffectsFormulas(constant, saveChoice(), report);
+
+                    expect(pending).toBeNull();
+                    expect(report.extraRolls).toEqual([]);
+                } finally {
+                    resultSpy.mockRestore();
+                }
             });
 
             it("toutes les cibles ont sauvegardé : ni effet, ni message, et le jet est dit sans effet", async () => {
