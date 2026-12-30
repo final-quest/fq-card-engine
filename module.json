@@ -210,6 +210,18 @@
       "flags": {}
     },
     {
+      "name": "items-fq8",
+      "label": "FQCARDENGINE.PackItems",
+      "path": "packs/items-fq8",
+      "type": "Item",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      },
+      "flags": {}
+    },
+    {
       "name": "minions-fq8",
       "label": "FQCARDENGINE.PackMinions",
       "path": "packs/minions-fq8",
@@ -293,6 +305,7 @@
           "packs": [
             "classes-fq8",
             "classes-stats-fq8",
+            "items-fq8",
             "starter-heroes"
           ],
           "folders": []

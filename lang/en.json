@@ -798,6 +798,7 @@
   "FQCARDENGINE.PackDecksHistory": "Deck History FQ8",
   "FQCARDENGINE.PackClasses": "Classes (FQ8)",
   "FQCARDENGINE.PackClassesStats": "Class Stats (FQ8)",
+  "FQCARDENGINE.PackItems": "Items (FQ8)",
   "FQCARDENGINE.PackMinions": "Minions FQ8",
   "FQCARDENGINE.PackMacros": "Macros FQ8",
   "FQCARDENGINE.PackMacrosGM": "GM Macros FQ8",

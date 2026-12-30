@@ -21,6 +21,9 @@ const CLASSES_DIR = path.join(SOURCE_DIR, "classes-fq8");
 /** Le titre de l'octroi de niveau 1 qui porte armure et armes de départ. */
 const STARTING_EQUIPMENT_NAME = "Équipement de départ";
 const HEROES_DIR = path.join(SOURCE_DIR, "starter-heroes");
+/** Le compendium d'objets du module, d'où viennent les armes de départ. */
+const ITEMS_DIR = path.join(SOURCE_DIR, "items-fq8");
+const ITEMS_UUID = "Compendium.fq-card-engine.items-fq8.Item.";
 
 /** La maîtrise qu'exige chaque catégorie d'armure. L'étoffe n'en exige aucune. */
 const ARMOR_PROFICIENCY = Object.freeze({
@@ -132,16 +135,38 @@ describe("Maîtrises des classes et des héros de départ", () => {
         expect(bare).toEqual([]);
     });
 
-    it("tout l'équipement de départ octroyé vient des compendiums dnd5e", () => {
-        // L'équipement n'est que de la donnée SRD : en garder des copies locales
-        // revenait à entretenir une divergence.
-        const local = [...classes.values()].flatMap(classItem => Object.values(classItem?.system?.advancement ?? {})
+    it("l'équipement de départ octroyé vient des compendiums dnd5e, ou du compendium d'objets du module pour une arme", () => {
+        // L'armure n'est que de la donnée SRD : en garder des copies locales
+        // revenait à entretenir une divergence. L'arme, elle, est un objet FQ :
+        // celle du SRD n'a pas de coût en points d'action, et le moteur lui
+        // donnait son coût par défaut. Un octroi qui pointe vers un objet que
+        // le module ne livre pas ne donnerait rien au héros, sans un mot.
+        const weapons = new Set(documents(ITEMS_DIR).filter(doc => doc.type === "weapon").map(doc => doc._id));
+        const granted = [...classes.values()].flatMap(classItem => Object.values(classItem?.system?.advancement ?? {})
             .filter(a => a.type === "ItemGrant" && a.name === STARTING_EQUIPMENT_NAME)
             .flatMap(a => a.configuration?.items ?? [])
-            .filter(entry => !(entry.uuid ?? "").startsWith("Compendium.dnd5e."))
-            .map(entry => `${classItem.name} octroie ${entry.uuid || "rien"}`));
+            .map(entry => ({owner: classItem.name, uuid: entry.uuid ?? ""})));
+        const foreign = granted
+            .filter(({uuid}) => !uuid.startsWith("Compendium.dnd5e."))
+            .filter(({uuid}) => !uuid.startsWith(ITEMS_UUID) || !weapons.has(uuid.slice(ITEMS_UUID.length)))
+            .map(({owner, uuid}) => `${owner} octroie ${uuid || "rien"}`);
 
-        expect(local).toEqual([]);
+        expect(foreign).toEqual([]);
+        // Et chaque classe reçoit bien une arme FQ : la garde ci-dessus serait
+        // verte pour une classe restée sur une arme du SRD.
+        const unarmed = [...classes.keys()]
+            .filter(name => !granted.some(({owner, uuid}) => owner === name && uuid.startsWith(ITEMS_UUID)));
+
+        expect(unarmed).toEqual([]);
+    });
+
+    it("chaque arme du compendium d'objets porte un coût en points d'action", () => {
+        const free = documents(ITEMS_DIR)
+            .filter(doc => doc.type === "weapon")
+            .filter(doc => !Number.isInteger(doc.system?.fq?.action))
+            .map(doc => doc.name);
+
+        expect(free).toEqual([]);
     });
 
     it("l'équipement de départ des classes pointe vers les compendiums dnd5e", () => {
