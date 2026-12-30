@@ -1,5 +1,6 @@
 import {OPPORTUNITY_ATTACK_SETTING} from "../domain/engine/reaction/opportunity-attack.js";
 import {DISCARD_FOR_ACTION_SETTING} from "../domain/engine/discard-for-action.js";
+import {PAID_MOVEMENT_SETTING} from "../domain/engine/paid-movement.js";
 import {LINE_OF_SIGHT_SETTING} from "../domain/engine/shared/line-of-sight.js";
 import CharacterFrames from "../domain/interface/window/character-frames.js";
 import TokenResources from "../domain/interface/token-resources.js";
@@ -148,6 +149,18 @@ export function registerSettings() {
         // Désactivée par défaut : la fonctionnalité change l'économie d'un tour
         // de combat, elle doit être un choix explicite du MJ.
         default: false,
+        filePicker: false,  // set true with a String `type` to use a file picker input
+    });
+    game.settings.register(FqCardEngineModule.moduleName, PAID_MOVEMENT_SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.PaidMovementSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.PaidMovementSettingHint"),
+        scope: "world",     // "world" = sync to db, "client" = local storage
+        config: true,       // false if you dont want it to show in module config
+        type: Boolean,       // Number, Boolean, String,
+        // Activée par défaut : elle n'ouvre qu'un déplacement que le module
+        // fq-restrain-movement interdit, et ne fait rien sans lui. Le MJ qui
+        // veut une vitesse infranchissable la décoche.
+        default: true,
         filePicker: false,  // set true with a String `type` to use a file picker input
     });
     game.settings.register(FqCardEngineModule.moduleName, LINE_OF_SIGHT_SETTING, {

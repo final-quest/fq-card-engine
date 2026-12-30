@@ -37,6 +37,7 @@
     "src/hook/integration/dnd5e.hook.js",
     "src/hook/combat.hook.js",
     "src/hook/reaction.hook.js",
+    "src/hook/paid-movement.hook.js",
     "src/hook/prepared-card.hook.js",
     "src/hook/trading-cards.hook.js",
     "src/hook/render-token.hook.js",
