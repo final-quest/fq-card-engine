@@ -41,9 +41,9 @@ afterEach(resetRegistry);
 
 describe("Registre des classes FQ : état de départ", () => {
 
-    it("déclare les dix classes du moteur, libellés en clés de localisation", () => {
+    it("déclare les douze classes du moteur, libellés en clés de localisation", () => {
         expect(fqClassChoices()).toEqual(BASE_FQ_CLASSES);
-        expect(fqClassIds()).toHaveLength(10);
+        expect(fqClassIds()).toHaveLength(12);
         expect(Object.values(BASE_FQ_CLASSES).every(key => key.startsWith("FQCARDENGINE.Class"))).toBe(true);
     });
 
@@ -104,7 +104,7 @@ describe("Registre des classes FQ : retrait", () => {
         // Le cas du module de contenu séparé : sans lui, le sélecteur ne doit
         // plus offrir une classe dont aucune carte n'est installée.
         expect(unregisterFqClass("witch")).toBe(true);
-        expect(fqClassIds()).toHaveLength(9);
+        expect(fqClassIds()).toHaveLength(11);
         expect(fqClassChoices()).not.toHaveProperty("witch");
     });
 

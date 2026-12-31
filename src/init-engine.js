@@ -11,9 +11,12 @@ import WeaponProfile from "./domain/engine/roll/weapon-profile.js";
 import CardCondition from "./domain/engine/shared/card-condition.js";
 import CardEncyclopediaWindow from "./domain/interface/window/card-encyclopedia-window.js";
 import SpellbookWindow from "./domain/interface/window/spellbook-window.js";
+import CardSelection from "./domain/interface/window/card-selection.js";
 import ZoneWall from "./domain/engine/shared/zone-wall.js";
 import SideRoll from "./domain/engine/roll/side-roll.js";
 import LevelUp from "./domain/interface/advancement/level-up.js";
+import ClassLevelGates from "./domain/interface/advancement/class-level-gates.js";
+import {actorOf} from "./domain/trading/card-stacks.js";
 import MacroTargets from "./domain/engine/shared/macro-targets.js";
 import {socket} from "./hook/integration/socketlib.hook.js";
 import {
@@ -194,6 +197,44 @@ window.FqCardEngineModule = {
     },
 
     /**
+     * Fait passer un personnage DONNÉ par les préalables d'un niveau de classe :
+     * ce qu'un module de contenu lui fait faire AVANT qu'une classe n'arrive ou
+     * ne monte sur sa fiche — les boosters de l'Aventurier et de l'Arpenteur,
+     * dans FQ Card Engine Extended. Sans effet quand aucun préalable ne regarde
+     * cette classe (délégué à `ClassLevelGates.pass`).
+     *
+     * `levelUp` le fait déjà de lui-même. Cette entrée est celle des modules qui
+     * mènent LEUR PROPRE assistant d'avancement — la création d'un groupe de FQ
+     * Arcades — : à appeler AVANT l'assistant, chez un propriétaire du
+     * personnage, et ne pas l'ouvrir sur un retour false.
+     *
+     * @param {string} actorId   - L'id du personnage.
+     * @param {object} classItem - La classe qu'il prend (entrée de compendium) ou qu'il monte.
+     * @param {number} level     - Le niveau de classe qu'il s'apprête à atteindre.
+     *
+     * @returns {Promise<boolean>} False si un préalable retient le niveau — le
+     *          joueur y a renoncé ; true sinon.
+     */
+    passClassLevelGates(actorId, classItem, level) {
+        return ClassLevelGates.pass(actorOf(actorId), classItem, level);
+    },
+
+    /**
+     * Inscrit un préalable de niveau de classe : l'entrée des modules de contenu
+     * qui n'importent pas les fichiers du moteur (délégué à
+     * `ClassLevelGates.register`).
+     *
+     * @param {function(object, object, number): (boolean|Promise<boolean>)} gate
+     *        Reçoit le personnage, la classe et le niveau de classe visé ; rend
+     *        false pour retenir le niveau.
+     *
+     * @returns {function(): void} De quoi le désinscrire.
+     */
+    registerClassLevelGate(gate) {
+        return ClassLevelGates.register(gate);
+    },
+
+    /**
      * Entrée macro de la bibliothèque : ouvre le grimoire du personnage visé par
      * la macro, le même que le bouton de la barre de main. Avertit et n'ouvre
      * rien si son grimoire ou son deck manque (délégué à
@@ -250,6 +291,73 @@ window.FqCardEngineModule = {
      */
     deckCardsForActor(actorId) {
         return TradingCards.deckComposition(actorId);
+    },
+
+    /**
+     * Les cartes de classe qu'un personnage DONNÉ peut encore acquérir : celles
+     * des decks patrons de classe de tous les modules, moins celles qu'il a déjà
+     * dans son grimoire ou parmi ses acquisitions. Lecture seule : c'est
+     * l'entrée des modules qui composent un booster (FQ Card Engine Extended) et tirent
+     * dedans selon leurs propres règles — niveau, nombre, hasard (délégué à
+     * `TradingCards.classCardPool`).
+     *
+     * @param {string} [actorId] - L'id du personnage ; sans lui, tout le vivier.
+     *
+     * @returns {Promise<Array<{reference: string, name: string, level: number, classId: string}>>}
+     *          Une entrée par carte ; `reference` se donne telle quelle à
+     *          `offerLibraryCards` et à `grantCardsToActor`.
+     */
+    classCardPool(actorId) {
+        return TradingCards.classCardPool(actorId);
+    },
+
+    /**
+     * Propose des cartes à un personnage DONNÉ, dans le voile de sélection, et
+     * lui donne pour de bon celles qu'il retient : elles entrent dans son
+     * grimoire et y restent d'une reconstruction à l'autre. Le deck de combat
+     * n'est pas touché (délégué à `CardSelection.offerForLibrary`).
+     *
+     * @param {string}   actorId                     - L'id du personnage.
+     * @param {object}   options                     - Les options de l'offre.
+     * @param {string[]} options.cards               - Les références proposées.
+     * @param {number}   [options.count=1]           - Le nombre de cartes à retenir.
+     * @param {string}   [options.title]             - Le bandeau du voile.
+     * @param {boolean}  [options.cancellable=true]  - Si false, le joueur doit choisir.
+     * @param {number}   [options.columns]           - Le nombre de cartes par rangée : donné, toutes
+     *        les cartes tiennent à l'écran au lieu de défiler.
+     *
+     * @returns {Promise<string[]|null>} Les références acquises, ou null si rien
+     *          n'a été choisi.
+     */
+    offerLibraryCards(actorId, options) {
+        return CardSelection.offerForLibrary(actorId, options);
+    },
+
+    /**
+     * Donne des cartes de compendium à un personnage DONNÉ, sans rien lui
+     * demander : elles entrent dans son grimoire et y restent d'une
+     * reconstruction à l'autre (délégué à `TradingCards.grantCards`).
+     *
+     * @param {string}   actorId    - L'id du personnage.
+     * @param {string[]} references - Les références `compendium.deck.carte`.
+     *
+     * @returns {Promise<string[]>} Les références réellement acquises.
+     */
+    grantCardsToActor(actorId, references) {
+        return TradingCards.grantCards(actorId, references);
+    },
+
+    /**
+     * Les références des cartes qu'un personnage DONNÉ a acquises hors de ses
+     * niveaux de classe, dans l'ordre où il les a reçues (délégué à
+     * `TradingCards.acquiredReferences`).
+     *
+     * @param {string} actorId - L'id du personnage.
+     *
+     * @returns {string[]} Les références, vide sans acquisition.
+     */
+    acquiredCardsForActor(actorId) {
+        return TradingCards.acquiredReferences(actorId);
     },
 
     /**

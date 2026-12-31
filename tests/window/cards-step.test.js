@@ -1,5 +1,6 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from "vitest";
 import PackUtils from "../../src/core/utils/pack.utils.js";
+import CardGenerated from "../../src/domain/engine/shared/card-generated.js";
 import TradingCards, {DECK_TYPE, NEUTRAL_PATTERN_DECK_NAME} from "../../src/domain/trading/trading-cards.js";
 import DraftDeck from "../../src/domain/trading/draft-deck.js";
 import SpellbookView from "../../src/domain/interface/window/spellbook-view.js";
@@ -213,6 +214,24 @@ describe("CardsStep.readLibrary", () => {
             .toEqual(["Paume", "Rafale", "Vent", "Potion", "Second souffle"]);
         expect(library.cards.get("id-Vent").name).toBe("Vent");
         expect([...newNames]).toEqual(["Vent", "Second souffle"]);
+    });
+
+    it("ajoute les cartes acquises, et ne marque nouvelles que celles du niveau actuel", async () => {
+        const acquired = [
+            {reference: "ref-ancienne", at: 1},
+            {reference: "ref-booster", at: 2},
+            {reference: "ref-paume", at: 2}
+        ];
+        const cards = {"ref-ancienne": card("Ancienne", 1), "ref-booster": card("Booster", 3), "ref-paume": card("Paume", 1)};
+        vi.spyOn(CardGenerated, "resolveCompendiumCards")
+            .mockImplementation(async references => references.map(reference => cards[reference]));
+        const actor = {flags: {"fq-card-engine": {acquiredCards: acquired}}};
+
+        const {library, newNames} = await CardsStep.readLibrary({current: {Monk: 2}, target: {Monk: 3}, actor});
+
+        expect(library.cards.contents.map(entry => entry.name))
+            .toEqual(["Paume", "Rafale", "Vent", "Potion", "Second souffle", "Ancienne", "Booster"]);
+        expect([...newNames]).toEqual(["Vent", "Second souffle", "Booster"]);
     });
 });
 

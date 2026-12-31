@@ -1,5 +1,12 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import LevelUp from "../../src/domain/interface/advancement/level-up.js";
+import ClassLevelGates from "../../src/domain/interface/advancement/class-level-gates.js";
+
+// Les préalables ont leurs propres tests (`class-level-gates.test.js`) : ici,
+// seul compte QUAND la montée de niveau y passe, et ce qu'elle fait de leur
+// réponse. Un préalable est inscrit, comme le ferait un module de contenu.
+const gate = vi.fn(async () => true);
+ClassLevelGates.register(gate);
 import {MAX_CLASS_LEVEL, MIN_MULTICLASS_LEVEL} from "../../src/domain/classes.js";
 
 /**
@@ -81,6 +88,7 @@ beforeEach(() => {
             }
         }
     };
+    gate.mockClear().mockResolvedValue(true);
     prompt = vi.fn(async () => null);
     foundry.applications.api.DialogV2 = {prompt};
     foundry.utils.isEmpty = value => !value || Object.keys(value).length === 0;
@@ -247,6 +255,35 @@ describe("LevelUp.raiseClass", () => {
 
         expect(ui.notifications.error).toHaveBeenCalledWith("FQCARDENGINE.LevelUpClassNotFound");
     });
+
+    it("passe par les préalables du niveau que la classe atteint AVANT l'assistant", async () => {
+        const monk = fqClass("m", "monk", 2);
+        const actor = makeActor({classes: [monk]});
+
+        expect(await LevelUp.raiseClass(actor, monk)).toBe(manager);
+
+        expect(gate).toHaveBeenCalledWith(actor, monk, 3);
+        expect(gate.mock.invocationCallOrder[0])
+            .toBeLessThan(dnd5e.applications.advancement.AdvancementManager.forLevelChange.mock.invocationCallOrder[0]);
+    });
+
+    it("n'engage rien quand un préalable retient le niveau", async () => {
+        gate.mockResolvedValue(false);
+        const monk = fqClass("m", "monk", 2);
+
+        expect(await LevelUp.raiseClass(makeActor({classes: [monk]}), monk)).toBe(false);
+
+        expect(dnd5e.applications.advancement.AdvancementManager.forLevelChange).not.toHaveBeenCalled();
+        expect(monk.update).not.toHaveBeenCalled();
+    });
+
+    it("ne passe par aucun préalable pour une classe au plafond", async () => {
+        const monk = fqClass("m", "monk", MAX_CLASS_LEVEL);
+
+        await LevelUp.raiseClass(makeActor({classes: [monk]}), monk);
+
+        expect(gate).not.toHaveBeenCalled();
+    });
 });
 
 describe("LevelUp.addClass", () => {
@@ -269,6 +306,26 @@ describe("LevelUp.addClass", () => {
         expect(actor.createEmbeddedDocuments).toHaveBeenCalledWith("Item",
             [expect.objectContaining({system: expect.objectContaining({levels: 1})})]);
         expect(ui.notifications.info).toHaveBeenCalledWith(expect.stringContaining("FQCARDENGINE.LevelUpClassAdded"));
+    });
+
+    it("passe par les préalables du niveau 1 sur l'entrée de compendium, AVANT l'assistant", async () => {
+        const actor = makeActor();
+
+        await LevelUp.addClass(actor, "Compendium.fq.classes.Item.trapper");
+
+        expect(gate).toHaveBeenCalledWith(actor, {name: "TRAPPER", identifier: "trapper"}, 1);
+        expect(gate.mock.invocationCallOrder[0])
+            .toBeLessThan(dnd5e.applications.advancement.AdvancementManager.forNewItem.mock.invocationCallOrder[0]);
+    });
+
+    it("ne prend pas la classe quand un préalable retient le niveau", async () => {
+        gate.mockResolvedValue(false);
+        const actor = makeActor();
+
+        expect(await LevelUp.addClass(actor, "Compendium.fq.classes.Item.trapper")).toBe(false);
+
+        expect(dnd5e.applications.advancement.AdvancementManager.forNewItem).not.toHaveBeenCalled();
+        expect(actor.createEmbeddedDocuments).not.toHaveBeenCalled();
     });
 
     it("signale une classe disparue du compendium", async () => {

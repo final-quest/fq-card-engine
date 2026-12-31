@@ -3,6 +3,14 @@ import {MAX_CLASS_LEVEL} from "../classes.js";
 import {sampleItems} from "../../core/utils/random.utils.js";
 import PackUtils from "../../core/utils/pack.utils.js";
 import {actorOf, DECK_TYPE, findStack, HAND_TYPE, PILE_TYPE, SPELLBOOK_TYPE} from "./card-stacks.js";
+import {
+    ACQUIRED_FLAG,
+    addAcquired,
+    cardReference,
+    mergeByName,
+    readAcquired,
+    resolveAcquired
+} from "./acquired-cards.js";
 
 // Les types FQ de jeux de cartes vivent dans `card-stacks.js`, sans dépendance :
 // le contexte d'acteur en a besoin sans pouvoir importer ce module-ci. Ils sont
@@ -15,6 +23,20 @@ export {DECK_TYPE, HAND_TYPE, PILE_TYPE, SPELLBOOK_TYPE} from "./card-stacks.js"
  * niveaux de ses classes FQ), pas au niveau d'une classe particulière.
  */
 export const NEUTRAL_PATTERN_DECK_NAME = "Neutral Base";
+
+/**
+ * Le nom du compendium des decks patrons, dans tous les modules qui en
+ * fournissent un (cf. `PackUtils.packsNamed`).
+ */
+const PATTERN_PACK_NAME = "decks-pattern-fq8";
+
+/**
+ * Le suffixe du deck patron d'une classe (`"Monk Base"`) : seuls ces decks, et
+ * le deck neutre, portent des cartes de grimoire. Les autres decks du
+ * compendium (`"… Generated"`, runes) ne tiennent que des cartes fabriquées en
+ * combat.
+ */
+const CLASS_PATTERN_SUFFIX = " Base";
 
 /**
  * Niveau des cartes de départ : le premier niveau du jeu. Le deck de combat
@@ -330,7 +352,7 @@ export default class TradingCards {
         const allFQClasses = Constants.actorFQClasses(actor);
         const mainClass = allFQClasses.find(c => c.system.isOriginalClass);
 
-        const compendium = await PackUtils.documentsFrom("decks-pattern-fq8");
+        const compendium = await PackUtils.documentsFrom(PATTERN_PACK_NAME);
         const nameOriginDeck = mainClass?.name + " Base";
         const originDeck = compendium.find(pack => pack.name === nameOriginDeck);
         if (!mainClass || !originDeck) {
@@ -369,7 +391,11 @@ export default class TradingCards {
             await Cards.deleteDocuments([spellBook.id]);
         }
 
-        const allCards = TradingCards.unlockedCards(compendium, newClassLevels);
+        // Ce que le personnage a acquis hors de ses niveaux de classe (booster,
+        // récompense) rejoint ce que ses niveaux débloquent : sans cette
+        // relecture, la reconstruction l'effacerait du grimoire.
+        const acquired = (await resolveAcquired(readAcquired(actor))).map(({card}) => card);
+        const allCards = mergeByName(TradingCards.unlockedCards(compendium, newClassLevels), acquired);
         const neutralDeck = compendium.find(pack => pack.name === NEUTRAL_PATTERN_DECK_NAME);
         const neutralCards = neutralDeck ? [...neutralDeck.cards] : [];
         const newGlobalLevel = Object.values(newClassLevels).reduce((sum, level) => sum + level, 0);
@@ -425,7 +451,12 @@ export default class TradingCards {
         if (!deck) {
             // Cartes de départ et plancher ne sont calculés QUE sur ce chemin :
             // un deck déjà né n'y repasse jamais.
-            const startingCards = TradingCards.buildStartingCards([...(originDeck.cards ?? []), ...neutralCards]);
+            // Les cartes acquises AVANT la naissance du deck en sont des cartes
+            // de départ, quel que soit leur niveau : un personnage qui tient ses
+            // cartes d'un booster plutôt que d'un deck patron ne naît pas les
+            // mains vides.
+            const startingCards = TradingCards.buildStartingCards(
+                [...(originDeck.cards ?? []), ...neutralCards], acquired);
             let deckName = game.i18n.localize("FQCARDENGINE.DeckPrefixName") + actor.name;
             deck = await Cards.create({
                 ...originDeck,
@@ -446,7 +477,10 @@ export default class TradingCards {
 
         // Retire du deck uniquement les cartes concernées par la baisse de niveau
         if (cardsToRemove.length) {
-            const removeNames = new Set(cardsToRemove.map(rc => rc.name));
+            // Une carte acquise reste au personnage quoi qu'il arrive à ses
+            // niveaux : elle ne tient pas à eux.
+            const acquiredNames = new Set(acquired.map(card => card.name));
+            const removeNames = new Set(cardsToRemove.map(rc => rc.name).filter(name => !acquiredNames.has(name)));
             const removeInDeck = deck.cards.filter(c => removeNames.has(c.name));
             await TradingCards.deleteCardsForDeck(deck, removeInDeck);
         }
@@ -492,6 +526,116 @@ export default class TradingCards {
     }
 
     /**
+     * Le niveau global d'un personnage : la somme des niveaux de ses classes FQ,
+     * celui auquel se débloquent les cartes neutres.
+     *
+     * @param {object} [actor] - Le personnage.
+     *
+     * @returns {number} Le niveau global, zéro sans classe FQ.
+     */
+    static globalLevel(actor) {
+        return Object.values(TradingCards.classLevels(Constants.actorFQClasses(actor)))
+            .reduce((sum, level) => sum + level, 0);
+    }
+
+    /**
+     * Les références des cartes qu'un personnage a acquises hors de ses niveaux
+     * de classe, dans l'ordre où il les a reçues.
+     *
+     * @param {string} actorId - L'id du personnage.
+     *
+     * @returns {string[]} Les références `compendium.deck.carte`, vide sans acquisition.
+     */
+    static acquiredReferences(actorId) {
+        return readAcquired(actorOf(actorId)).map(entry => entry.reference);
+    }
+
+    /**
+     * Les cartes de classe que les compendiums proposent : celles des decks
+     * patrons de classe (`"<Classe> Base"`) de tous les modules, sans le deck
+     * neutre — que tout personnage débloque déjà par son niveau global — ni les
+     * decks de cartes fabriquées en combat. Une carte portée par deux decks n'y
+     * figure qu'une fois, celle du premier deck lu (cf. `PackUtils.packsNamed`).
+     *
+     * Pour un personnage donné, les cartes qu'il a déjà — dans son grimoire ou
+     * parmi ses acquisitions — sont écartées : c'est le vivier de ce qu'il peut
+     * encore acquérir. Lecture seule ; c'est l'appelant qui tire dedans.
+     *
+     * @param {string} [actorId] - L'id du personnage ; sans lui, tout le vivier.
+     *
+     * @returns {Promise<Array<{reference: string, name: string, level: number, classId: string}>>}
+     *          Une entrée par carte, dans l'ordre des decks.
+     */
+    static async classCardPool(actorId) {
+        const known = new Set([...(findStack(actorId, SPELLBOOK_TYPE)?.cards ?? [])].map(card => card.name));
+        const acquired = new Set(TradingCards.acquiredReferences(actorId));
+        const pool = [];
+        for (const deck of await PackUtils.documentsFrom(PATTERN_PACK_NAME)) {
+            if (!deck.name?.endsWith(CLASS_PATTERN_SUFFIX) || deck.name === NEUTRAL_PATTERN_DECK_NAME) {
+                continue;
+            }
+            for (const card of deck.cards ?? []) {
+                const reference = cardReference(card);
+                if (!reference || known.has(card.name) || acquired.has(reference)) {
+                    continue;
+                }
+                known.add(card.name);
+                pool.push({
+                    reference,
+                    name: card.name,
+                    level: Number(card.system?.fq?.level) || 0,
+                    classId: card.system?.fq?.class ?? ""
+                });
+            }
+        }
+        return pool;
+    }
+
+    /**
+     * Donne des cartes de compendium à un personnage, POUR DE BON : elles sont
+     * retenues sur sa fiche (cf. `acquired-cards.js`), entrent dans son
+     * grimoire s'il en a un, et y reviennent à chaque reconstruction. Le deck de
+     * combat n'est pas touché — sa composition appartient au joueur —, sauf à sa
+     * naissance, où les cartes déjà acquises comptent parmi ses cartes de départ.
+     *
+     * Une carte déjà acquise, ou une référence qui ne se résout pas, est ignorée.
+     * Mené par un propriétaire du personnage : la fiche et le grimoire portent
+     * les mêmes droits.
+     *
+     * @param {string}   actorId    - L'id du personnage.
+     * @param {string[]} references - Les références `compendium.deck.carte` à donner.
+     *
+     * @returns {Promise<string[]>} Les références réellement acquises, en forme canonique.
+     */
+    static async grantCards(actorId, references) {
+        const actor = actorOf(actorId);
+        if (!actor) {
+            return [];
+        }
+        const cards = (await resolveAcquired((references ?? []).map(reference => ({reference, at: 0}))))
+            .map(({card}) => card);
+        const byReference = new Map(cards.map(card => [cardReference(card), card]));
+        byReference.delete(null);
+        const {entries, added} = addAcquired(readAcquired(actor), [...byReference.keys()],
+            TradingCards.globalLevel(actor));
+        if (!added.length) {
+            return [];
+        }
+        await actor.setFlag(globalThis.FqCardEngineModule?.moduleName ?? "fq-card-engine", ACQUIRED_FLAG, entries);
+
+        const spellBook = findStack(actorId, SPELLBOOK_TYPE);
+        if (spellBook) {
+            const present = new Set([...spellBook.cards].map(card => card.name));
+            const missing = added.map(reference => byReference.get(reference))
+                .filter(card => !present.has(card.name));
+            if (missing.length) {
+                await TradingCards.createCardsForDeck(spellBook, missing);
+            }
+        }
+        return added;
+    }
+
+    /**
      * Cartes de départ d'un deck de combat : tous les exemplaires
      * (`maxSameCard`, 1 à défaut) de chaque carte de niveau
      * {@link STARTING_CARD_LEVEL} des patrons fournis — celui de la classe FQ
@@ -500,15 +644,25 @@ export default class TradingCards {
      * longueur est le plancher du deck. Des patrons sans carte de premier
      * niveau donnent un tableau vide, donc aucun plancher.
      *
-     * @param {Card[]|object[]} patternCards - Les cartes des decks patrons de départ.
+     * Les cartes ACQUISES avant la naissance du deck (cf. `acquired-cards.js`)
+     * en sont des cartes de départ QUEL QUE SOIT LEUR NIVEAU : le personnage
+     * les a choisies pour jouer avec. Un booster tiré à tous les niveaux — celui
+     * de l'Arpenteur — donnerait sinon un deck vide à un personnage qui vient
+     * de garder cinq cartes. Une carte acquise que les patrons portent déjà ne
+     * compte qu'une fois.
+     *
+     * @param {Card[]|object[]} patternCards   - Les cartes des decks patrons de départ.
+     * @param {Card[]|object[]} [acquiredCards] - Les cartes que le personnage a déjà acquises.
      *
      * @returns {object[]} Les cartes de départ, un élément par exemplaire.
      */
-    static buildStartingCards(patternCards) {
+    static buildStartingCards(patternCards, acquiredCards = []) {
+        const acquired = (acquiredCards ?? []).filter(Boolean);
+        const kept = new Set(acquired.map(card => card.name));
         const startingCards = [];
-        for (const card of patternCards ?? []) {
-            if (Number(card?.system?.fq?.level) !== STARTING_CARD_LEVEL) continue;
-            const rawMax = card.system.fq.maxSameCard;
+        for (const card of mergeByName((patternCards ?? []).filter(Boolean), acquired)) {
+            if (!kept.has(card.name) && Number(card.system?.fq?.level) !== STARTING_CARD_LEVEL) continue;
+            const rawMax = card.system?.fq?.maxSameCard;
             const max = Number.isFinite(rawMax) ? rawMax : 1;
             for (let i = 0; i < max; i++) {
                 startingCards.push(card);

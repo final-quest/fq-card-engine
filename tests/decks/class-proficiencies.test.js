@@ -59,11 +59,11 @@ const classes = new Map(documents(CLASSES_DIR)
 describe("Maîtrises des classes et des héros de départ", () => {
 
     it("balaie effectivement des classes et des héros", () => {
-        // Compté sur ce que le module livre, et non figé à neuf : les classes
-        // étendues vivent dans `fq-card-engine-extended` alors que TOUS les héros
-        // de départ restent ici. Les deux nombres diffèrent donc légitimement.
+        // Compté sur ce que le module livre, et non figé à trois : chaque module
+        // livre les héros de départ de SES classes, et ceux des classes étendues
+        // vivent avec elles dans `fq-card-engine-extended`.
         expect(classes.size).toBeGreaterThan(0);
-        expect(heroes.length).toBeGreaterThanOrEqual(classes.size);
+        expect(heroes.length).toBe(classes.size);
     });
 
     it("les héros de départ sont livrés sans classe ni maîtrise", () => {
@@ -93,16 +93,17 @@ describe("Maîtrises des classes et des héros de départ", () => {
         expect(carried).toEqual([]);
     });
 
-    it("chaque classe livrée a un héros de départ du même nom", () => {
-        // Sens inversé à dessein. Un héros sans classe est désormais NORMAL : les
-        // héros des classes étendues restent livrés ici en vitrine, leur classe
-        // étant partie dans `fq-card-engine-extended`. L'inverse, en revanche, reste
-        // une anomalie : une classe livrée sans son héros ne serait pas jouable
-        // depuis le compendium des starters.
+    it("chaque classe livrée a un héros de départ du même nom, et chaque héros sa classe", () => {
+        // Les deux sens comptent. Une classe livrée sans son héros ne serait pas
+        // jouable depuis le compendium des starters ; un héros livré sans sa
+        // classe n'aurait rien à jouer — ceux des classes étendues sont partis
+        // avec elles dans `fq-card-engine-extended`.
         const heroNames = new Set(heroes.map(hero => hero.name));
         const classesWithoutHero = [...classes.keys()].filter(name => !heroNames.has(name));
+        const heroesWithoutClass = [...heroNames].filter(name => !classes.has(name));
 
         expect(classesWithoutHero).toEqual([]);
+        expect(heroesWithoutClass).toEqual([]);
     });
 
     it("une fois sa classe ajoutée, aucun héros ne porte une armure sans l'entraînement correspondant", () => {

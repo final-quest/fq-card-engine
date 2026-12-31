@@ -63,6 +63,7 @@ describe("CardFqSystem.defineSchema", () => {
         expect(CardFqSystem.defineSchema().fq.class.choices).toEqual(CardFqSystem.CLASS_CHOICE);
         expect(CardFqSystem.defineSchema().fq.class.choices).toEqual({
             "neutral": "FQCARDENGINE.ClassNeutral",
+            "adventurer": "FQCARDENGINE.ClassAdventurer",
             "elementalist": "FQCARDENGINE.ClassElementalist",
             "fencing-master": "FQCARDENGINE.ClassFencingMaster",
             "guardian": "FQCARDENGINE.ClassGuardian",
@@ -70,6 +71,7 @@ describe("CardFqSystem.defineSchema", () => {
             "monk": "FQCARDENGINE.ClassMonk",
             "runic-warrior": "FQCARDENGINE.ClassRunicWarrior",
             "trapper": "FQCARDENGINE.ClassTrapper",
+            "wayfarer": "FQCARDENGINE.ClassWayfarer",
             "white-mage": "FQCARDENGINE.ClassWhiteMage",
             "witch": "FQCARDENGINE.ClassWitch",
         });

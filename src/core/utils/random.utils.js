@@ -11,14 +11,16 @@
  *
  * @param {*[]}    items - Le vivier de départ.
  * @param {number} count - Le nombre d'éléments souhaité.
+ * @param {Function} [rng=Math.random] - Générateur dans [0, 1[ ; à passer pour
+ *        rejouer le même tirage (un test, un booster).
  *
  * @returns {*[]} Les éléments tirés (au plus `count`, sans doublon).
  */
-export function sampleItems(items, count) {
+export function sampleItems(items, count, rng = Math.random) {
     const pool = [...items];
     const n = Math.max(0, Math.min(count, pool.length));
     for (let i = 0; i < n; i++) {
-        const j = i + Math.floor(Math.random() * (pool.length - i));
+        const j = i + Math.floor(rng() * (pool.length - i));
         [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     return pool.slice(0, n);

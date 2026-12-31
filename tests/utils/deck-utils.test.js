@@ -5,6 +5,7 @@ import TradingCards, {
     SPELLBOOK_TYPE
 } from "../../src/domain/trading/trading-cards.js";
 import Constants from "../../src/domain/constants.js";
+import CardGenerated from "../../src/domain/engine/shared/card-generated.js";
 import PlayCard from "../../src/domain/engine/play-card.js";
 
 const createEmbeddedDocumentsMock = vi.fn();
@@ -468,6 +469,26 @@ describe("TradingCards", () => {
                 .toEqual([first, first, first, second]);
         });
 
+        it("buildStartingCards : les cartes déjà acquises sont de départ quel que soit leur niveau", () => {
+            const first = {name: "First", system: {fq: {level: 1, maxSameCard: 2}}};
+            const later = {name: "Later", system: {fq: {level: 2, maxSameCard: 4}}};
+            const kept = {name: "Kept", system: {fq: {level: 12, maxSameCard: 3}}};
+            const plain = {name: "Plain", system: {fq: {level: 7}}};
+
+            expect(TradingCards.buildStartingCards([first, later], [kept, plain]))
+                .toEqual([first, first, kept, kept, kept, plain]);
+        });
+
+        it("buildStartingCards : une carte acquise que le patron porte déjà ne compte qu'une fois", () => {
+            const first = {name: "First", system: {fq: {level: 1, maxSameCard: 2}}};
+            const later = {name: "Later", system: {fq: {level: 2}}};
+
+            expect(TradingCards.buildStartingCards([first, later], [{...first}, {...later}]))
+                .toEqual([first, first, later]);
+            expect(TradingCards.buildStartingCards([first], undefined)).toEqual([first, first]);
+            expect(TradingCards.buildStartingCards(undefined, [later])).toEqual([later]);
+        });
+
         it("buildStartingCards : patron vide, absent ou sans carte de niveau 1", () => {
             expect(TradingCards.buildStartingCards([])).toEqual([]);
             expect(TradingCards.buildStartingCards(undefined)).toEqual([]);
@@ -927,6 +948,34 @@ describe("TradingCards", () => {
             expect(Cards.create).toHaveBeenCalledWith(expect.objectContaining({
                 type: "deck",
                 system: expect.objectContaining({fq: expect.objectContaining({type: "DECK", owner: "user1"})})
+            }));
+        });
+
+        it("garde les cartes acquises dans le grimoire, et en fait des cartes de départ à la naissance du deck", async () => {
+            const mainClass = {name: "Adventurer", system: {isOriginalClass: true, levels: 1}};
+            game.user.character = {
+                id: "user1",
+                name: "CharacterName",
+                flags: {"fq-card-engine": {acquiredCards: [{reference: "ref-lame", at: 0}, {reference: "ref-ultime", at: 0}]}}
+            };
+            vi.spyOn(Constants, "actorFQClasses").mockReturnValue([mainClass]);
+            const lame = {name: "Lame", system: {fq: {level: 1, maxSameCard: 2}}};
+            const ultime = {name: "Ultime", system: {fq: {level: 6, maxSameCard: 1}}};
+            vi.spyOn(CardGenerated, "resolveCompendiumCards").mockResolvedValue([lame, ultime]);
+            // Une classe sans carte à elle : son deck patron est vide.
+            game.packs.get = vi.fn(() => ({
+                getDocuments: vi.fn().mockResolvedValue([{name: "Adventurer Base", system: {}, cards: []}])
+            }));
+
+            await TradingCards.updateDeckForActor("user1");
+
+            // Le grimoire reçoit tout ce qui est acquis, quel qu'en soit le niveau.
+            expect(TradingCards.createCardsForDeck).toHaveBeenCalledWith(expect.anything(), [lame, ultime]);
+            // Le deck naît avec les exemplaires de TOUTES les acquisitions, quel
+            // qu'en soit le niveau, et son plancher les compte.
+            expect(TradingCards.createCardsForDeck).toHaveBeenCalledWith(expect.anything(), [lame, lame, ultime]);
+            expect(Cards.create).toHaveBeenCalledWith(expect.objectContaining({
+                system: expect.objectContaining({fq: expect.objectContaining({type: "DECK", minSize: 3})})
             }));
         });
 

@@ -329,6 +329,8 @@
   "FQCARDENGINE.EncyclopediaGeneratedTooltip": "Carte générée par une autre carte : aucune montée de niveau ne la débloque",
   "FQCARDENGINE.EncyclopediaHelpLine": "Survolez une carte pour la lire en grand · La pastille verte signale une carte générée par une autre carte",
   "FQCARDENGINE.ClassNeutral": "Neutre",
+  "FQCARDENGINE.ClassAdventurer": "Aventurier",
+  "FQCARDENGINE.ClassWayfarer": "Arpenteur",
   "FQCARDENGINE.ClassElementalist": "Élémentaliste",
   "FQCARDENGINE.ClassFencingMaster": "Maître d'Armes",
   "FQCARDENGINE.ClassGuardian": "Gardien",

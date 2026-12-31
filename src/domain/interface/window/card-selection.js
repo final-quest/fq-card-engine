@@ -1,6 +1,8 @@
 import Constants from "../../constants.js";
 import CardGenerated from "../../engine/shared/card-generated.js";
 import TradingCards, {DECK_TYPE, PILE_TYPE, SPELLBOOK_TYPE} from "../../trading/trading-cards.js";
+import {cardReference} from "../../trading/acquired-cards.js";
+import {actorOf} from "../../trading/card-stacks.js";
 import DisplayCard from "../card-svg/display-card.js";
 import CardDestruction from "./card-destruction.js";
 import UiSound from "../ui-sound.js";
@@ -263,10 +265,13 @@ export default class CardSelection {
      * @param {boolean} [options.cancellable=true]  - Si false, l'annulation est impossible.
      * @param {string}  [options.title]             - Le bandeau du voile (défaut : « choisissez N cartes »).
      * @param {boolean} [options.consume=false]     - Si true, les cartes choisies se consument avant la fermeture.
+     * @param {number}  [options.columns]           - Le nombre de cartes par rangée. Donné, TOUTES les cartes
+     *        tiennent à l'écran, réduites s'il le faut, au lieu de défiler par rangées de cinq : c'est ce
+     *        que demande un booster, qui se lit d'un regard. Celle qu'on survole grossit alors pour se lire.
      *
      * @returns {Promise<Card[]|null>} Les cartes choisies, ou null si annulé.
      */
-    static async openSelectionVeil(cards, count, {cancellable = true, title, consume = false} = {}) {
+    static async openSelectionVeil(cards, count, {cancellable = true, title, consume = false, columns} = {}) {
         const overlay = document.createElement("div");
         overlay.className = "fq-card-selection-overlay";
 
@@ -282,12 +287,30 @@ export default class CardSelection {
         // Taille responsive : jusqu'à 5 cartes par rangée à pleine taille, le
         // stage replie au-delà (budget hauteur réduit dès 2 rangées pour
         // limiter le défilement) ; bandeau et boutons gardent leur place.
-        const perRow = Math.min(cards.length, 5);
+        const fitted = Number.isInteger(columns) && columns > 0;
+        const perRow = Math.min(cards.length, fitted ? columns : 5);
         const rows = Math.ceil(cards.length / perRow);
-        const scaleByHeight = (window.innerHeight * (rows > 1 ? 0.38 : 0.55)) / 130;
+        // Rangées imposées : la hauteur se partage entre elles, espacement compris.
+        const scaleByHeight = fitted
+            ? (window.innerHeight * 0.64) / (rows * 130 * 1.14)
+            : (window.innerHeight * (rows > 1 ? 0.38 : 0.55)) / 130;
         const scaleByWidth = (window.innerWidth * 0.9) / (perRow * 94 * 1.15);
-        const scale = Math.max(1.4, Math.min(scaleByHeight, scaleByWidth, 4.5));
+        const floor = fitted ? 1.2 : 1.4;
+        const wanted = Math.min(scaleByHeight, scaleByWidth, 4.5);
+        const scale = Math.max(floor, wanted);
         stage.style.setProperty("--fq-scale", scale);
+        if (fitted) {
+            // La largeur d'une rangée, espacements compris, et pas une carte de
+            // plus : le repli se fait où il est demandé.
+            stage.style.maxWidth = `${Math.ceil(94 * scale * (perRow * 1.1 + 0.3))}px`;
+            // Des cartes nombreuses sont petites. Quand l'écran les tient toutes
+            // à la taille voulue — rien ne défile —, celle qu'on survole grossit
+            // pour se lire, quitte à déborder du cadre. Sur un écran trop petit
+            // la taille plancher l'emporte, le cadre défile, et rien ne déborde.
+            if (wanted >= floor) {
+                stage.classList.add("fq-card-selection-stage--fitted");
+            }
+        }
 
         const selected = new Set();
 
@@ -476,6 +499,55 @@ export default class CardSelection {
             return null;
         }
         return CardSelection.applySelection(chosen, destination, stacks);
+    }
+
+    /**
+     * Propose des cartes à un personnage DONNÉ et lui donne POUR DE BON celles
+     * qu'il retient : elles entrent dans son grimoire et y restent d'une
+     * reconstruction à l'autre (cf. `TradingCards.grantCards`). C'est le booster
+     * d'un « deck builder » : l'appelant tire les cartes à proposer, le moteur
+     * les montre et retient le choix.
+     *
+     * Contrairement à {@link CardSelection.chooseCards}, rien ne va au deck de
+     * combat — sa composition reste au joueur — et le personnage n'a pas besoin
+     * d'avoir déjà ses jeux : un personnage sans classe garde ce qu'il a choisi
+     * sur sa fiche, et son grimoire naîtra avec.
+     *
+     * Le nombre à choisir est ramené à ce qui est réellement proposé : une
+     * référence qui ne se résout plus ne bloque pas les autres.
+     *
+     * @param {string}   actorId                     - L'id du personnage.
+     * @param {object}   options                     - Les options de l'offre.
+     * @param {string[]} options.cards               - Les références `compendium.deck.carte` proposées.
+     * @param {number}   [options.count=1]           - Le nombre de cartes à retenir.
+     * @param {string}   [options.title]             - Le bandeau du voile.
+     * @param {boolean}  [options.cancellable=true]  - Si false, le joueur doit choisir.
+     * @param {number}   [options.columns]           - Le nombre de cartes par rangée (cf. `openSelectionVeil`).
+     *
+     * @returns {Promise<string[]|null>} Les références acquises (vide si le
+     *          personnage les avait déjà), ou null si rien n'a été choisi :
+     *          offre annulée, vide ou irréalisable.
+     */
+    static async offerForLibrary(actorId, {cards = [], count = 1, title, cancellable = true, columns} = {}) {
+        if (!Number.isInteger(count) || count < 1) {
+            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningMsgChooseCardsInvalidArgs"));
+            return null;
+        }
+        if (actorOf(actorId)?.isOwner !== true) {
+            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningNoPlayableActor"));
+            return null;
+        }
+        const pool = await CardSelection.resolveCardPool(cards);
+        if (!pool.cards.length) {
+            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningMsgChooseCardsNoCandidates"));
+            return null;
+        }
+        const chosen = await CardSelection.openSelectionVeil(
+            pool.cards, Math.min(count, pool.cards.length), {cancellable, title, columns});
+        if (!chosen) {
+            return null;
+        }
+        return TradingCards.grantCards(actorId, chosen.map(card => cardReference(card)).filter(Boolean));
     }
 
     /**

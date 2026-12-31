@@ -50,6 +50,7 @@ export const MIN_MULTICLASS_LEVEL = 4;
  */
 export const BASE_FQ_CLASSES = Object.freeze({
     "neutral": "FQCARDENGINE.ClassNeutral",
+    "adventurer": "FQCARDENGINE.ClassAdventurer",
     "elementalist": "FQCARDENGINE.ClassElementalist",
     "fencing-master": "FQCARDENGINE.ClassFencingMaster",
     "guardian": "FQCARDENGINE.ClassGuardian",
@@ -57,6 +58,7 @@ export const BASE_FQ_CLASSES = Object.freeze({
     "monk": "FQCARDENGINE.ClassMonk",
     "runic-warrior": "FQCARDENGINE.ClassRunicWarrior",
     "trapper": "FQCARDENGINE.ClassTrapper",
+    "wayfarer": "FQCARDENGINE.ClassWayfarer",
     "white-mage": "FQCARDENGINE.ClassWhiteMage",
     "witch": "FQCARDENGINE.ClassWitch"
 });
@@ -67,10 +69,14 @@ export const BASE_FQ_CLASSES = Object.freeze({
  * d'une barre de main réponde à celui des cartes qu'elle tient.
  *
  * La classe neutre n'y figure pas : sa texture est un parchemin gris, que rien
- * ne distingue, et l'or du module lui sert de couleur.
+ * ne distingue, et l'or du module lui sert de couleur. L'Aventurier et
+ * l'Arpenteur n'ont ni carte ni texture à eux — leur bibliothèque vient des
+ * autres classes — : la couleur du premier est celle du cuir de voyage, celle
+ * du second le vert des cartes d'arpentage.
  * @type {Object<string, string>}
  */
 export const BASE_FQ_CLASS_COLORS = Object.freeze({
+    "adventurer": "#c9b27a",
     "elementalist": "#c25a56",
     "fencing-master": "#a3947f",
     "guardian": "#ee9759",
@@ -78,6 +84,7 @@ export const BASE_FQ_CLASS_COLORS = Object.freeze({
     "monk": "#6f9bd2",
     "runic-warrior": "#b7d8f1",
     "trapper": "#7b925a",
+    "wayfarer": "#7fa98c",
     "white-mage": "#e2cc79",
     "witch": "#7d5692"
 });

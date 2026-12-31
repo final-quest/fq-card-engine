@@ -22,6 +22,7 @@ import PackUtils from "../../../core/utils/pack.utils.js";
 import Constants from "../../constants.js";
 import {PATTERN_PACK_NAME} from "../../engine/shared/card-encyclopedia.js";
 import {isFqClass} from "../../engine/shared/class-progression.js";
+import {isRecent, mergeByName, readAcquired, resolveAcquired} from "../../trading/acquired-cards.js";
 import DraftDeck from "../../trading/draft-deck.js";
 import TradingCards, {DECK_TYPE} from "../../trading/trading-cards.js";
 import SpellbookView from "../window/spellbook-view.js";
@@ -264,17 +265,31 @@ export default class CardsStep {
 
     /**
      * La bibliothèque de l'étape : les cartes que débloquent les niveaux visés,
-     * lues dans les decks patrons comme le fait la reconstruction du grimoire, et
-     * les noms de celles que la montée apporte.
+     * lues dans les decks patrons comme le fait la reconstruction du grimoire,
+     * celles que le personnage a acquises par ailleurs (cf. `acquired-cards.js`),
+     * et les noms de celles que la montée apporte.
      *
-     * @param {{current: Record<string, number>, target: Record<string, number>}} plan - Les niveaux avant et après.
+     * Une carte acquise depuis le dernier niveau pris — le booster ouvert juste
+     * avant cette montée — est « nouvelle » au même titre qu'une carte débloquée :
+     * c'est elle que le joueur vient chercher ici. Acquise plus tôt, elle est
+     * connue.
+     *
+     * @param {{current: Record<string, number>, target: Record<string, number>, actor: ?object}} plan
+     *        Les niveaux avant et après, et le personnage qui monte.
      *
      * @returns {Promise<{library: {cards: {contents: object[], get: Function}}, newNames: Set<string>}>}
      */
     static async readLibrary(plan) {
         const patterns = await PackUtils.documentsFrom(PATTERN_PACK_NAME);
-        const cards = TradingCards.unlockedCards(patterns, plan.target);
+        const acquired = await resolveAcquired(readAcquired(plan.actor));
+        const cards = mergeByName(TradingCards.unlockedCards(patterns, plan.target), acquired.map(({card}) => card));
+        const currentLevel = Object.values(plan.current ?? {}).reduce((sum, level) => sum + level, 0);
         const known = new Set(TradingCards.unlockedCards(patterns, plan.current).map(card => card.name));
+        for (const {entry, card} of acquired) {
+            if (!isRecent(entry, currentLevel)) {
+                known.add(card.name);
+            }
+        }
         const byId = new Map(cards.map(card => [card.id, card]));
         return {
             library: {cards: {contents: cards, get: id => byId.get(id)}},

@@ -2,6 +2,7 @@ import {MAX_CLASS_LEVEL, MIN_MULTICLASS_LEVEL} from "../../classes.js";
 import Constants from "../../constants.js";
 import {isMulticlassOpen, listNewClasses, splitClassesAtCap} from "../../engine/shared/class-progression.js";
 import {localizeClassKey} from "../../engine/shared/spellbook-grid.js";
+import ClassLevelGates from "./class-level-gates.js";
 
 /**
  * Montée de niveau en un geste : une seule liste réunit les classes FQ déjà
@@ -14,6 +15,14 @@ import {localizeClassKey} from "../../engine/shared/spellbook-grid.js";
  * les autres modules appellent pour une montée de niveau : le bouton du
  * checkpoint de FQ Arcades passe par là, et propose donc le multiclassage aux
  * mêmes conditions.
+ *
+ * La classe choisie, le personnage passe d'abord par les PRÉALABLES de ce
+ * niveau (cf. `class-level-gates.js`), AVANT l'assistant : c'est là qu'un
+ * module de contenu mène la règle propre à l'une de ses classes — les boosters
+ * de l'Aventurier et de l'Arpenteur, dans FQ Card Engine Extended. Les cartes
+ * qu'il y acquiert sont dans son grimoire quand l'assistant s'ouvre, et l'étape
+ * « Cartes » les lui présente comme nouvelles. Un préalable auquel le joueur
+ * renonce n'engage rien : le niveau attend.
  */
 export default class LevelUp {
 
@@ -191,6 +200,9 @@ export default class LevelUp {
             ui.notifications.warn(game.i18n.format("FQCARDENGINE.MaxClassLevelReached", {max: MAX_CLASS_LEVEL}));
             return false;
         }
+        if (!await ClassLevelGates.pass(actor, classItem, classItem.system.levels + 1)) {
+            return false;
+        }
         if (!game.settings.get("dnd5e", "disableAdvancements")) {
             const manager = LevelUp.AdvancementManager.forLevelChange(actor, classItem.id, 1);
             if (manager.steps.length) {
@@ -217,6 +229,11 @@ export default class LevelUp {
         const source = await fromUuid(uuid);
         if (!source) {
             ui.notifications.error(game.i18n.localize("FQCARDENGINE.LevelUpClassNotFound"));
+            return false;
+        }
+        // Les préalables AVANT la classe : le deck du personnage naît quand
+        // elle arrive sur sa fiche, avec les cartes qu'il vient d'acquérir.
+        if (!await ClassLevelGates.pass(actor, source, 1)) {
             return false;
         }
         // `fromCompendium` nettoie l'id et la propriété comme un glisser-déposer

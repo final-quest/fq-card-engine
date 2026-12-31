@@ -20,15 +20,15 @@ Requires Foundry VTT **v14** and the **dnd5e** system **6.x**.
 
 ## Extended content
 
-Six classes are not shipped with this module: **Fencing Master, Guardian, Illusionist,
-Runic Warrior, White Mage and Witch**. They live in a separate module, along with their
-cards, illustrations and summons.
+Eight classes are not shipped with this module: **Fencing Master, Guardian, Illusionist,
+Runic Warrior, White Mage and Witch**, and the two deck builders, **Adventurer and
+Wayfarer**, blank heroes that build their library out of boosters. They live in a separate
+module, along with their starter heroes, cards, illustrations, summons and rules.
 
 This module is fully playable on its own. **Elementalist, Monk and Trapper** are complete,
 every level included, as are the neutral cards that all classes share.
 
-The starter heroes of the six extended classes are still listed in the Starter Heroes
-compendium, but without their class item: they are there as a preview.
+The Starter Heroes compendium of this module holds the heroes of its three classes.
 
 Want the extended content? Send me a message:
 

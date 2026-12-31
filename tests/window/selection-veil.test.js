@@ -98,6 +98,52 @@ describe("openSelectionVeil — sans consomption (cartes gagnées, récupérées
         expect(UiSound.play).not.toHaveBeenCalled();
     });
 
+    it("replie les cartes par rangées de cinq, sans largeur imposée, quand rien n'est demandé", async () => {
+        const veil = await openVeil(givenCards(12), 1);
+
+        expect(veil.overlay.querySelector(".fq-card-selection-stage").style.maxWidth).toBe("");
+        veil.cancel.click();
+        await veil.running;
+    });
+
+    it("tient toutes les cartes à l'écran, au nombre de cartes par rangée demandé", async () => {
+        const veil = await openVeil(givenCards(15), 5, {columns: 8});
+        const stage = veil.overlay.querySelector(".fq-card-selection-stage");
+        const scale = Number(stage.style.getPropertyValue("--fq-scale"));
+
+        // Huit cartes par rangée, espacements compris, et pas une neuvième.
+        const width = parseFloat(stage.style.maxWidth);
+        expect(width).toBeGreaterThanOrEqual(94 * scale * 8 * 1.1);
+        expect(width).toBeLessThan(94 * scale * 9 * 1.1);
+        // Deux rangées qui tiennent dans la hauteur de l'écran.
+        expect(2 * 130 * scale * 1.14).toBeLessThanOrEqual(Math.max(window.innerHeight * 0.64, 2 * 130 * 1.4 * 1.14));
+        expect(veil.cards).toHaveLength(15);
+        veil.cancel.click();
+        await veil.running;
+    });
+
+    it("laisse grossir la carte survolée quand l'écran tient toutes les cartes, pas quand il faut défiler", async () => {
+        const size = {width: window.innerWidth, height: window.innerHeight};
+        try {
+            Object.assign(window, {innerWidth: 1920, innerHeight: 1080});
+            const wide = await openVeil(givenCards(15), 5, {columns: 8});
+            expect(wide.overlay.querySelector(".fq-card-selection-stage").classList)
+                .toContain("fq-card-selection-stage--fitted");
+            wide.cancel.click();
+            await wide.running;
+            document.body.innerHTML = "";
+
+            Object.assign(window, {innerWidth: 640, innerHeight: 480});
+            const narrow = await openVeil(givenCards(15), 5, {columns: 8});
+            expect(narrow.overlay.querySelector(".fq-card-selection-stage").classList)
+                .not.toContain("fq-card-selection-stage--fitted");
+            narrow.cancel.click();
+            await narrow.running;
+        } finally {
+            Object.assign(window, {innerWidth: size.width, innerHeight: size.height});
+        }
+    });
+
     it("rend null à l'annulation", async () => {
         const veil = await openVeil(givenCards(3), 1);
 
@@ -176,7 +222,10 @@ describe("openSelectionVeil — avec consomption (coût en défausse)", () => {
         veil.cards[0].dispatchEvent(new Event("animationend"));
 
         await expect(veil.running).resolves.toEqual([hand[0]]);
-        expect(playOn).toHaveBeenCalledTimes(1);
+        // Seules comptent les cartes de CE voile : les consomptions sont
+        // échelonnées, et celles d'un voile laissé ouvert par un test précédent
+        // peuvent encore partir pendant celui-ci.
+        expect(playOn.mock.calls.filter(([element]) => veil.cards.includes(element))).toHaveLength(1);
     });
 
     it("s'annule encore tant que rien n'est validé : aucune carte ne brûle", async () => {
