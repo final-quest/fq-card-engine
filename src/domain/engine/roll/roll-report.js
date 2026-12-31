@@ -319,6 +319,11 @@ export default class RollReport {
      * annoncer, et ne doit donc ni ouvrir de fenêtre, ni publier de message, ni
      * occuper le socket.
      *
+     * Un jet pour toucher compte à lui seul : une carte sans dégâts dont toutes
+     * les cibles réussissent leur sauvegarde ne pose aucun effet et n'écrit
+     * aucun message, et ces sauvegardes réussies sont alors tout ce qu'il y a à
+     * dire — sans elles, la carte partait sans rien montrer.
+     *
      * Statique et non méthode d'instance : le rapport traverse le socket sous sa
      * forme nue, et les clients qui le reçoivent doivent pouvoir poser la même
      * question à un simple objet.
@@ -329,6 +334,7 @@ export default class RollReport {
      */
     static hasContent(report) {
         return !!report?.mainRoll
+            || (report?.hits?.length ?? 0) > 0
             || (report?.results?.length ?? 0) > 0
             || (report?.extraRolls?.length ?? 0) > 0
             || (report?.effects?.length ?? 0) > 0

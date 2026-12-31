@@ -109,6 +109,22 @@ describe("ResultChatLog", () => {
             expect(ChatMessage.create).toHaveBeenCalledTimes(1);
             expect(lastContent()).toContain("Pioche une carte.");
         });
+
+        it("publie un rapport qui n'a que des sauvegardes réussies", () => {
+            // Carte sans dégâts dont la cible sauvegarde : ni effet posé, ni
+            // message, ni jet annoncé. La sauvegarde est tout ce qu'il reste à dire.
+            const report = new RollReport();
+            report.addHit({
+                targetTokenId: "t1", targetName: "Ombre", kind: "save",
+                roll: 12, modifier: 2, total: 14, threshold: 13, defended: true
+            });
+
+            ResultChatLog.publish(ACTOR, report);
+
+            expect(ChatMessage.create).toHaveBeenCalledTimes(1);
+            expect(lastContent()).toContain("FQCARDENGINE.RollLabelSaveOf");
+            expect(lastContent()).toContain("FQCARDENGINE.RollSaveSuccess");
+        });
     });
 
     describe("jet pour toucher", () => {

@@ -149,6 +149,24 @@ describe("RollReport", () => {
         });
     });
 
+    describe("hasContent", () => {
+        it("un rapport vide n'a rien à montrer", () => {
+            expect(RollReport.hasContent(new RollReport())).toBe(false);
+            expect(RollReport.hasContent(null)).toBe(false);
+        });
+
+        it("un jet pour toucher suffit, sous sa forme vive comme sous sa forme nue", () => {
+            const report = new RollReport();
+            report.addHit({
+                targetTokenId: "t1", targetName: "Ombre", kind: "save",
+                roll: 12, modifier: 2, total: 14, threshold: 13, defended: true
+            });
+
+            expect(RollReport.hasContent(report)).toBe(true);
+            expect(RollReport.hasContent(report.toObject())).toBe(true);
+        });
+    });
+
     describe("toObject", () => {
         it("rend un objet strictement sérialisable", () => {
             const report = new RollReport();
