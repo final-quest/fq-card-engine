@@ -305,6 +305,25 @@
     }
 }
 
+/* Carte neuve mais HORS JEU : le halo reste, sur une carte grise. L'animation
+   tient le filtre de la carte et écraserait le gris : il figure donc dans ses
+   étapes, AVANT les halos, qui gardent ainsi leur vert. Seul le nom change —
+   durée et répétitions restent celles du halo, mouvement réduit compris — et
+   `:where` garde le poids d'une seule classe : réactif prêt et carte préparée,
+   déclarés plus bas, l'emportent toujours. */
+.fq-card--generated:where(.fq-card--unplayable) {
+    animation-name: fq-generated-glow-unplayable;
+}
+
+@keyframes fq-generated-glow-unplayable {
+    0%, 100% {
+        filter: saturate(0) brightness(0.6) drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 5px rgba(var(--fq-success-hi-rgb), 0.5));
+    }
+    50% {
+        filter: saturate(0) brightness(0.6) drop-shadow(0 3px 8px rgba(var(--fq-black-rgb), 0.85)) drop-shadow(0 0 6px rgba(var(--fq-success-hi-rgb), 1)) drop-shadow(0 0 22px rgba(var(--fq-success-hi-rgb), 0.85));
+    }
+}
+
 /* Réactif prêt : les conditions de la carte sont réunies hors de son tour.
    Même mécanisme que le glow des générées mais orange et CONTINU (l'état dure
    tant que la condition tient) ; déclaré après pour l'emporter si les deux

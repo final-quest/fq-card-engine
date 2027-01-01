@@ -826,6 +826,51 @@ describe("buildCardRenderData — carte hors jeu : déjà jouée ce round, ou im
             expect(data.isReactiveReady).toBe(false);
         });
     });
+
+    describe("halo vert de la carte neuve : il signale l'arrivée, que la carte soit jouable ou non", () => {
+        /**
+         * Une carte au coût en mana qui vient d'arriver en main par génération.
+         *
+         * @param {object} [choice] - Les champs de son choix à surcharger.
+         *
+         * @returns {object} La carte.
+         */
+        const freshCard = (choice = {}) => ({
+            ...manaCard(choice),
+            flags: {[FqCardEngineModule.moduleName]: {generated: true, generatedAt: Date.now()}}
+        });
+
+        it("carte neuve et payable : le halo s'allume", () => {
+            const data = render(barOf(), freshCard());
+
+            expect(data.isGenerated).toBe(true);
+            expect(data.isUnplayable).toBe(false);
+        });
+
+        it("carte neuve mais impayable : elle est grisée et garde son halo", () => {
+            missingCost.mockReturnValue("mana");
+
+            const data = render(barOf(), freshCard());
+
+            expect(data.isGenerated).toBe(true);
+            expect(data.isUnplayable).toBe(true);
+        });
+
+        it("carte neuve déjà jouée ce round : grisée, halo compris", () => {
+            globalThis.game.combat = {round: 3};
+
+            const data = render(barOf(), freshCard({hasBeenPlayed: true, playedRound: "3"}));
+
+            expect(data.isGenerated).toBe(true);
+            expect(data.isUnplayable).toBe(true);
+        });
+
+        it("carte arrivée depuis longtemps : plus de halo, même payable", () => {
+            const old = {...manaCard(), flags: {[FqCardEngineModule.moduleName]: {generated: true, generatedAt: 1}}};
+
+            expect(render(barOf(), old).isGenerated).toBe(false);
+        });
+    });
 });
 
 describe("renderGauges / renderDownBanner — la barre annonce son acteur à terre", () => {
