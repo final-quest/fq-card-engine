@@ -6,7 +6,6 @@ import BoardLayout from "./domain/interface/window/board-layout.js";
 import HandBars from "./domain/interface/window/hand-bars.js";
 import CardActions from "./domain/interface/window/card-actions.js";
 import DragDrop from "./domain/interface/window/drag-drop.js";
-import WeaponDamage from "./domain/engine/roll/weapon-damage.js";
 import WeaponProfile from "./domain/engine/roll/weapon-profile.js";
 import CardCondition from "./domain/engine/shared/card-condition.js";
 import CardEncyclopediaWindow from "./domain/interface/window/card-encyclopedia-window.js";
@@ -18,6 +17,7 @@ import LevelUp from "./domain/interface/advancement/level-up.js";
 import ClassLevelGates from "./domain/interface/advancement/class-level-gates.js";
 import {actorOf} from "./domain/trading/card-stacks.js";
 import MacroTargets from "./domain/engine/shared/macro-targets.js";
+import PlayerActions from "./domain/interface/player-actions.js";
 import {socket} from "./hook/integration/socketlib.hook.js";
 import {
     fqClassIds,
@@ -110,19 +110,14 @@ window.FqCardEngineModule = {
      * Entrée macro : utilise la première arme équipée du type demandé (`@wpnM`
      * mêlée / `@wpnR` distance) du combattant courant si un combat est démarré et
      * que c'est le tour d'un token contrôlé par l'utilisateur (délégué à
-     * `WeaponDamage.useFirstEquippedWeapon`). Avertit sinon.
+     * `PlayerActions.attack`). Avertit sinon.
      *
      * @param {string} weaponToken - Le jeton d'arme (clé de `WEAPON_TOKENS`).
      *
      * @returns {void}
      */
     rollCurrentCombattantWeaponDamage(weaponToken) {
-        const actor = game.combat?.started ? game.combat.combatant?.actor : undefined;
-        if (!actor?.isOwner) {
-            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningMsgPlayOutOfHisRound"));
-            return;
-        }
-        WeaponDamage.useFirstEquippedWeapon(actor, weaponToken);
+        PlayerActions.attack(weaponToken);
     },
 
     /**
@@ -135,23 +130,43 @@ window.FqCardEngineModule = {
      * Avertit et ne retourne rien quand aucun personnage ne convient : les
      * macros n'ont pas d'autre moyen de le dire.
      *
+     * (Délégué à `PlayerActions.actor`.)
+     *
      * @returns {object|undefined} Le personnage visé, ou rien.
      */
     macroActor() {
-        if (game.combat?.started) {
-            const combatant = game.combat.combatant?.actor;
-            if (combatant?.isOwner) {
-                return combatant;
-            }
-            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningNoOwnedActorInTurn"));
-            return undefined;
-        }
-        const actor = Constants.actorCurrent ?? game.user?.character;
-        if (actor?.isOwner !== true) {
-            ui.notifications.warn(game.i18n.localize("FQCARDENGINE.WarningNoPlayableActor"));
-            return undefined;
-        }
-        return actor;
+        return PlayerActions.actor();
+    },
+
+    /**
+     * Entrée de la macro « Catching breath » : hors combat, les points d'action
+     * du personnage visé reviennent à leur maximum (délégué à
+     * `PlayerActions.catchBreath`).
+     *
+     * @returns {void}
+     */
+    catchBreath() {
+        PlayerActions.catchBreath();
+    },
+
+    /**
+     * Entrée de la macro « End Turn » : termine le tour en cours, s'il est celui
+     * d'un personnage de l'utilisateur (délégué à `PlayerActions.endTurn`).
+     *
+     * @returns {Promise<void>}
+     */
+    endTurn() {
+        return PlayerActions.endTurn();
+    },
+
+    /**
+     * Entrée de la macro « Open Character Sheet » : ouvre la fiche du
+     * personnage visé (délégué à `PlayerActions.openSheet`).
+     *
+     * @returns {void}
+     */
+    openCharacterSheet() {
+        PlayerActions.openSheet();
     },
 
     /**
@@ -250,15 +265,12 @@ window.FqCardEngineModule = {
      * Entrée macro de la bibliothèque : ouvre le grimoire du personnage visé par
      * la macro, le même que le bouton de la barre de main. Avertit et n'ouvre
      * rien si son grimoire ou son deck manque (délégué à
-     * `SpellbookWindow.openForActor`).
+     * `PlayerActions.openLibrary`).
      *
      * @returns {void}
      */
     openSpellbook() {
-        const actor = FqCardEngineModule.macroActor();
-        if (actor) {
-            SpellbookWindow.openForActor(actor.id);
-        }
+        PlayerActions.openLibrary();
     },
 
     /**

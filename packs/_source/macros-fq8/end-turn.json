@@ -4,7 +4,7 @@
   "author": "eLD9iPNHJXGMQX6z",
   "img": "icons/magic/time/hourglass-tilted-glowing-gold.webp",
   "scope": "global",
-  "command": "const combat = game.combats.find(c => c.isActive);\nconst actor = combat?.combatant?.actor;\nif (!combat?.started) {\n    ui.notifications.warn(game.i18n.localize(\"FQCARDENGINE.MacroErrorMsgEndTurnOutOfCombat\"));\n} else if (!game.user.isGM && actor?.isOwner !== true) {\n    // C'est la possession du personnage dont c'est le tour qui ouvre le bouton,\n    // et non le personnage attitré de l'utilisateur : un joueur peut en mener\n    // plusieurs.\n    ui.notifications.warn(game.i18n.localize(\"FQCARDENGINE.MacroErrorMsgEndTurnNotYourTurn\"));\n} else {\n    ChatMessage.create({\n        speaker: ChatMessage.getSpeaker({actor}),\n        content: `<h3 style=\"color: darkgreen;\">${game.i18n.format(\"FQCARDENGINE.MacroMsgEndTurn\", {actorName: actor?.name ?? \"\"})}</h3>`\n    });\n    await combat.nextTurn();\n}\n",
+  "command": "// Terminer son tour : le combat passe au combattant suivant si le tour en\n// cours est celui d'un de vos personnages. Toute la logique vit dans le moteur\n// (src/domain/interface/player-actions.js), que le bouton de la barre\n// d'actions appelle aussi.\nawait FqCardEngineModule.endTurn();",
   "folder": null,
   "flags": {},
   "_id": "Kd7pQz2ExVnR9wLb",

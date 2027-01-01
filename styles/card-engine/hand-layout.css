@@ -196,6 +196,26 @@
     text-transform: none;
 }
 
+/* Les plaques de la main principale — celle qu'on joue — se lisent en plus
+   grand que celles des miniatures. */
+#fq-card-engine-container.fq-layout-focus .fq-hand--main .fq-hand-plate {
+    gap: 10px;
+    height: 34px;
+    border-radius: 19px;
+    font-size: 15px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--main .fq-hand-plate-avatar {
+    width: 48px;
+    height: 48px;
+    margin: -9px 0 -9px -9px;
+}
+
+#fq-card-engine-container.fq-layout-focus .fq-hand--main .fq-hand-plate-count {
+    padding: 5px 9px;
+    font-size: 13px;
+}
+
 #fq-card-engine-container.fq-layout-focus .fq-hand-plate-turn {
     display: none;
     width: 9px;
@@ -248,15 +268,15 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: 11px;
-    height: 30px;
-    padding: 0 13px;
+    gap: 13px;
+    height: 34px;
+    padding: 0 15px;
     background: var(--fq-plate-bg);
     border: 2px solid var(--fq-plate);
-    border-radius: 17px;
+    border-radius: 19px;
     box-shadow: 0 3px 10px rgba(var(--fq-black-rgb), 0.6);
     color: var(--fq-plate-ink);
-    font: 700 13px/1 'Palatino Linotype', Georgia, serif;
+    font: 700 15px/1 'Palatino Linotype', Georgia, serif;
     white-space: nowrap;
     pointer-events: all;
 }
@@ -274,12 +294,12 @@
 
 #fq-card-engine-container.fq-layout-focus .fq-hand-stat i {
     font-style: normal;
-    font-size: 12px;
+    font-size: 14px;
 }
 
 #fq-card-engine-container.fq-layout-focus .fq-hand-stat small {
     margin-left: -3px;
-    font: 600 10.5px/1 Signika, system-ui, sans-serif;
+    font: 600 12px/1 Signika, system-ui, sans-serif;
     opacity: 0.6;
 }
 

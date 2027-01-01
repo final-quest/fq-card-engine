@@ -4,7 +4,7 @@
   "author": "eLD9iPNHJXGMQX6z",
   "img": "icons/magic/movement/abstract-ribbons-red-orange.webp",
   "scope": "global",
-  "command": "const actor = FqCardEngineModule.macroActor();\nif (!actor) {\n    // L'avertissement est déjà parti (aucun personnage visé par la macro).\n} else if ([...game.combats].filter(combat => combat.isActive).length === 0) {\n    ChatMessage.create({\n        speaker: ChatMessage.getSpeaker({actor}),\n        content: `<h3 style=\"color: darkgreen;\">${game.i18n.format(\"FQCARDENGINE.MacroMsgCatchingBreath\")}</h3>`\n    });\n    actor.update({\"system.fq.action.value\": actor.system.fq.action.max});\n    foundry.audio.AudioHelper.play({\n        src: \"modules/fq-card-engine/sounds/passive_spells/breathe.mp3\",\n        volume: 0.5,\n        autoplay: true,\n        loop: false\n    }, true);\n} else {\n    ChatMessage.create({\n        speaker: ChatMessage.getSpeaker({actor}),\n        content: `<h3 style=\"color: #C0392B;\">${game.i18n.format(\"FQCARDENGINE.WarningMsgSpellUseOutCombat\")}</h3>`\n    });\n}\n",
+  "command": "// Reprendre son souffle : hors combat, les points d'action du personnage visé\n// reviennent à leur maximum. Toute la logique vit dans le moteur\n// (src/domain/interface/player-actions.js), que le bouton de la barre\n// d'actions appelle aussi.\nFqCardEngineModule.catchBreath();",
   "folder": null,
   "flags": {},
   "_id": "QQm5zIwYy8CRZ91I",

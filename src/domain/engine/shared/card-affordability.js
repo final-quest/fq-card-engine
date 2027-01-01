@@ -8,6 +8,20 @@ import Constants from "../../constants.js";
 const DICE_PATTERN = /\d*d\d+/i;
 
 /**
+ * Ce qui manque pour payer, dit en clair : champ du coût impayable vers clé de
+ * localisation. Partagé par tout ce qui se grise faute de réserve — une carte
+ * de la main, un bouton d'attaque à l'arme.
+ * @type {Readonly<Object<string, string>>}
+ */
+export const MISSING_COST_KEYS = Object.freeze({
+    hp: "FQCARDENGINE.CardUnplayableHp",
+    action: "FQCARDENGINE.CardUnplayableAction",
+    mana: "FQCARDENGINE.CardUnplayableMana",
+    zeal: "FQCARDENGINE.CardUnplayableZeal",
+    drop: "FQCARDENGINE.CardUnplayableDrop"
+});
+
+/**
  * Verdict de COÛT d'une carte, rendu en silence pour l'affichage : ce que son
  * porteur ne peut pas payer, là, tout de suite. La main s'en sert pour griser
  * une carte impayable, comme elle grise déjà une carte jouée ce round.

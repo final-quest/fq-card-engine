@@ -7,6 +7,7 @@ import ReachPreview from "../domain/interface/targeting/reach-preview.js";
 import HandLayout from "../domain/interface/window/hand-layout.js";
 import SpellbookSummary from "../domain/interface/window/spellbook-summary.js";
 import {HAND_STATS_SETTING} from "../domain/interface/window/hand-stats.js";
+import ActionBar from "../domain/interface/window/action-bar.js";
 
 /**
  * Multiplicateurs de vitesse proposés pour la fenêtre de résultat. Une liste de
@@ -303,6 +304,31 @@ export function registerSettings() {
         default: true,
         onChange: () => {
             FqCardEngineModule.updateCharGauges();
+        },
+    });
+    // Par joueur : la barre d'actions, posée à la place de la barre de macros.
+    // Éteinte, la barre de macros reste seule et les boutons de main retournent
+    // sur leur barre ; les macros de joueur restent dans leur compendium.
+    game.settings.register(FqCardEngineModule.moduleName, ActionBar.SETTING, {
+        name: game.i18n.localize("FQCARDENGINE.ActionBarSetting"),
+        hint: game.i18n.localize("FQCARDENGINE.ActionBarSettingHint"),
+        scope: "client",
+        config: true,
+        type: Boolean,
+        default: true,
+        onChange: () => {
+            ActionBar.apply();
+        },
+    });
+    // Par joueur, hors du menu : la barre de macros rappelée à la place de la
+    // barre d'actions, par le bouton de l'une et de l'autre.
+    game.settings.register(FqCardEngineModule.moduleName, ActionBar.MACROS_SETTING, {
+        scope: "client",
+        config: false,
+        type: Boolean,
+        default: false,
+        onChange: () => {
+            ActionBar.apply();
         },
     });
     game.settings.register(FqCardEngineModule.moduleName, TokenResources.SETTING, {

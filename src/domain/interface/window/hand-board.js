@@ -4,7 +4,7 @@ import DisplayCard from "../card-svg/display-card.js";
 import CardCondition, {REACTIVE_READY_HOOKS} from "../../engine/shared/card-condition.js";
 import PreparedCard from "../../engine/prepared-card.js";
 import DiscardForAction from "../../engine/discard-for-action.js";
-import CardAffordability from "../../engine/shared/card-affordability.js";
+import CardAffordability, {MISSING_COST_KEYS} from "../../engine/shared/card-affordability.js";
 import ResourceHandler from "../../engine/shared/resource-handler.js";
 import CardFqSystem from "../../system/cards/card-fq-system.mjs";
 import {formatFatigue} from "../../../core/utils/dialog.utils.js";
@@ -61,13 +61,6 @@ const ARMING_BURST_DURATION_MS = 1200;
 // Ce que dit l'infobulle d'une carte grisée : pourquoi elle est hors jeu.
 const PLAYED_THIS_ROUND_KEY = "FQCARDENGINE.CardUnplayablePlayedThisRound";
 const CARRIER_DOWN_KEY = "FQCARDENGINE.CardUnplayableDown";
-const MISSING_COST_KEYS = Object.freeze({
-    hp: "FQCARDENGINE.CardUnplayableHp",
-    action: "FQCARDENGINE.CardUnplayableAction",
-    mana: "FQCARDENGINE.CardUnplayableMana",
-    zeal: "FQCARDENGINE.CardUnplayableZeal",
-    drop: "FQCARDENGINE.CardUnplayableDrop"
-});
 
 /**
  * Les hooks par lesquels un effet actif change ce qu'un acteur vaut : sa pose,

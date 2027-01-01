@@ -4,7 +4,7 @@
   "author": "eLD9iPNHJXGMQX6z",
   "img": "icons/sundries/documents/document-official-capital.webp",
   "scope": "global",
-  "command": "const actor = FqCardEngineModule.macroActor();\nif (actor) {\n    // `render(true)` force l'affichage : la feuille déjà ouverte est démasquée et\n    // ramenée au premier plan plutôt que redessinée derrière les autres fenêtres.\n    actor.sheet.render(true);\n}\n",
+  "command": "// Ouvre la fiche du personnage visé. Toute la logique vit dans le moteur\n// (src/domain/interface/player-actions.js), que le bouton de la barre\n// d'actions appelle aussi.\nFqCardEngineModule.openCharacterSheet();",
   "folder": null,
   "flags": {},
   "_id": "fqOpenSheetMac01",

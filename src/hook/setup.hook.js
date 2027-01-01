@@ -38,6 +38,9 @@ Hooks.on("setup", function () {
         "modules/fq-card-engine/src/templates/partials/card-svg.hbs",
         "modules/fq-card-engine/src/templates/partials/card-defs.hbs",
         "modules/fq-card-engine/src/templates/partials/targeting-panel.hbs",
+        // Partiel des boutons d'une main : il doit être enregistré avant le rendu
+        // de la première barre de main, et de la barre d'actions.
+        "modules/fq-card-engine/src/templates/partials/hand-tools.hbs",
         "modules/fq-card-engine/src/templates/actors/fq-character-sidebar.hbs",
         "modules/fq-card-engine/src/templates/actors/fq-npc-header.hbs",
         "modules/fq-card-engine/src/templates/actors/fq-npc-sidebar.hbs",
@@ -46,6 +49,7 @@ Hooks.on("setup", function () {
         "modules/fq-card-engine/src/templates/board/card.hbs",
         "modules/fq-card-engine/src/templates/board/hand-container.hbs",
         "modules/fq-card-engine/src/templates/board/hand.hbs",
+        "modules/fq-card-engine/src/templates/board/action-bar.hbs",
         "modules/fq-card-engine/src/templates/board/character-frames.hbs",
         "modules/fq-card-engine/src/templates/chat-message.hbs",
         "modules/fq-card-engine/src/templates/dialog-play.hbs",
@@ -57,9 +61,10 @@ Hooks.on("setup", function () {
         "modules/fq-card-engine/src/templates/spellbook/spellbook-view.hbs",
         "modules/fq-card-engine/src/templates/advancement/cards-step.hbs"];
 
-    foundry.applications.handlebars.loadTemplates(templatePaths).then(() => {
-        console.info("Better Hand templates preloaded");
-    });
+    const preloaded = foundry.applications.handlebars.loadTemplates(templatePaths).then(
+        () => console.info("Better Hand templates preloaded"),
+        error => console.error("fq-card-engine | les gabarits n'ont pas pu être préchargés", error)
+    );
 
     foundry.documents.collections.Actors.registerSheet("dnd5e", FqCharacterSheet, {
         label: "FQCARDENGINE.SheetCharacter", types: ["character"], makeDefault: true,
@@ -144,9 +149,12 @@ Hooks.on("setup", function () {
         }
     }
 
-    foundry.applications.handlebars.renderTemplate(
+    // Une barre de main inclut un partiel (`hand-tools.hbs`), qui doit être
+    // enregistré avant son rendu : le conteneur et ses barres attendent la fin
+    // du préchargement.
+    preloaded.then(() => foundry.applications.handlebars.renderTemplate(
         "modules/fq-card-engine/src/templates/board/hand-container.hbs", {}
-    ).then(content => {
+    )).then(content => {
         content = $(content);
         $("#ui-bottom").append(content);
         CONFIG.FqCardEngine.options.draggable = game.settings.get(FqCardEngineModule.moduleName, "Draggable");

@@ -1,0 +1,34 @@
+{{!-- Barre d'actions : elle tient lieu de barre de macros (cf. `ActionBar`).
+      À gauche, les boutons de la main principale — le même gabarit que la
+      barre latérale d'une main, sans le grimoire, qu'une tuile ouvre ; puis
+      les tuiles des gestes que portaient les macros de joueur ; enfin la
+      bascule qui rappelle les macros.
+      Les tuiles sont peintes par `ActionBar.paint` : illustration, coûts,
+      grisé et infobulle. --}}
+<aside id="fq-action-bar" class="fq-action-bar" data-tooltip-direction="UP">
+
+    <div class="fq-action-group fq-action-group--hand">
+        {{> "modules/fq-card-engine/src/templates/partials/hand-tools.hbs" hideDeck=true}}
+    </div>
+
+    <div class="fq-action-group fq-action-group--tiles">
+        {{#each actions}}
+            <button type="button" class="fq-action-tile{{#if split}} fq-action-tile--split{{/if}}"
+                    data-fq-action="{{ id }}" data-tooltip-text="{{ label }}" aria-label="{{ label }}">
+                <img class="fq-action-icon" src="{{ img }}" alt=""/>
+                <span class="fq-action-costs"></span>
+            </button>
+        {{/each}}
+    </div>
+
+    <button type="button" class="fq-action-macros" data-fq-action="macros"
+            data-tooltip-text="{{ showMacros }}" aria-label="{{ showMacros }}">
+        <svg viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg" width="16" height="16">
+            <rect x="1" y="1" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.1"/>
+            <rect x="8" y="1" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.1"/>
+            <rect x="1" y="8" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.1"/>
+            <rect x="8" y="8" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.1"/>
+        </svg>
+    </button>
+
+</aside>

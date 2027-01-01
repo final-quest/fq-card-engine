@@ -481,6 +481,20 @@ export default class ResourceHandler {
     }
 
     /**
+     * Indique si c'est le tour de combat de l'acteur : un combat est en cours et
+     * son combattant courant est cet acteur. Le verdict de
+     * {@link ResourceHandler.validateUseSpellInTurn}, sans rien publier, pour qui
+     * doit le dire AVANT le geste — un bouton qui se grise.
+     *
+     * @param {object} [actor] - L'acteur considéré.
+     *
+     * @returns {boolean} True si c'est le tour de l'acteur en combat.
+     */
+    static isTurnOf(actor) {
+        return !!game.combat && game.combat.combatant?.actor?.id === actor?.id;
+    }
+
+    /**
      * Vérifie que l'acteur peut jouer un sort maintenant : un combat est en cours
      * et c'est bien son tour. Publie un avertissement dans le cas contraire.
      *
@@ -489,7 +503,7 @@ export default class ResourceHandler {
      * @returns {boolean} True si c'est le tour de l'acteur en combat, false sinon.
      */
     static validateUseSpellInTurn(actor) {
-        if (!game.combat || game.combat.combatant?.actor?.id !== actor?.id) {
+        if (!ResourceHandler.isTurnOf(actor)) {
             createWarning(game.i18n.localize("FQCARDENGINE.WarningMsgPlayOutOfHisRound"), {actor: Constants.actorCurrent});
             return false;
         }

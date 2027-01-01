@@ -1,0 +1,294 @@
+/* ============================================================
+   FQ CARD ENGINE — Barre d'actions
+   Une rangée de boutons qui tient lieu de barre de macros : les boutons de la
+   main principale, puis les tuiles des gestes de jeu.
+
+   Tout tient à une marque, `fq-action-bar-on`, que `ActionBar.apply` pose sur
+   le corps de page quand la barre tient la place des macros : sans elle la
+   barre de macros reste où elle est, et la barre d'actions ne se voit pas.
+
+   `ActionBar.place` la pose à deux endroits : dans le conteneur des mains en
+   disposition « main principale » (`fq-action-bar--docked`), à la place de la
+   barre de macros quand les barres sont empilées.
+   ============================================================ */
+
+/* Barres empilées : à la place même de la barre de macros, 16px au-dessus du
+   bas de l'écran comme elle. */
+#fq-action-bar {
+    display: none;
+    flex: none;
+    align-self: center;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    /* Le côté d'une tuile : la hauteur de la barre en découle. */
+    --fq-action-tile: 54px;
+    width: max-content;
+    height: calc(var(--fq-action-tile) + 14px);
+    margin: 0 0 16px;
+    padding: 0 10px;
+    background: #14121e;
+    border: 2px solid var(--fq-gold-dark);
+    border-radius: 14px;
+    box-shadow: 0 3px 10px rgba(var(--fq-black-rgb), 0.6);
+    pointer-events: all;
+}
+
+body.fq-action-bar-on #fq-action-bar {
+    display: flex;
+}
+
+body.fq-action-bar-on #hotbar {
+    display: none;
+}
+
+/* ── Dans le conteneur des mains ──
+   La barre suit la pile des mains et remonte sur les plaques de la main
+   principale, à leur suite, là où se tenait sa plaque de boutons. Elle est
+   centrée sur elles : `--fq-plates-mid` est la mi-hauteur des plaques, au ras
+   du bas de la main — 17px pour une rangée de 34, 38px quand les réserves sont
+   sous le nom.
+
+   Sa place ne dépend que des plaques (`--fq-action-bar-x`, leur fin et l'air
+   qui les sépare, posés par `ActionBar.anchor`) et jamais des cartes : une
+   main qui s'élargit passe derrière elle sans la pousser. */
+#fq-action-bar.fq-action-bar--docked {
+    position: relative;
+    z-index: 650;
+    align-self: flex-start;
+    margin: calc(-1 * (var(--fq-plates-mid, 17px) + (var(--fq-action-tile) + 14px) / 2)) 0 0 var(--fq-action-bar-x, 16px);
+}
+
+/* La barre de macros ne tient plus sa place sous les mains : elles descendent
+   jusqu'à laisser la barre d'actions là où était le bas des macros. */
+body.fq-action-bar-on #fq-card-engine-container.fq-layout-focus:not(.fq-card-engine-draggable) {
+    bottom: 16px;
+}
+
+/* La rangée des plaques ne garde plus de place à une plaque de boutons : la
+   barre se tient à sa suite, hors de la main. */
+body.fq-action-bar-on #fq-card-engine-container.fq-layout-focus {
+    --fq-tools-w: 0px;
+}
+
+/* ── Écran étroit ── la barre garde sa rangée, et ce sont les plaques qui
+   cèdent (`ActionBar.anchor`) : les réserves passent sous le nom, puis les
+   tuiles se resserrent. */
+#fq-card-engine-container.fq-layout-focus.fq-plates-stacked {
+    --fq-plates-mid: 38px;
+}
+
+#fq-card-engine-container.fq-layout-focus.fq-plates-stacked .fq-hand--main .fq-hand-plates {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px 10px;
+}
+
+#fq-action-bar.fq-action-bar--compact {
+    --fq-action-tile: 44px;
+}
+
+/* Faute de toute autre place, la barre se range sous les mains, au ras de leur
+   bord gauche (`fq-action-bar--below`). De même quand la pile est repliée, et
+   dans le conteneur déplaçable — qui rogne ce qui en sort. */
+#fq-action-bar.fq-action-bar--docked.fq-action-bar--below,
+#fq-card-engine-container.hidden #fq-action-bar.fq-action-bar--docked,
+#fq-card-engine-container.fq-card-engine-draggable #fq-action-bar.fq-action-bar--docked {
+    margin: 12px 0 0 16px;
+}
+
+/* ── Ce que la barre rapatrie ──
+   La barre latérale de la main principale : ses boutons sont ici. */
+body.fq-action-bar-on #fq-card-engine-container.fq-layout-focus .fq-hand--main .fq-hand-sidebar {
+    display: none;
+}
+
+/* ── Boutons de la main ── deux rangées de petits boutons, comme les commandes
+   de la barre de macros. Ils n'ont de sens que pour UNE main posée devant :
+   barres empilées, chaque barre garde les siens. */
+#fq-action-bar .fq-action-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#fq-action-bar .fq-action-group--hand {
+    display: grid;
+    grid-template-rows: repeat(2, 27px);
+    grid-auto-flow: column;
+    gap: 3px;
+    padding-right: 8px;
+    border-right: 1px solid rgba(var(--fq-cream-rgb), 0.22);
+}
+
+body:not(.fq-hand-focus) #fq-action-bar .fq-action-group--hand {
+    display: none;
+}
+
+/* Dans la barre, ces boutons sont la seule porte vers la bibliothèque et la
+   pioche : ils s'y lisent plus franchement que dans la marge d'une main. */
+#fq-action-bar .fq-action-group--hand .fq-side-btn {
+    width: 29px;
+    height: 27px;
+    min-height: 0;
+    opacity: 0.85;
+}
+
+#fq-action-bar .fq-action-group--hand .fq-side-btn:hover {
+    opacity: 1;
+}
+
+#fq-action-bar .fq-action-group--hand .fq-side-btn svg {
+    width: 17px;
+    height: 17px;
+}
+
+#fq-action-bar .fq-side-btn.fq-card-engine-toggle-tools {
+    display: flex;
+}
+
+body:has(#fq-card-engine-container.fq-tools-open) #fq-action-bar .fq-card-engine-toggle-tools {
+    opacity: 1;
+    border-color: var(--fq-gold-dark);
+}
+
+/* ── Tuiles ── l'illustration du geste, à la taille d'un emplacement de macro. */
+#fq-action-bar .fq-action-tile {
+    position: relative;
+    flex: none;
+    width: var(--fq-action-tile);
+    height: var(--fq-action-tile);
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: rgba(var(--fq-black-rgb), 0.55);
+    border: 2px solid rgba(var(--fq-brown-rgb), 0.75);
+    border-radius: 9px;
+    box-shadow: none;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.15s;
+}
+
+#fq-action-bar .fq-action-tile:hover,
+#fq-action-bar .fq-action-tile:focus-visible {
+    border-color: var(--fq-gold);
+    box-shadow: none;
+    outline: none;
+    transform: translateY(-2px);
+}
+
+/* Un filet d'air sépare les gestes de combat de ceux du personnage. */
+#fq-action-bar .fq-action-tile--split {
+    margin-left: 10px;
+}
+
+#fq-action-bar .fq-action-icon {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: none;
+    object-fit: cover;
+    pointer-events: none;
+}
+
+/* ── Coûts ── ce que le geste prélève, posé sur le bas de la tuile. */
+#fq-action-bar .fq-action-costs {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    padding: 1px 0;
+    background: rgba(var(--fq-black-rgb), 0.78);
+    font: 700 11.5px/1.2 'Palatino Linotype', Georgia, serif;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+#fq-action-bar .fq-action-costs:empty {
+    display: none;
+}
+
+#fq-action-bar .fq-action-cost.action-cost {
+    color: var(--fq8-color-action-2);
+}
+
+#fq-action-bar .fq-action-cost.mana-cost {
+    color: var(--fq8-color-mana-2);
+}
+
+#fq-action-bar .fq-action-cost.zeal-cost {
+    color: var(--fq8-color-zeal-2);
+}
+
+#fq-action-bar .fq-action-cost.hp-cost {
+    color: var(--fq8-color-hp-2);
+}
+
+/* ── Tuile grisée ── le geste serait refusé ; l'infobulle dit pourquoi. Le
+   clic reste pris : le moteur publie alors son propre avertissement. */
+#fq-action-bar .fq-action-tile--off {
+    border-color: rgba(var(--fq-brown-rgb), 0.4);
+}
+
+#fq-action-bar .fq-action-tile--off .fq-action-icon {
+    filter: grayscale(1) brightness(0.5);
+}
+
+#fq-action-bar .fq-action-tile--off .fq-action-costs {
+    opacity: 0.75;
+}
+
+/* ── Bascule vers les macros ── */
+#fq-action-bar .fq-action-macros {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 27px;
+    height: 27px;
+    min-height: 0;
+    margin: 0 0 0 4px;
+    padding: 0;
+    background: none;
+    border: 0.5px solid transparent;
+    border-radius: 4px;
+    box-shadow: none;
+    color: var(--fq-gold);
+    cursor: pointer;
+    opacity: 0.85;
+    transition: opacity 0.15s, background 0.15s, border-color 0.15s;
+}
+
+#fq-action-bar .fq-action-macros:hover {
+    opacity: 1;
+    background: rgba(var(--fq-gold-rgb), 0.12);
+    border-color: var(--fq-gold-dark);
+    box-shadow: none;
+}
+
+/* ── Retour à la barre d'actions ── le bouton ajouté aux commandes de la barre
+   de macros ; absent quand le joueur n'a pas installé la barre d'actions. */
+#hotbar .fq-action-bar-switch {
+    align-self: center;
+}
+
+#hotbar .fq-action-bar-switch--off {
+    display: none;
+}
+
+/* Une tuile survolée ne se soulève plus quand le système demande moins de
+   mouvement : le liseré suffit à la désigner. */
+@media (prefers-reduced-motion: reduce) {
+    #fq-action-bar .fq-action-tile {
+        transition: border-color 0.15s;
+    }
+
+    #fq-action-bar .fq-action-tile:hover,
+    #fq-action-bar .fq-action-tile:focus-visible {
+        transform: none;
+    }
+}
