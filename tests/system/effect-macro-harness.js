@@ -62,14 +62,15 @@ function placeableAt(id, at) {
  * @param {object}  [options.targetAt]   - La case de la cible.
  * @param {boolean} [options.targeted]   - False pour une carte qui ne visait personne.
  * @param {string}  [options.macroValue] - La valeur du changement `macro.execute`.
+ * @param {object}  [options.zone]       - La zone posée par la carte, si elle en pose une.
  *
  * @returns {object} Le monde : `token`, `target`, `efData` et les globaux mockés.
  */
-export function makeWorld({casterAt = {x: 5, y: 5}, targetAt = {x: 6, y: 5}, targeted = true, macroValue = "Macro"} = {}) {
+export function makeWorld({casterAt = {x: 5, y: 5}, targetAt = {x: 6, y: 5}, targeted = true, macroValue = "Macro", zone} = {}) {
     const token = placeableAt("caster-token", casterAt);
     const target = placeableAt("target-token", targetAt);
     const efData = {changes: [{key: "macro.execute", value: macroValue, type: "custom"}]};
-    MacroTargets.stamp(efData, targeted ? [target] : []);
+    MacroTargets.stamp(efData, targeted ? [target] : [], zone);
     const byUuid = new Map([token, target].map(t => [t.document.uuid, t.document]));
     return {
         token, target, efData,
@@ -101,6 +102,9 @@ export function daeArgs(world, action = "on", macroArgs = []) {
  * la destination passée à `teleportTo` est mémorisée — le seul effet de bord
  * observable de ces macros.
  *
+ * `from` fait exception : Sequencer 4 l'a retirée au profit de `copySprite`,
+ * et une macro qui l'appelle encore s'arrête avant de déplacer quoi que ce soit.
+ *
  * @param {object} recorder - Où mémoriser la destination.
  *
  * @returns {Function} Le constructeur `Sequence`.
@@ -108,6 +112,9 @@ export function daeArgs(world, action = "on", macroArgs = []) {
 function makeSequenceStub(recorder) {
     const chain = new Proxy({}, {
         get: (_t, prop) => (...params) => {
+            if (prop === "from") {
+                throw new TypeError("from is not a function");
+            }
             if (prop === "teleportTo") {
                 recorder.teleportedTo = params[0];
             }
@@ -117,6 +124,16 @@ function makeSequenceStub(recorder) {
     return function Sequence() {
         return chain;
     };
+}
+
+/**
+ * Stub `Roll` : les macros ne lui confient que des distances déjà chiffrées,
+ * les caractéristiques du lanceur ayant été substituées par le moteur.
+ *
+ * @param {string} formula - La distance, en cases.
+ */
+function NumberRoll(formula) {
+    this.evaluate = async () => ({total: Number(formula)});
 }
 
 /**
@@ -135,9 +152,9 @@ export async function runMacro(command, args, world) {
     globalThis.game = world.game;
     globalThis.fromUuidSync = world.fromUuidSync;
     try {
-        const fn = new AsyncFunction("args", "game", "ui", "canvas", "token", "Sequence", "FqCardEngineModule", command);
-        await fn(args, world.game, world.ui, world.canvas, world.token, makeSequenceStub(recorder),
-            {macroTargets: lastArg => MacroTargets.of(lastArg)});
+        const fn = new AsyncFunction("args", "game", "ui", "canvas", "token", "Sequence", "Roll", "FqCardEngineModule", command);
+        await fn(args, world.game, world.ui, world.canvas, world.token, makeSequenceStub(recorder), NumberRoll,
+            {macroTargets: lastArg => MacroTargets.of(lastArg), macroZone: lastArg => MacroTargets.zoneOf(lastArg)});
     } finally {
         globalThis.game = saved.game;
         globalThis.fromUuidSync = saved.fromUuidSync;

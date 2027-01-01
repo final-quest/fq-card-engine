@@ -905,8 +905,8 @@
               "draw": "",
               "drop": "",
               "minReach": "1",
-              "maxReach": "8+@dex",
-              "nbTargets": "6+@dex",
+              "maxReach": "1",
+              "nbTargets": "",
               "damage": "(3+@str+1d6)[force]",
               "magical": true,
               "heal": "",
@@ -939,7 +939,7 @@
                           "changes": [
                             {
                               "key": "macro.execute",
-                              "value": "FlashMove \"6+@dex\"",
+                              "value": "FlashMove \"7\"",
                               "type": "custom",
                               "priority": null
                             }
@@ -961,23 +961,8 @@
                   ]
                 }
               ],
-              "messages": [
-                {
-                  "key": "FQCARDENGINE.CardMsgFlashMove",
-                  "arg": "{\"movement\": \"7+@dex\"}"
-                }
-              ],
-              "customEvals": [
-                {
-                  "script": "!game.user.targets.size || FqCardEngineModule.cond.targetsAlignedOnOneSide()",
-                  "errorMessages": [
-                    {
-                      "key": "FQCARDENGINE.CardWarningMsgFlashMove",
-                      "arg": ""
-                    }
-                  ]
-                }
-              ],
+              "messages": [],
+              "customEvals": [],
               "replayable": "",
               "sound": "",
               "visual": {
@@ -987,7 +972,9 @@
               "name": "",
               "minions": [],
               "hasBeenPlayed": false,
-              "targetType": "Default"
+              "targetType": "Zone",
+              "zoneShape": "line",
+              "zoneSize": "7"
             }
           ],
           "level": 5,
@@ -4003,10 +3990,12 @@
               "hp": "",
               "draw": "",
               "drop": "",
-              "targetType": "Default",
+              "targetType": "Zone",
               "minReach": "1",
-              "maxReach": "@dex",
-              "nbTargets": "1",
+              "maxReach": "1",
+              "nbTargets": "",
+              "zoneShape": "line",
+              "zoneSize": "@dex",
               "damage": "",
               "magical": true,
               "heal": "",
@@ -4059,28 +4048,13 @@
                   ]
                 }
               ],
-              "messages": [
-                {
-                  "key": "FQCARDENGINE.CardMsgFlashMove",
-                  "arg": "{\"movement\": \"@dex\"}"
-                }
-              ],
+              "messages": [],
               "minions": [],
               "replayable": "2",
               "retrieveFromDiscard": "",
               "destroyFromDiscard": "",
               "duplicateFromHand": "",
-              "customEvals": [
-                {
-                  "script": "game.user.targets.size === 1 && FqCardEngineModule.cond.targetsAlignedOnOneSide()",
-                  "errorMessages": [
-                    {
-                      "key": "FQCARDENGINE.CardWarningMsgFlashMove",
-                      "arg": ""
-                    }
-                  ]
-                }
-              ],
+              "customEvals": [],
               "executeEval": "",
               "sound": "",
               "visual": {
@@ -4475,12 +4449,12 @@
               "hp": "2 + @dex",
               "draw": "",
               "drop": "",
-              "targetType": "Default",
+              "targetType": "Zone",
               "minReach": "1",
-              "maxReach": "8+@dex",
-              "nbTargets": "6+@dex",
-              "zoneShape": "circle",
-              "zoneSize": "",
+              "maxReach": "1",
+              "nbTargets": "",
+              "zoneShape": "line",
+              "zoneSize": "7",
               "zoneAngle": "",
               "zoneWidth": "",
               "damage": "",
@@ -4523,7 +4497,7 @@
                           "changes": [
                             {
                               "key": "macro.execute",
-                              "value": "FlashMove \"6+@dex\"",
+                              "value": "FlashMove \"7\"",
                               "type": "custom",
                               "priority": null
                             }
@@ -4543,26 +4517,12 @@
               ],
               "messages": [
                 {
-                  "key": "FQCARDENGINE.CardMsgFlashMove",
-                  "arg": "{\"movement\":\"7+@dex\"}"
-                },
-                {
                   "key": "FQCARDENGINE.CardMsgHealthPointRecover",
                   "arg": "{\"hp\":\"2 + @dex\"}"
                 }
               ],
               "minionsOnZone": false,
-              "customEvals": [
-                {
-                  "script": "!game.user.targets.size || FqCardEngineModule.cond.targetsAlignedOnOneSide()",
-                  "errorMessages": [
-                    {
-                      "key": "FQCARDENGINE.CardWarningMsgFlashMove",
-                      "arg": ""
-                    }
-                  ]
-                }
-              ],
+              "customEvals": [],
               "executeEval": "",
               "sound": "",
               "visual": {

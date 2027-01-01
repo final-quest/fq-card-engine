@@ -552,10 +552,11 @@ export default class CardEffect {
      *
      * @param {object}   currentEffect - L'effet source.
      * @param {object[]} [targets]     - Les jetons visés par la carte, figés par l'appelant.
+     * @param {?object}  [zone]        - La zone posée par la carte, si elle en pose une.
      *
      * @returns {Promise<object[]>} Les données d'effets actifs prêtes à être créées.
      */
-    static async createEffectsFromData(currentEffect, targets = []) {
+    static async createEffectsFromData(currentEffect, targets = [], zone = null) {
         const effectDataList = currentEffect.data.flatMap(effectData =>
             StatusEffects.expand(effectData.status, effectData) ?? [effectData]);
         return Promise.all(effectDataList.map(async effect => {
@@ -605,7 +606,7 @@ export default class CardEffect {
             delete effect.expireOnAttack;
             delete effect.expireOnSave;
             delete effect.expireOnTempHpSpent;
-            MacroTargets.stamp(effect, targets);
+            MacroTargets.stamp(effect, targets, zone);
             if (effect.duration) {
                 const value = CardEffect.resolveDurationComponent(effect.duration.value);
                 if (value > 0) {
@@ -763,7 +764,7 @@ export default class CardEffect {
             // Les cibles de LA CARTE, et non celles de l'effet : un effet posé
             // sur le lanceur lance une macro qui agit sur ce que la carte vise.
             effects = await CardEffect.createEffectsFromData(currentEffectData,
-                Constants.myTargets(cardContent.targetType));
+                Constants.myTargets(cardContent.targetType), cardContent.zonePlacement);
         }
 
         // Une issue écrite d'avance ne s'annonce pas comme un « jet spécial » :

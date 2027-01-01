@@ -97,6 +97,28 @@ describe("MacroTargets.stamp", () => {
     });
 });
 
+describe("MacroTargets.zoneOf", () => {
+    const ZONE = {type: "line", x: 150, y: 50, endX: 850, endY: 50};
+
+    it("rend la zone inscrite avec les cibles sur un effet qui lance une macro", () => {
+        const effect = {changes: [MACRO_CHANGE]};
+
+        MacroTargets.stamp(effect, [], ZONE);
+
+        expect(MacroTargets.zoneOf({efData: effect})).toEqual(ZONE);
+        expect(effect.flags[SCOPE].targets).toEqual([]);
+    });
+
+    it("ne rend rien pour une carte qui ne pose pas de zone", () => {
+        const effect = {changes: [MACRO_CHANGE]};
+
+        MacroTargets.stamp(effect, [placeable("t1")]);
+
+        expect(MacroTargets.zoneOf({efData: effect})).toBeNull();
+        expect(effect.flags[SCOPE]).not.toHaveProperty("zone");
+    });
+});
+
 describe("MacroTargets.of", () => {
     it("rend les jetons inscrits sur l'effet, sans regarder qui joue", () => {
         const target = placeable("t1");

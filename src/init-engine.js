@@ -168,6 +168,18 @@ window.FqCardEngineModule = {
     },
 
     /**
+     * Entrée des macros d'effet : la zone posée par la carte qui a posé cet
+     * effet, inscrite dessus par le moteur (délégué à `MacroTargets.zoneOf`).
+     *
+     * @param {?object} lastArg - Le dernier argument que DAE passe à la macro.
+     *
+     * @returns {?object} La géométrie de la zone, ou null si la carte n'en pose pas.
+     */
+    macroZone(lastArg) {
+        return MacroTargets.zoneOf(lastArg);
+    },
+
+    /**
      * Entrée de la macro « Level Up », et des modules qui proposent une montée
      * de niveau (bouton du checkpoint de FQ Arcades) : monter une classe déjà
      * prise ou, à partir du plancher de multiclassage, en ajouter une, puis

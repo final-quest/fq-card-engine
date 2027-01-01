@@ -39,6 +39,13 @@ export default class MacroTargets {
     static FLAG = "targets";
 
     /**
+     * Le flag qui porte la zone posée par la carte.
+     *
+     * @type {string}
+     */
+    static ZONE_FLAG = "zone";
+
+    /**
      * La clé de changement par laquelle un effet lance une macro.
      *
      * @type {string}
@@ -52,14 +59,18 @@ export default class MacroTargets {
      * Une liste vide est inscrite aussi : « la carte ne visait personne » est
      * une réponse, que la macro ne doit pas remplacer par une supposition.
      *
+     * La zone posée par la carte, quand elle en pose une, voyage avec elles :
+     * c'est ce que la carte visait, même sans personne dessus.
+     *
      * Mute `effectData` sur place, comme le reste de la préparation d'un effet.
      *
      * @param {object}   effectData - Les données de l'effet à créer.
      * @param {object[]} targets    - Les jetons visés par ce qui pose l'effet.
+     * @param {?object}  [zone]     - La géométrie de la zone posée (`cardContent.zonePlacement`).
      *
      * @returns {void}
      */
-    static stamp(effectData, targets) {
+    static stamp(effectData, targets, zone) {
         const changes = effectData?.system?.changes ?? effectData?.changes ?? [];
         if (!changes.some(change => change.key === MacroTargets.CHANGE_KEY)) {
             return;
@@ -69,9 +80,21 @@ export default class MacroTargets {
             ...effectData.flags,
             [scope]: {
                 ...effectData.flags?.[scope],
-                [MacroTargets.FLAG]: (targets ?? []).map(target => TokenRef.of(target)).filter(Boolean)
+                [MacroTargets.FLAG]: (targets ?? []).map(target => TokenRef.of(target)).filter(Boolean),
+                ...(zone ? {[MacroTargets.ZONE_FLAG]: zone} : {})
             }
         };
+    }
+
+    /**
+     * La zone posée par la carte qui a posé l'effet d'une macro.
+     *
+     * @param {?object} lastArg - Le dernier argument que DAE passe à la macro (`efData`).
+     *
+     * @returns {?object} Sa géométrie (cf. `ZoneTargeting.buildPlacementFx`), ou null sans zone.
+     */
+    static zoneOf(lastArg) {
+        return lastArg?.efData?.flags?.[MacroTargets.FLAG_SCOPE]?.[MacroTargets.ZONE_FLAG] ?? null;
     }
 
     /**
