@@ -5,7 +5,8 @@ import {GRID, daeArgs as effectArgs, macroCommand, makeWorld, runMacro as runEff
  * Macro de compendium FlashMove (ruée en ligne droite) : posée par un effet
  * DAE `macro.execute` (« FlashMove <cases> ») sur le LANCEUR, elle le déplace
  * du nombre de cases passé en argument, dans l'axe de la zone posée par la
- * carte — à défaut, vers sa première cible.
+ * carte — à défaut, vers sa première cible, ou à l'opposé d'elle quand le
+ * nombre est négatif (le recul de la Frappe avec salto arrière).
  *
  * La destination est un CENTRE de case : Sequencer la ramène lui-même au coin.
  *
@@ -65,6 +66,13 @@ describe("FlashMove — ruée en ligne droite", () => {
         const {teleportedTo} = await runMacro(world, "4");
 
         expect(teleportedTo).toEqual(centerOf(5, 1));
+    });
+
+    test("distance négative : il recule à l'opposé de sa cible", async () => {
+        const world = makeWorld({casterAt: {x: 5, y: 5}, targetAt: {x: 6, y: 5}});
+        const {teleportedTo} = await runMacro(world, "-2");
+
+        expect(teleportedTo).toEqual(centerOf(3, 5));
     });
 
     test("ni zone ni cible : rien n'est déplacé, l'utilisateur est averti", async () => {
